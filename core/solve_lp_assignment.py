@@ -458,7 +458,12 @@ def solve_joint_latency_bulk_download(sas, routed_through_ingress, obj, **kwargs
 	### Gurobi solve
 	model = gp.Model()
 	model.Params.LogToConsole = 0
-	model.Params.TimeLimit = 15.0 # seconds, should be approx. double what it takes for a LP
+	# 2026-09-15: 15 s was enough while a few dozen heavy UGs carried all the bulk (linear
+	# APNIC volumes); with log-compressed volumes every UG places bulk and HiGHS needs
+	# longer (status 9 = limit hit -> 'Cant solve problem in the best case' killed the
+	# joint_priority cell). SCULPTOR_JOINT_LP_TIME_LIMIT overrides; and gpshim now keeps
+	# the solver's feasible point at a limit instead of failing (Tom: accept sub-optimal).
+	model.Params.TimeLimit = float(_os.environ.get('SCULPTOR_JOINT_LP_TIME_LIMIT', '180'))
 	model.Params.Threads = N_WORKERS_GENERIC
 		
 	#### Low latency 
@@ -481,13 +486,21 @@ def solve_joint_latency_bulk_download(sas, routed_through_ingress, obj, **kwargs
 	# no-route rate -- a last resort only; the LP stays feasible and the
 	# objective continuous in the advertisement.
 	n_ug = sas.whole_deployment_n_ug
-	z = model.addMVar(n_paths + n_ug, name='bulk_and_stranded', lb=0)
+	# SCULPTOR_BULK_CAP_AWARE=1: bulk fills each link's spare capacity for
+	# free and pays (HPrio load of the link) only per unit placed BEYOND
+	# capacity, via one overflow variable per link. The default prices every
+	# unit of bulk on a link at that link's HPrio load whether or not it
+	# fits, so bulk piles onto lightly loaded links and congests them while
+	# spare capacity elsewhere sits unused.
+	_cap_aware = _os.environ.get('SCULPTOR_BULK_CAP_AWARE', '0') == '1'
+	n_over = n_popps if _cap_aware else 0
+	z = model.addMVar(n_paths + n_ug + n_over, name='bulk_and_stranded', lb=0)
 	significances = cap_constraint_A @ x
 
 	bulk_conservation_b = sas.whole_deployment_ug_bulk_vols
 	from scipy.sparse import hstack as _sp_hstack, identity as _sp_eye
-	_cons_A = _sp_hstack([volume_conservation_A,
-						  _sp_eye(n_ug, format='csr')], format='csr')
+	_cons_A = _sp_hstack([volume_conservation_A, _sp_eye(n_ug, format='csr')]
+						 + ([csr_matrix((n_ug, n_over))] if n_over else []), format='csr')
 	model.addConstr(_cons_A @ z == bulk_conservation_b)
 	## another constraint could be like bulk oversubscription is at most N X normal capacity, where N can be 10 or something
 	## BULK_CAP_LIMIT = 3.0 # sigcomm 2025 value
@@ -499,9 +512,14 @@ def solve_joint_latency_bulk_download(sas, routed_through_ingress, obj, **kwargs
 	# RESIDUAL wall: bind only bulk's ADDITION. Charging x against the
 	# wall made stage-1's (allowed) congestion a stage-2 infeasibility.
 	_residual = np.maximum(bulk_cap_limit * caps - cap_constraint_A @ x, 0.0)
-	_wall_A = _sp_hstack([cap_constraint_A,
-						  csr_matrix((n_popps, n_ug))], format='csr')
+	_wall_A = _sp_hstack([cap_constraint_A, csr_matrix((n_popps, n_ug))]
+						 + ([csr_matrix((n_popps, n_over))] if n_over else []), format='csr')
 	model.addConstr(_wall_A @ z <= _residual)
+	if _cap_aware:
+		_free = np.maximum(caps - cap_constraint_A @ x, 0.0)
+		_free_A = _sp_hstack([cap_constraint_A, csr_matrix((n_popps, n_ug)),
+							  -1.0 * _sp_eye(n_popps, format='csr')], format='csr')
+		model.addConstr(_free_A @ z <= _free)
 
 	# objective, linearized over z: (capA b) . sig + slack_cost . slack
 	# (constants from the old oversubscribe form don't move the argmin).
@@ -509,8 +527,11 @@ def solve_joint_latency_bulk_download(sas, routed_through_ingress, obj, **kwargs
 	_ugmax = _ug_max_lat_arr(sas)
 	_slack_cost = (NO_ROUTE_PENALTY_MULT * _ugmax
 				   * float(_os.environ.get('SCULPTOR_BULK_SLACK_DOM', '1e3')))
-	_obj_coefs = np.concatenate([cap_constraint_A.T @ significances,
-								 _slack_cost])
+	if _cap_aware:
+		_obj_coefs = np.concatenate([np.zeros(n_paths), _slack_cost, significances])
+	else:
+		_obj_coefs = np.concatenate([cap_constraint_A.T @ significances,
+									 _slack_cost])
 	obj_fn = _obj_coefs @ z
 
 	model.setObjective(obj_fn)
@@ -522,13 +543,14 @@ def solve_joint_latency_bulk_download(sas, routed_through_ingress, obj, **kwargs
 	##### !!!!!!!!!!!!!!!!!!
 
 	if model.status != 2: ## 2 is optimal
-		print("Didnt solve")
+		print("Didnt solve (joint bulk LP status {}; {} paths, {} ugs, bulk total {:.3g}, caps total {:.3g}, wall limit {})".format(
+			model.status, n_paths, n_ug, float(np.sum(bulk_conservation_b)), float(np.sum(caps)), bulk_cap_limit), flush=True)
 		# was exit(0) followed by an unreachable return (2026-08-14)
 		return _joint_unsolved_ret(sas)
 	low_latency_path_distribution = x
 	_zX = np.asarray(z.X).flatten()
 	bulk_path_distribution = _zX[:n_paths]
-	_stranded_bulk = _zX[n_paths:]
+	_stranded_bulk = _zX[n_paths:n_paths + n_ug]
 	# print("Solved!")
 	# print(x)
 	# print(b.X)
@@ -899,7 +921,7 @@ def solve_lp_assignment_with_site_cost(sas, routed_through_ingress, obj, site_co
 	### Gurobi solve
 	model = gp.Model()
 	model.Params.LogToConsole = 0
-	model.Params.TimeLimit = 15.0 
+	model.Params.TimeLimit = _std_lp_time_limit()
 	model.Params.Threads = N_WORKERS_GENERIC
 	
 	x = model.addMVar(n_paths, name='volume_each_path', lb=0)
@@ -1290,6 +1312,16 @@ def solve_min_hinge_excess(sas, routed_through_ingress, best_lats_by_ug,
 	return excess, None, beyond_v / total_v
 
 
+def _std_lp_time_limit():
+	"""Time limit (s) of the fresh hard-capacity LPs. These were capped at
+	15 s, and a solve that ran over was reported as unsolved, so the caller
+	silently returned the relaxed-capacity (MLU) answer for a feasible
+	problem (2026-11-18: one-per-peering at 10 sites takes ~13 s on a
+	laptop and intermittently scored -140.6 instead of -58.9).
+	SCULPTOR_STD_LP_TIME_LIMIT overrides."""
+	return float(_os.environ.get('SCULPTOR_STD_LP_TIME_LIMIT', '180'))
+
+
 def _can_use_persistent_gurobi(sas):
 	"""True iff `sas` is a worker with an initialized persistent Gurobi model.
 
@@ -1614,7 +1646,7 @@ def solve_generic_lp(sas, routed_through_ingress, obj, **kwargs):
 	### Gurobi solve
 	model = gp.Model()
 	model.Params.LogToConsole = 0
-	model.Params.TimeLimit = 15.0 # seconds, should be approx. double what it takes for a LP
+	model.Params.TimeLimit = _std_lp_time_limit()
 	model.Params.Threads = N_WORKERS_GENERIC
 	
 	x = model.addMVar(n_paths, name='volume_each_path', lb=0)

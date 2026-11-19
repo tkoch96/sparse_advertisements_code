@@ -71,6 +71,12 @@ SEMANTIC_KNOBS = {
     # hash into a disjoint namespace and are purgeable by key.
     'SCULPTOR_DEPSTORE_TEST': '0',
     'SCULPTOR_DEPLOYMENT_SEED': '',
+    # measurement data set (core/data_profile): '1' = 2026-09 APNIC campaign
+    'SCULPTOR_APNIC': '0',
+    'SCULPTOR_APNIC_VOL_XFORM': 'linear',   # 'log' compresses the per-AS user weights (Tom 2026-09-15)
+    'SCULPTOR_POPS': '',
+    'SCULPTOR_POPP_LIMIT': '0',     # first-N-popps deployments (straight_mip popp ladder)            # explicit site list for actual-N (straight_mip site ladder)
+    'SCULPTOR_N_USERS_PER_PEER': '15',
     'SCULPTOR_GENERIC_OBJECTIVE': 'avg_latency',
     'SCULPTOR_LAT_MODEL': '',
     'SCULPTOR_PREF_MODEL': '',
@@ -89,6 +95,7 @@ SEMANTIC_KNOBS = {
     'SCULPTOR_ADAPTIVE_PROBE_BUDGET': '',
     'SCULPTOR_GRAD_SCALE': '',
     'SCULPTOR_LB_GRAD_BUDGET_SCALE': '1.0',
+    'SCULPTOR_GRAD_BUDGET_SCALE': '1',
     'SCULPTOR_LB_CACHE': '1',
     'SCULPTOR_MC_NUM': '',
     'SCULPTOR_MC_NUM_EXPLORE': '',
@@ -139,6 +146,9 @@ SEMANTIC_KNOBS = {
     'SCULPTOR_ABLATION_PROBE_N': '',
     'SCULPTOR_ABLATION_PROBE_TCONV': '',
     'SCULPTOR_EVAL_VOLSCEN': '',
+    'SCULPTOR_CRN': '0',
+    'SCULPTOR_CRN_PERIOD': '1',
+    'SCULPTOR_CRN_SEED': '12345',
 }
 
 # Objective-specific semantic knobs are declared on each ObjectivePlugin
@@ -163,6 +173,12 @@ OPERATIONAL_KNOBS = {
     'SCULPTOR_DISABLE_PARALLEL_STRATEGIES', 'SCULPTOR_DISABLE_RAW_X_BATCH',
     'SCULPTOR_LP_FORCE_NONPERSISTENT', 'SCULPTOR_LP_INCREMENTAL',
     'SCULPTOR_LP_INCR_MLU', 'SCULPTOR_LP_ADAPTIVE_MLU',
+    'SCULPTOR_LP_FAST', 'SCULPTOR_LP_INFEAS_PRECHECK', 'SCULPTOR_HIGHS_PRICE', 'SCULPTOR_LP_NETSIMPLEX', 'SCULPTOR_NS_CACHE', 'SCULPTOR_LP_FAST_BATCH_MINT', 'SCULPTOR_COMPACT_DEP', 'SCULPTOR_EAGER_IMPORTS',
+    # 2026-11-18. NOT in the hash, so stored cells still hit: per_site_cost cells
+    # trained before the SITE_COST_IN_SCALAR fix (cost term missing from the
+    # trained scalar) and any priorities cell trained without BULK_CAP_AWARE
+    # must be retrained explicitly (SCULPTOR_RECALC) to pick the change up.
+    'SCULPTOR_SITE_COST_IN_SCALAR', 'SCULPTOR_BULK_CAP_AWARE', 'SCULPTOR_NS_AUX_CHECK', 'SCULPTOR_STD_LP_TIME_LIMIT', 'SCULPTOR_LP_STATUS_LOG',
     'SCULPTOR_LP_SOLVE_DEBUG', 'SCULPTOR_GPSHIM_AUDIT',
     'SCULPTOR_GPSHIM_DUAL', 'SCULPTOR_GPSHIM_DUAL_OUT', 'SCULPTOR_GRB_DUMP',
     'SCULPTOR_ADAGRAD_LOG', 'SCULPTOR_STARTUP_TIMELOG',

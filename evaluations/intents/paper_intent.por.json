@@ -6,7 +6,11 @@
   "iters": 150,
   "env": {
     "SCULPTOR_DEPSTORE": "1",
-    "SCULPTOR_LOG_MEM": "0"
+    "SCULPTOR_LOG_MEM": "0",
+    "SCULPTOR_LP_FAST": "1",
+    "SCULPTOR_HIGHS_PRICE": "1",
+    "SCULPTOR_COMPACT_DEP": "1",
+    "SCULPTOR_LP_NETSIMPLEX": "1"
   },
   "paper_repo_copy": {
     "_comment": "post-grab hook: these basenames (from figures/paper_artifacts) are copied into the paper repo. Add figures here as you see fit.",

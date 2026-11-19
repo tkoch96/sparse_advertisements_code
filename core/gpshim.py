@@ -432,6 +432,12 @@ else:
                 'output_flag',
                 bool(_GLOBAL_PARAMS.get('outputflag', 1)))
             self._params = _Params(self)
+            # SCULPTOR_HIGHS_PRICE=<0..3> (default: unset = HiGHS default 3).
+            # 1 = row pricing: on the wide persistent LP (5k rows x 150k+
+            # cols) it takes the same pivots ~25-30% faster (2026-11-14).
+            _price = os.environ.get('SCULPTOR_HIGHS_PRICE', '')
+            if _price != '':
+                self._h.setOptionValue('simplex_price_strategy', int(_price))
             self._ncols = 0
             self._nrows = 0
             self._col_lb = _GrowArray()
@@ -558,6 +564,47 @@ else:
             else:
                 raise NotImplementedError('setAttr %r' % attrname)
 
+        # -- index-array variants (SCULPTOR_LP_FAST): same HiGHS calls as
+        # setAttr/getAttr, addressed by column index arrays instead of
+        # lists of Var objects.
+        def set_ub_idx(self, idx, value):
+            idx = np.ascontiguousarray(idx, dtype=np.int32)
+            self._col_ub.arr[:self._ncols][idx] = value
+            _v = np.full(len(idx), _KHINF if value >= 1e30 else float(value))
+            self._h.changeColsBounds(
+                len(idx), idx, self._col_lb.arr[:self._ncols][idx], _v)
+
+        def set_obj_idx(self, idx, vals):
+            idx = np.ascontiguousarray(idx, dtype=np.int32)
+            vals = np.ascontiguousarray(vals, dtype=np.float64)
+            self._col_cost.arr[:self._ncols][idx] = vals
+            self._h.changeColsCost(len(idx), idx, vals)
+
+        def add_cols_2nz(self, costs, rows_a, rows_b):
+            """Add len(costs) columns in ONE HiGHS call, each with coefficient
+            1.0 in rows_a[i] and rows_b[i], lb 0, ub +inf (what addVar with a
+            two-term Column does, in the same column order). Returns the
+            index of the first new column."""
+            n = len(costs)
+            base = self._ncols
+            costs = np.ascontiguousarray(costs, dtype=np.float64)
+            index = np.empty(2 * n, dtype=np.int32)
+            index[0::2] = rows_a; index[1::2] = rows_b
+            starts = np.arange(0, 2 * n + 1, 2, dtype=np.int32)
+            self._h.addCols(n, costs, np.zeros(n), np.full(n, _KHINF),
+                            2 * n, starts, index, np.ones(2 * n))
+            self._col_lb.extend(np.zeros(n))
+            self._col_ub.extend(np.full(n, GRB.INFINITY))
+            self._col_cost.extend(costs)
+            self._ncols += n
+            return base
+
+        def sol_array(self):
+            """Primal column values of the last solve as a numpy array."""
+            if self._sol is None:
+                self._sol = np.asarray(self._h.getSolution().col_value)
+            return self._sol
+
         def getAttr(self, attrname, objs):
             if attrname != 'X':
                 raise NotImplementedError('getAttr %r' % attrname)
@@ -576,7 +623,9 @@ else:
             return self._col_dual
 
         # -- solve -------------------------------------------------------
-        def optimize(self):
+        def optimize(self, light=False):
+            # light=True (SCULPTOR_LP_FAST): do not copy the solution and
+            # duals out of HiGHS; sol_array() fetches the primal on demand.
             self._h.run()
             try:
                 self._last_iter_count = int(
@@ -593,8 +642,31 @@ else:
             elif st in (_hp.HighsModelStatus.kTimeLimit,
                         _hp.HighsModelStatus.kIterationLimit):
                 self.status = 9
+                # Tom 2026-09-15 ("stop crashing on timeouts; accept sub-optimal answers"):
+                # a limit hit with a primal-feasible point is a usable, sub-optimal
+                # solution -- report it as solved (a one-line warning) instead of
+                # failing the whole evaluation. SCULPTOR_LP_STRICT_LIMIT=1 restores
+                # the strict behaviour.
+                try:
+                    _pfeas = int(self._h.getInfo().primal_solution_status) == 2   # kSolutionStatusFeasible
+                except Exception:
+                    _pfeas = False
+                if _pfeas and os.environ.get('SCULPTOR_LP_STRICT_LIMIT', '0') != '1':
+                    print('[gpshim] {}: HiGHS hit its {} after {} simplex iterations with a feasible point; '
+                          'accepting the sub-optimal solution'.format(
+                              self._name or 'lp', 'time limit' if st == _hp.HighsModelStatus.kTimeLimit else 'iteration limit',
+                              self._last_iter_count), flush=True)
+                    self.status = 2
+                else:
+                    print('[gpshim] {}: HiGHS hit its {} after {} simplex iterations with no usable point; '
+                          'reporting the LP as unsolved'.format(
+                              self._name or 'lp', 'time limit' if st == _hp.HighsModelStatus.kTimeLimit else 'iteration limit',
+                              self._last_iter_count), flush=True)
             else:
                 self.status = 13
+            if light:
+                self._sol = None
+                return self.status
             if self.status == 2:
                 _hsol = self._h.getSolution()
                 self._sol = np.asarray(_hsol.col_value)
