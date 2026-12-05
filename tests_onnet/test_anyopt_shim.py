@@ -16,7 +16,7 @@ def run(version, name, extra=()):
 	return res
 
 
-@pytest.mark.parametrize('version', ['2', '1fix'])
+@pytest.mark.parametrize('version', ['clouds', '2', '1fix'])
 def test_anyopt_learns_only_true_catchments(version):
 	res = run(version, 'test_anyopt_' + version)
 	assert res['error'] is None

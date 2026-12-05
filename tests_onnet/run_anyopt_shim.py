@@ -1,6 +1,6 @@
 """AnyOpt through the shim (no Ray): how much testbed time its catchment lookups cost.
 
-  python tests_onnet/run_anyopt_shim.py --version 2|1fix --sim-dep cache/deployments/<10-site>.pkl --name r4_anyopt_v2_X
+  python tests_onnet/run_anyopt_shim.py --version clouds|2|1fix --sim-dep cache/deployments/<10-site>.pkl --name r4_anyopt_v2_X
 Every ground-truth lookup AnyOpt makes becomes a learn-preferences request to the fake testbed.
 Candidate lists are learned in batches of up to ten advertisements (one testbed round), re-checking
 after each round what the learned preferences already answer -- the same loop the 2024 failure
@@ -8,7 +8,7 @@ evaluation used (evaluations/wrapper_eval.py get_needs_measuring).
 """
 import os, sys, json, time, argparse, shutil, resource
 ap = argparse.ArgumentParser()
-ap.add_argument('--version', default='2', choices=['2', '1fix'])
+ap.add_argument('--version', default='clouds', choices=['clouds', '2', '1fix'])
 ap.add_argument('--sim-dep', required=True)
 ap.add_argument('--name', required=True)
 ap.add_argument('--max-ugs', type=int, default=972)
@@ -38,10 +38,17 @@ world = ft.get_world()
 assert 'ray' not in sys.modules
 
 np.random.seed(args.seed)
+import importlib.util as _ilu
+def _legacy(fn, cls):
+	# superseded AnyOpt implementations, moved out of core/ on 2026-12-05
+	spec = _ilu.spec_from_file_location(fn, os.path.join(H._ROOT, 'old_scripts', fn + '.py')); m = _ilu.module_from_spec(spec); spec.loader.exec_module(m)
+	return getattr(m, cls)
 if args.version == '2':
-	from core.anyopt_v2 import Anyopt_v2_Adv_Solver as Cls
+	Cls = _legacy('anyopt_legacy_v2_per_prefix', 'Anyopt_v2_Adv_Solver')
+elif args.version == '1fix':
+	Cls = _legacy('anyopt_legacy_v1_random_configs', 'Anyopt_Adv_Solver')
 else:
-	from core.anyopt import Anyopt_Adv_Solver as Cls
+	from core.anyopt import Anyopt_Adv_Solver as Cls      # --version clouds: the current implementation
 sol = Cls(dep, lambduh=0, gamma=0, verbose=False, with_capacity=False, n_prefixes=args.n_prefixes, save_run_dir=args.name)
 sol.get_realworld_measure_wrapper()          # now that solution_type is 'anyopt'
 rw = lambda: sol.rw_measure_wrapper

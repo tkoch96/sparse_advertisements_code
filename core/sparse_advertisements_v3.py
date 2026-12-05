@@ -826,17 +826,10 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 
 	def solve_anyopt(self, **kwargs):
 		deployment = self.output_deployment()
-		if os.environ.get('SCULPTOR_ANYOPT_VERSION', '1') == '2':
-			# paper-faithful variant (core/anyopt_v2.py); default stays v1
-			from core.anyopt_v2 import Anyopt_v2_Adv_Solver
-			self.anyopt = Anyopt_v2_Adv_Solver(deployment, **self.get_init_kwa())
-		elif os.environ.get('SCULPTOR_ANYOPT_VERSION', '1') == '4':
-			# 2026-12-05 (Tom): AnyOpt baseline for the paper tables = independent anycast clouds
-			# under the shared measurement budget (core/anyopt_v4.py). Opt-in; default stays v1.
-			from core.anyopt_v4 import Anyopt_v4_Adv_Solver
-			self.anyopt = Anyopt_v4_Adv_Solver(deployment, **self.get_init_kwa())
-		else:
-			self.anyopt = Anyopt_Adv_Solver(deployment, **self.get_init_kwa())
+		# 2026-12-05 (Tom): one AnyOpt implementation, core/anyopt.py (independent anycast clouds under the
+		# shared measurement budget). The original and the per-prefix variant moved to old_scripts/anyopt_legacy_*;
+		# SCULPTOR_ANYOPT_VERSION / SCULPTOR_ANYOPT_FIX no longer exist.
+		self.anyopt = Anyopt_Adv_Solver(deployment, **self.get_init_kwa())
 		self.anyopt.set_worker_manager(self.get_worker_manager())
 		self.anyopt.solve()
 

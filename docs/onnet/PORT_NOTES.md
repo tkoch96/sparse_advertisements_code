@@ -154,3 +154,21 @@ md5 core/realworld_measure_wrapper.py core/optimal_adv_wrapper.py core/sparse_ad
 
 The reverse patch was tried on a copy and reproduces all eight original md5s. `core/anyopt_v2.py`
 is untracked in git, so `git checkout` alone would not restore it; the patch does.
+
+## 2026-12-05 (later): one AnyOpt
+
+Tom: make the new AnyOpt the default and the only `anyopt.py`.
+
+- `core/anyopt_v4.py` is now `core/anyopt.py` (class `Anyopt_Adv_Solver`; `Anyopt_v4_Adv_Solver` kept as an alias).
+  `solve_anyopt` always uses it. `SCULPTOR_ANYOPT_VERSION` and `SCULPTOR_ANYOPT_FIX` no longer exist;
+  the remaining knobs are `SCULPTOR_ANYOPT_CLOUD_FRAC` (0.10) and `SCULPTOR_ANYOPT_SEED` (31415).
+- The original implementation (two inverted comparisons: it kept the worst random configuration and never added a
+  peer) moved to `old_scripts/anyopt_legacy_v1_random_configs.py`; the per-prefix variant moved to
+  `old_scripts/anyopt_legacy_v2_per_prefix.py`. Neither is imported by the solver. `tests_onnet/run_anyopt_shim.py`
+  can still drive them (`--version 1fix|2`) and defaults to the current one (`--version clouds`).
+- Every paper-table cell solved before this date used the original. The re-solved AnyOpt for the existing cells was
+  computed separately on 2026-12-05 (scripts in `logs/ops_scripts_20261205/anyopt_*`, tables in
+  `figures/cluster/20261205_anyopt_v4/`); new cells solve it through the pipeline by default.
+- Tests: `tests_onnet/test_anyopt.py` (budget, clouds, determinism, no worse than anycast, single implementation),
+  `tests_onnet/test_anyopt_shim.py` (through the fake testbed). Existing fast unit tests unchanged
+  (312 passed, 1 failed, 12 errors, 7 skipped, the same as before).

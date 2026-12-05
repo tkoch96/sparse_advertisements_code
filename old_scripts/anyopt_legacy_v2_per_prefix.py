@@ -1,3 +1,5 @@
+# LEGACY (moved out of core/ on 2026-12-05): superseded by core/anyopt.py; kept for reference and for reproducing old numbers.
+# Not imported by the solver. Run from the repo root so `core` and `helpers` resolve.
 """AnyOpt baseline, v2: closer to the SIGCOMM'21 paper than core/anyopt.py.
 
 Paper (Zhang et al., "AnyOpt: Predicting and Optimizing IP Anycast

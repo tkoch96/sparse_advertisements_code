@@ -1,4 +1,4 @@
-"""AnyOpt v4 (core/anyopt_v4.py, SCULPTOR_ANYOPT_VERSION=4) on a small SIMULATED deployment. No Ray."""
+"""AnyOpt (core/anyopt.py: independent anycast clouds under the shared budget) on a small SIMULATED deployment. No Ray."""
 import os, sys, pickle
 import numpy as np
 import pytest
@@ -13,10 +13,10 @@ def solve(seed, monkeypatch):
 	monkeypatch.setenv('SCULPTOR_LP_BACKEND', 'flow')
 	monkeypatch.delenv('SCULPTOR_ANYOPT_CLOUD_FRAC', raising=False)
 	from core import fake_testbed as ft
-	from core.anyopt_v4 import Anyopt_v4_Adv_Solver
+	from core.anyopt import Anyopt_Adv_Solver
 	sim = ft.subset_sim_deployment(pickle.load(open(DEP, 'rb')), 150)
 	assert sim['simulated']
-	sol = Anyopt_v4_Adv_Solver(sim, lambduh=0, gamma=0, verbose=False, with_capacity=False, n_prefixes=P)
+	sol = Anyopt_Adv_Solver(sim, lambduh=0, gamma=0, verbose=False, with_capacity=False, n_prefixes=P)
 	sol.solve()
 	return sol
 
@@ -31,7 +31,7 @@ def mean_latency(sol, adv):
 	return sum(best[ug] * sol.ug_to_vol[ug] for ug in best) / sum(sol.ug_to_vol[ug] for ug in best)
 
 
-def test_anyopt_v4_budget_clouds_determinism_and_anycast(monkeypatch):
+def test_anyopt_budget_clouds_determinism_and_anycast(monkeypatch):
 	sol = solve(31415, monkeypatch)
 	adv = np.asarray(sol.advs)
 	assert adv.shape == (sol.n_popp, P)
@@ -53,9 +53,14 @@ def test_anyopt_v4_budget_clouds_determinism_and_anycast(monkeypatch):
 	assert mean_latency(sol, adv) <= mean_latency(sol, anycast) + 1e-9
 
 
-def test_anyopt_v4_is_opt_in():
+def test_one_anyopt_implementation_is_the_default():
 	src = open(os.path.join(ROOT, 'core', 'sparse_advertisements_v3.py')).read()
 	i = src.index('def solve_anyopt')
 	body = src[i:i + 1500]
-	assert "os.environ.get('SCULPTOR_ANYOPT_VERSION', '1') == '4'" in body and 'Anyopt_v4_Adv_Solver' in body
-	assert 'self.anyopt = Anyopt_Adv_Solver(deployment' in body      # the default branch is still v1
+	assert 'self.anyopt = Anyopt_Adv_Solver(deployment' in body
+	assert 'SCULPTOR_ANYOPT_VERSION\', ' not in body and 'anyopt_v2' not in body and 'anyopt_v4' not in body
+	assert 'from core.anyopt import Anyopt_Adv_Solver' in src
+	# the superseded implementations live outside core/
+	assert not os.path.exists(os.path.join(ROOT, 'core', 'anyopt_v2.py')) and not os.path.exists(os.path.join(ROOT, 'core', 'anyopt_v4.py'))
+	assert os.path.exists(os.path.join(ROOT, 'old_scripts', 'anyopt_legacy_v1_random_configs.py'))
+	assert os.path.exists(os.path.join(ROOT, 'old_scripts', 'anyopt_legacy_v2_per_prefix.py'))
