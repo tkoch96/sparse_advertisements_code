@@ -501,14 +501,16 @@ def make_paper_plots(cache_fn):
 			avg_suboptimality = np.mean(list([metrics['stats_latency_thresholds_normal'][solution][random_iter][lat_threshold] for random_iter in SIM_INDS_TO_PLOT]))
 			print("({}) {} pct of traffic within {} ms of optimal for normal LP".format(solution, 100*round(1-avg_suboptimality,4), lat_threshold))
 		x,cdf_x = get_cdf_xy(list(zip(diffs,wts)), weighted=True)
-		ax.plot(x[::plot_every*5],cdf_x[::plot_every*5], label=solution_to_plot_label[solution], marker=solution_to_marker[solution], color=solution_to_line_color[solution])
+		# one-per-peering is the x=0 reference by construction: keep the line, drop it from the legend (Tom 2026-09-15)
+		_label = '_nolegend_' if solution == 'one_per_peering' else solution_to_plot_label[solution]
+		ax.plot(x[::plot_every*5],cdf_x[::plot_every*5], label=_label, marker=solution_to_marker[solution], color=solution_to_line_color[solution])
 		avg_latency_diff = np.average(diffs, weights=wts)
 		print("Average latency compared to optimal : {}".format(avg_latency_diff))
 		metrics['stats_best_latencies'][solution] = avg_latency_diff
 	ax.legend()
 	ax.grid(True)
 	ax.set_xlabel("Optimal - Actual Latency (ms)")
-	ax.set_ylabel("CDF of Traffic")
+	ax.set_ylabel("CDF of Probes")   # Tom 2026-09-16 (fig 5)
 	ax.set_yticks([0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1.0])
 	ax.set_xlim([-100,0])
 	save_figure('steady_state_latency_actual_deployment.pdf')
@@ -530,7 +532,7 @@ def make_paper_plots(cache_fn):
 		# long label was cut off at the 3.5in figure width in the paper
 		ax.set_xlabel("Optimal - Achieved Latency (ms)\nAfter Single-{} Failure".format(lab), fontsize=13)   # two lines: one point smaller alone still overflowed
 		ax.tick_params(axis='x', labelsize=13)
-		ax.set_ylabel("CDF of Traffic")
+		ax.set_ylabel("CDF of Probes")   # Tom 2026-09-16 (fig 5)
 		ax.set_yticks([0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1.0])
 		ax.set_xlim([-100,0])
 

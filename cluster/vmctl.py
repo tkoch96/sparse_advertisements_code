@@ -372,6 +372,101 @@ def cmd_start(a):
     return 0
 
 
+def cmd_clone(a):
+    """Second box for a parallel campaign (Tom 2026-09-14: the per-objective
+    ablation ladders while the APNIC paper-table campaign owns i-04d7).
+
+    Images the SOURCE box in place (no reboot: a running campaign is not
+    disturbed; the AMI is a crash-consistent snapshot of its root volume, so
+    the clone has the venv, the repo as of the last push, the data files
+    and every cache), launches a fresh instance from that image with the
+    source's key / security group / subnet and the same root volume size,
+    walking the capacity ladder from --type, then deregisters the image
+    (the snapshot is the expensive part; pass --keep-image to keep it).
+    The clone is a THROWAWAY: terminate it when the campaign is harvested
+    (`vmctl terminate <ref> --yes`), do not leave it stopped.
+    """
+    from botocore.exceptions import ClientError
+    ec2 = V.ec2()
+    src = V.resolve(a.ref)
+    raw = ec2.describe_instances(InstanceIds=[src['id']])['Reservations'][0]['Instances'][0]
+    root_vol = [b['Ebs']['VolumeId'] for b in raw['BlockDeviceMappings']
+                if b['DeviceName'] == raw.get('RootDeviceName', '/dev/sda1')]
+    root_gb = V.volume_size(root_vol[0]) if root_vol else MIN_DISK_GB
+    stamp = V.utcnow().replace(':', '').replace('-', '')
+    name = a.name or '{}-clone-{}'.format(src['name'] or src['id'], stamp[:13])
+    if a.image:
+        img = a.image
+        print('using existing image {} (skipping create_image)'.format(img))
+    else:
+        print('imaging {} ({}) in place, no reboot ...'.format(src['id'], src['name']))
+        img = ec2.create_image(InstanceId=src['id'], Name='sculptor-clone-{}'.format(stamp),
+                               Description='vmctl clone of {} at {}'.format(src['id'], stamp),
+                               NoReboot=True)['ImageId']
+    t0 = time.time()
+    while True:
+        st = ec2.describe_images(ImageIds=[img])['Images'][0]['State']
+        if st == 'available':
+            break
+        if st in ('failed', 'error'):
+            raise SystemExit('image {} {}'.format(img, st))
+        if time.time() - t0 > a.timeout:
+            raise SystemExit('image {} still {} after {}s (it keeps building; '
+                             'rerun clone with --image {})'.format(img, st, a.timeout, img))
+        print('  image {} {} ({}s)'.format(img, st, int(time.time() - t0)), flush=True)
+        time.sleep(30)
+    print('  image {} available'.format(img))
+    candidates = [a.exact_type] if a.exact_type else _ladder_from(a.type)
+    inst_id = None
+    for itype in candidates:
+        try:
+            r = ec2.run_instances(
+                ImageId=img, InstanceType=itype, MinCount=1, MaxCount=1,
+                KeyName=raw['KeyName'], SubnetId=raw['SubnetId'],
+                SecurityGroupIds=[g['GroupId'] for g in raw['SecurityGroups']],
+                BlockDeviceMappings=[{'DeviceName': raw.get('RootDeviceName', '/dev/sda1'),
+                                      'Ebs': {'VolumeSize': int(max(root_gb, a.disk or 0)),
+                                              'VolumeType': 'gp3', 'DeleteOnTermination': True}}],
+                TagSpecifications=[{'ResourceType': 'instance', 'Tags': [
+                    {'Key': 'Name', 'Value': name}, {'Key': 'project', 'Value': src.get('project') or 'sculptor'},
+                    {'Key': 'sculptor:clone-of', 'Value': src['id']}]}])
+            inst_id = r['Instances'][0]['InstanceId']
+            print('launched {} as {} (~${:.2f}/hr){}'.format(
+                inst_id, itype, V.HOURLY_USD.get(itype, 0),
+                '' if itype == candidates[0] else '  NOTE: fell back from {}'.format(candidates[0])))
+            break
+        except ClientError as e:
+            if 'InsufficientInstanceCapacity' not in str(e):
+                raise
+            print('  no capacity for {}'.format(itype))
+    if inst_id is None:
+        raise SystemExit('no capacity for any of {}'.format(', '.join(candidates)))
+    inst = _wait_state(inst_id, 'running', timeout=a.timeout)
+    print('  running, public ip {}'.format(inst['ip']))
+    V.update_alert(active=True, instance=dict(inst, state_note='cloned from {} {} by cluster.vmctl'.format(src['id'], V.utcnow())),
+                   note='vmctl clone {} -> {} ({})'.format(src['id'], inst_id, inst['type']))
+    print('  waiting for sshd', end='', flush=True)
+    for _ in range(a.timeout // 10):
+        if V.ssh_ready(inst['ip']):
+            print(' ok'); break
+        print('.', end='', flush=True); time.sleep(10)
+    else:
+        print(' TIMEOUT'); raise SystemExit('clone {} is running but ssh never came up; it is billing'.format(inst_id))
+    _tag_in_use(inst_id, 'clone of {} started {} by cluster.vmctl; terminate via `python -m cluster.vmctl terminate <ref> --yes` when harvested'.format(src['id'], V.utcnow()))
+    if not a.keep_image:
+        try:
+            snaps = [m['Ebs']['SnapshotId'] for m in ec2.describe_images(ImageIds=[img])['Images'][0]['BlockDeviceMappings'] if 'Ebs' in m]
+            ec2.deregister_image(ImageId=img)
+            for sn in snaps:
+                ec2.delete_snapshot(SnapshotId=sn)
+            print('  image {} deregistered, snapshot(s) {} deleted'.format(img, snaps))
+        except ClientError as e:
+            print('  WARN: could not clean up image {}: {}'.format(img, str(e)[:120]))
+    print('\n' + _df(inst['ip']))
+    print('ssh: ssh -i {} {}@{}'.format(V.SSH_KEY, V.SSH_USER, inst['ip']))
+    return 0
+
+
 def _gate_run(m, ip, kill=False):
     """Can this run's box be stopped without losing anything?
 
@@ -693,6 +788,16 @@ def main(argv=None):
     p = sub.add_parser('reboot', help='OS reboot in place for a wedged box (no harvest; running work is lost)')
     p.add_argument('ref'); p.set_defaults(fn=cmd_reboot)
 
+    p = sub.add_parser('clone', help='image a box in place (no reboot) and launch a throwaway copy on another type')
+    p.add_argument('ref', help='source box (its venv/repo/data/caches are copied)')
+    p.add_argument('--type', default='c8g.24xlarge', help='where the capacity ladder starts')
+    p.add_argument('--exact-type', default=None)
+    p.add_argument('--name', default=None)
+    p.add_argument('--disk', type=int, default=None, help='root volume GB (default: same as the source)')
+    p.add_argument('--keep-image', action='store_true')
+    p.add_argument('--image', default=None, help='resume from an AMI a previous clone call created (skips imaging)')
+    p.add_argument('--timeout', type=int, default=1800)
+    p.set_defaults(fn=cmd_clone)
     p = sub.add_parser('terminate', help='DESTRUCTIVE: kills the EBS volume too')
     p.add_argument('ref')
     p.add_argument('--yes', action='store_true')

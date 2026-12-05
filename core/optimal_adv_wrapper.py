@@ -21,6 +21,7 @@ eval phases. Each cached LP at actual-32 is ~2-3 MB; without periodic
 clears the cache grows to multi-GB across the full eval pipeline.
 """
 import numpy as np, time, tqdm, multiprocessing
+from core import compact_dep as _compact_dep
 np.setbufsize(262144*8)
 np.set_printoptions(precision=5)
 from helpers.constants import *
@@ -890,9 +891,24 @@ class Optimal_Adv_Wrapper:
 
 		return ret
 
+	@property
+	def measured_latency_benefits(self):
+		"""-latency * volume share, (n_popp x n_ug). Computed on demand."""
+		return -1.0 * self.lat_matrix * self._mlb_weights[None, :]
+
 	def make_ui_to_poppi(self):
-		self.ui_to_poppi = {}
-		for ug in self.ug_perfs:
+		# SCULPTOR_COMPACT_DEP: when the deployment arrived array-backed,
+		# keep the derived {ui: {poppi: None}} maps array-backed too (same
+		# orders as the dict loops below).
+		_compact = isinstance(self.ug_perfs, _compact_dep.LazyDD)
+		if _compact:
+			_pk = _compact_dep.Packer()
+			for ug in self.ug_perfs:
+				_pk.add(self.ug_to_ind[ug], {self.popp_to_ind[popp]: None for popp in self.ug_perfs[ug]})
+			self.ui_to_poppi = _pk.finish()
+		else:
+			self.ui_to_poppi = {}
+		for ug in ([] if _compact else self.ug_perfs):
 			self.ui_to_poppi[self.ug_to_ind[ug]] = {}
 			for popp in self.ug_perfs[ug]:
 				self.ui_to_poppi[self.ug_to_ind[ug]][self.popp_to_ind[popp]] = None
@@ -906,8 +922,19 @@ class Optimal_Adv_Wrapper:
 		for poppi in get_difference(list(range(self.n_popps)), self.poppi_to_ui):
 			self.poppi_to_ui[poppi] = []
 
-		self.whole_deployment_ui_to_poppi = {}
-		for ug in self.whole_deployment_ug_perfs:
+		_compact_w = isinstance(self.whole_deployment_ug_perfs, _compact_dep.LazyDD)
+		if _compact_w and self.whole_deployment_ug_perfs is self.ug_perfs \
+				and self.whole_deployment_ug_to_ind == self.ug_to_ind:
+			self.whole_deployment_ui_to_poppi = self.ui_to_poppi
+		elif _compact_w:
+			_pk = _compact_dep.Packer()
+			for ug in self.whole_deployment_ug_perfs:
+				_pk.add(self.whole_deployment_ug_to_ind[ug], {self.popp_to_ind[popp]: None
+					for popp in self.whole_deployment_ug_perfs[ug]})
+			self.whole_deployment_ui_to_poppi = _pk.finish()
+		else:
+			self.whole_deployment_ui_to_poppi = {}
+		for ug in ([] if _compact_w else self.whole_deployment_ug_perfs):
 			self.whole_deployment_ui_to_poppi[self.whole_deployment_ug_to_ind[ug]] = {}
 			for popp in self.whole_deployment_ug_perfs[ug]:
 				self.whole_deployment_ui_to_poppi[self.whole_deployment_ug_to_ind[ug]][self.popp_to_ind[popp]] = None
@@ -1073,9 +1100,18 @@ class Optimal_Adv_Wrapper:
 			pass
 
 		if self.simulated:
-			self.ingress_priority_inds = {ug:{self.popp_to_ind[popp]: \
-				self.whole_deployment_ground_truth_ingress_priorities[ug][popp] for popp in self.whole_deployment_ug_perfs[ug]} \
-				for ug in self.whole_deployment_ugs}
+			_compact = isinstance(self.whole_deployment_ug_perfs, _compact_dep.LazyDD)
+			if _compact:
+				_pk = _compact_dep.Packer()
+				for ug in self.whole_deployment_ugs:
+					_prio = self.whole_deployment_ground_truth_ingress_priorities[ug]
+					_pk.add(ug, {self.popp_to_ind[popp]: _prio[popp] for popp in self.whole_deployment_ug_perfs[ug]})
+				self.ingress_priority_inds = _pk.finish()
+				_pk_ind = _compact_dep.Packer()
+			else:
+				self.ingress_priority_inds = {ug:{self.popp_to_ind[popp]: \
+					self.whole_deployment_ground_truth_ingress_priorities[ug][popp] for popp in self.whole_deployment_ug_perfs[ug]} \
+					for ug in self.whole_deployment_ugs}
 			## Used for computing ground truth ingress
 			n_paths = sum(len(popps) for ug,popps in self.whole_deployment_ug_perfs.items())
 			data = np.zeros((n_paths))
@@ -1084,15 +1120,21 @@ class Optimal_Adv_Wrapper:
 			i=0
 			self.popp_by_ug_indicator_dict = {}
 			for ui in range(self.whole_deployment_n_ug):
-				self.popp_by_ug_indicator_dict[ui] = {}
+				_row = {}
 				for popp in sorted(self.whole_deployment_ug_perfs[self.whole_deployment_ugs[ui]]):
 					## High pref = routed through there. Ingress priority inds stores prefernece 0 as most-preferred
 					pref = self.n_popp + 1 - self.ingress_priority_inds[self.whole_deployment_ugs[ui]][self.popp_to_ind[popp]]
-					self.popp_by_ug_indicator_dict[ui][self.popp_to_ind[popp]] = pref
+					_row[self.popp_to_ind[popp]] = pref
 					data[i] = pref
 					rows[i] = self.popp_to_ind[popp]
 					cols[i] = ui
 					i += 1
+				if _compact:
+					_pk_ind.add(ui, _row)
+				else:
+					self.popp_by_ug_indicator_dict[ui] = _row
+			if _compact:
+				self.popp_by_ug_indicator_dict = _pk_ind.finish()
 			self.popp_by_ug_indicator = csr_matrix((data, (rows,cols)), shape=(self.n_popp, self.whole_deployment_n_ug))
 
 		## compute best latency by ug
@@ -1140,7 +1182,7 @@ class Optimal_Adv_Wrapper:
 			ts=time.time()
 			for worker in range(n_workers):
 				self.worker_manager.worker_to_deployments[worker] = self.deployment
-			msg = pickle.dumps(('update_deployment', (self.deployment, kwargs)))
+			msg = pickle.dumps(('update_deployment', (_compact_dep.for_workers(self.deployment), kwargs)))
 			msgs = [msg for _ in range(n_workers)]
 			print("Pickling deployment took {}s".format(time.time()-ts))
 			ts=time.time()
@@ -1219,8 +1261,11 @@ class Optimal_Adv_Wrapper:
 				_dep['lat_matrix'] = lat
 		self.lat_matrix = lat
 		weights = self.ug_vols / total_vol
-		self.measured_latency_benefits = -1.0 * lat * weights[None, :]
-		mlb_best = self.measured_latency_benefits.max(axis=0)
+		# measured_latency_benefits is a property now (see below): the
+		# (n_popp x n_ug) product was a private 22 MB per worker at
+		# actual-25 kept only for a verbose log line.
+		self._mlb_weights = weights
+		mlb_best = (-1.0 * lat * weights[None, :]).max(axis=0)
 		self.best_latency_benefits = {
 			ui: mlb_best[ui] for ui in range(self.n_ug)}
 					
@@ -1425,6 +1470,22 @@ class Optimal_Adv_Wrapper:
 						poppi_to_ugi[poppi].append(ugi)
 					except KeyError:
 						poppi_to_ugi[poppi] = [ugi]
+		# The backup table below (tens of millions of entries at 32 sites, GBs
+		# in the driver and in every worker) only feeds the sampling weights of
+		# the resilience-benefit gradient. That gradient never runs when gamma
+		# is 0 or the objective does not use it (every objective but
+		# avg_latency: the pipeline passes gamma=4 to all of them), so skip the
+		# table then. SCULPTOR_RB_BACKUPS=1 builds it regardless.
+		_go = getattr(self, 'generic_objective', None)
+		_no_rb = ((hasattr(self, 'gamma') and not float(self.gamma or 0))
+			or (_go is not None and not getattr(_go, 'uses_resilience_gradient', True)))
+		if _no_rb and os.environ.get('SCULPTOR_RB_BACKUPS', '0') != '1':
+			self.rb_popp_support = np.full((self.n_popps, self.n_popps), .01)
+			self.popp_backup_sample_probs = (self.rb_popp_support.T / np.sum(self.rb_popp_support, axis=1)).T
+			return
+		if os.environ.get('SCULPTOR_RB_FOLD', 'memo') == 'stream':
+			self._rb_fold_stream(poppi_to_ugi)
+			return
 		try:
 			self.rb_backups
 		except AttributeError:
@@ -1512,6 +1573,48 @@ class Optimal_Adv_Wrapper:
 						self.rb_popp_support[popp1i,popp2i] += self.rb_backups.get((ugi,popp1i,popp2i), 0)
 
 		self.rb_popp_support += .01
+		self.popp_backup_sample_probs = (self.rb_popp_support.T / np.sum(self.rb_popp_support, axis=1)).T
+
+	def _rb_fold_stream(self, poppi_to_ugi):
+		"""rb_popp_support without the (ug, popp1, popp2) memo
+		(SCULPTOR_RB_FOLD=stream). The memo holds an entry for every pair of
+		ingresses of every user group -- tens of millions at 32 sites, GBs in
+		the driver and in each worker -- only to be summed here. This computes
+		the same sums per user group from its latency vector, same formula
+		and same multiplicity as the memo fold; float additions happen in a
+		different order, so values agree to rounding, not bitwise."""
+		cache = getattr(self, '_rb_ug_arrays', None)
+		if cache is None or cache[0] is not self.ug_perfs:
+			arrs = {}
+			for ug in self.ug_perfs:
+				perfs = self.ug_perfs[ug]
+				popps = list(perfs)
+				pi = np.array([self.popp_to_ind[p] for p in popps], dtype=np.int64)
+				lat = np.array([perfs[p] for p in popps], dtype=np.float64)
+				arrs[self.ug_to_ind[ug]] = (pi, lat, float(self.ug_to_vol[ug]), {int(p): k for k, p in enumerate(pi)})
+			cache = self._rb_ug_arrays = (self.ug_perfs, arrs)
+		arrs = cache[1]
+		caps = np.array([self.link_capacities[i] for i in range(self.n_popps)], dtype=np.float64)
+		ug_to_p1 = {}
+		for popp1i, ugis in poppi_to_ugi.items():
+			for ugi in ugis:
+				ug_to_p1.setdefault(ugi, []).append(popp1i)
+		sup = np.zeros((self.n_popps, self.n_popps))
+		for ugi, p1s in ug_to_p1.items():
+			ent = arrs.get(ugi)
+			if ent is None:
+				continue
+			pi, lat, vol, pos = ent
+			r = np.array([pos[p] for p in p1s if p in pos], dtype=np.int64)
+			if not len(r):
+				continue
+			# support popp2 provides if popp1 fails: high when popp2 is nearly as good
+			delta = lat[None, :] - lat[r][:, None]
+			backup = np.select([delta < 0, delta > 50, delta > 30, delta > 10, delta > 5],
+				[100.0, 1.0, 10.0, 30.0, 50.0], 100.0)
+			backup[np.arange(len(r)), r] = 0.0
+			np.add.at(sup, (pi[r][:, None], pi[None, :]), backup * (vol * caps[pi])[None, :])
+		self.rb_popp_support = sup + .01
 		self.popp_backup_sample_probs = (self.rb_popp_support.T / np.sum(self.rb_popp_support, axis=1)).T
 
 	def check_update_calls_to_update_deployment(self, calls_to_update_deployment):

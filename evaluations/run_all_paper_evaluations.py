@@ -78,6 +78,26 @@ def _stage_cmd(name, spec, where, default_iters=None):
         if spec.get('plot'):
             cmd.append('--plot')
         return cmd
+    if name == 'popp_count':
+        # ingress-at-a-time sweep with the full MIP (Tom 2026-09-15)
+        cmd = [py, '-u', 'evaluations/evaluate_over_popp_count.py',
+               '--ns', ','.join(str(n) for n in spec['ns']),
+               '--cache-fn', spec['cache_fn'],
+               '--figures-subdir', spec['figures_subdir'],
+               '--time-limit', str(spec.get('time_limit', 600)),
+               '--jobs', str(spec.get('jobs', 1)),
+               '--n-workers', str(spec.get('n_workers', 4))]
+        if iters:
+            cmd += ['--max-iter', str(iters)]
+        if spec.get('sites'):
+            cmd += ['--sites', ','.join(spec['sites'])]
+        if spec.get('strategies'):
+            cmd += ['--strategies', ','.join(spec['strategies'])]
+        if spec.get('seeds'):
+            cmd += ['--seeds', ','.join(str(x) for x in spec['seeds'])]
+        if spec.get('plot'):
+            cmd.append('--plot')
+        return cmd
     if name == 'paper_table':
         cmd = [py, '-u', 'evaluations/generate_paper_table.py',
                '--dpsize', str(spec['dpsize']),

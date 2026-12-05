@@ -105,6 +105,34 @@
         "figures/papersmoke/*over_prefix_budget*.pdf"
       ],
       "_comment": "floor on small = 1 anycast + 3 PoP prefixes = 4 (budgets 2/3 make sparse init raise by design)"
+    },
+    "popp_count": {
+      "enabled": true,
+      "ns": [
+        10,
+        15
+      ],
+      "time_limit": 30,
+      "jobs": 2,
+      "n_workers": 2,
+      "iters": 3,
+      "cache_fn": "cache/papersmoke/popp_count/metrics_by_n.pkl",
+      "figures_subdir": "papersmoke/popp_count",
+      "plot": true,
+      "port": 31654,
+      "env": {},
+      "artifacts": {
+        "local_dir": "figures/papersmoke/popp_count",
+        "files": [],
+        "dst": "figures/papersmoke_out"
+      },
+      "outputs": [
+        "figures/papersmoke/popp_count/*.pdf"
+      ],
+      "seeds": [
+        1,
+        2
+      ]
     }
   },
   "iters": 3

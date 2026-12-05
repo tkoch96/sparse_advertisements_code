@@ -11,12 +11,15 @@ path_distribution_computer.py. Both emit the same parseable format so
 post-hoc analysis (e.g. logs/session_10_forensics/parse_mem.py) can grep
 both with a single regex.
 """
-import numpy as np, csv, socket, struct, os, re, matplotlib.pyplot as plt, sys, pickle, time, copy
+import numpy as np, csv, socket, struct, os, re, sys, pickle, time, copy
+from helpers.lazy_import import LazyModule as _LazyModule
+# imported on first use: every Ray worker imports this module and never plots
+plt = _LazyModule('matplotlib.pyplot')
 from bisect import bisect_left
 from helpers.constants import *
 
+geopy = _LazyModule('geopy', submodules=('distance',))   # imported on first use
 try:
-	import geopy.distance
 	import geoip2.database
 	from azure.kusto.data import KustoClient, KustoConnectionStringBuilder
 	from azure.kusto.data.helpers import dataframe_from_result_table

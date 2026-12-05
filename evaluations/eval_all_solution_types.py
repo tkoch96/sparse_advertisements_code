@@ -192,13 +192,98 @@ def evaluate_all_metrics(dpsize, port, save_run_dir=None, **kwargs):
 				if i not in metrics[k]:# and i in default_metrics[k]:
 					print("{} {}".format(k, i))
 					metrics[k][i] = copy.deepcopy(default_metrics[k][0])
+	# ---- side-by-side deployments (2026-11-24) -------------------------
+	# The deployments of one cell are independent (each draws its own seed),
+	# but ran one after another in a process that keeps only 2-5 cores busy.
+	# SCULPTOR_SIM_ONLY=9,8 makes this process a HELPER: it solves just those
+	# deployments and writes each to <pickle>.sim<k>; it never writes the
+	# cell's pickle and returns before the evals. A helper marks what it is
+	# working on with <pickle>.claim<k> (its pid). The cell's own process
+	# adopts finished .sim files, leaves live claims for last and waits for
+	# them, and solves a deployment itself if the claiming helper has died.
+	_only = [int(x) for x in os.environ.get('SCULPTOR_SIM_ONLY', '').split(',') if x.strip()]
+	_main_fn = performance_metrics_fn
+	if _only:
+		performance_metrics_fn = '{}.helper{}'.format(_main_fn, '_'.join(map(str, _only)))
+	def _sim_fn(i):
+		return '{}.sim{}'.format(_main_fn, i)
+	def _claim_fn(i):
+		return '{}.claim{}'.format(_main_fn, i)
+	def _claim_alive(i):
+		try:
+			pid = int(open(_claim_fn(i)).read().strip())
+			if pid == os.getpid():
+				return False
+			os.kill(pid, 0)
+			return True
+		except (OSError, ValueError):
+			return False
+	def _claim(i):
+		if _claim_alive(i):
+			return False
+		with open(_claim_fn(i), 'w') as fh:
+			fh.write(str(os.getpid()))
+		return True
+	def _has_sparse(cr):
+		# a deployment whose SCULPTOR solve failed (2026-11-25: a helper lost
+		# its Ray workers and carried on with the baselines alone) is not a
+		# result: it must be solved again, never handed over or adopted
+		return 'sparse' not in soln_types or bool(((cr or {}).get('adv_solns') or {}).get('sparse'))
+	def _computed(i):
+		try:
+			metrics['compare_rets'][i]['n_advs']
+			return _has_sparse(metrics['compare_rets'][i])
+		except (TypeError, KeyError):
+			return False
+	def _write_sim(i):
+		if not _has_sparse(metrics['compare_rets'].get(i)):
+			print('[side] deployment {} has no SCULPTOR solution -- NOT handing it over'.format(i), flush=True)
+			try:
+				os.remove(_claim_fn(i))
+			except OSError:
+				pass
+			return
+		tmp = _sim_fn(i) + '.tmp'
+		pickle.dump({k: metrics[k][i] for k in metrics if i in metrics[k]}, open(tmp, 'wb'))
+		os.replace(tmp, _sim_fn(i))
+		print('[side] wrote deployment {} -> {}'.format(i, _sim_fn(i)), flush=True)
+	def _sims():
+		queue = list(_only or range(N_TO_SIM))
+		while queue:
+			i = queue.pop(0)
+			if _only:
+				if os.path.exists(_sim_fn(i)) or not _claim(i):
+					print('[side] deployment {} already done or claimed; skipping'.format(i), flush=True)
+					continue
+				yield i
+				continue
+			if not _computed(i):
+				_blob = pickle.load(open(_sim_fn(i), 'rb')) if os.path.exists(_sim_fn(i)) else None
+				if _blob is not None and not _has_sparse(_blob.get('compare_rets')):
+					print('[side] {} has no SCULPTOR solution; ignoring it'.format(_sim_fn(i)), flush=True)
+					_blob = None
+				if _blob is not None:
+					for k, v in _blob.items():
+						if k in metrics:
+							metrics[k][i] = v
+					pickle.dump(metrics, open(performance_metrics_fn, 'wb'))
+					print('[side] adopted deployment {} from {}'.format(i, _sim_fn(i)), flush=True)
+				elif _claim_alive(i):
+					queue.append(i)
+					if all(_claim_alive(j) and not os.path.exists(_sim_fn(j)) for j in queue):
+						time.sleep(30)
+					continue
+			yield i
 	try:
-		for random_iter in range(N_TO_SIM):
+		for random_iter in _sims():
 			try:
 				if save_run_dirs[random_iter] is not None: ## we want to hotstart on a save run dir and continue training
 					raise TypeError
 				_cr = metrics['compare_rets'][random_iter]
 				_cr['n_advs'] ## if this field is populated, we've already computed this iteration's solution
+				if not _has_sparse(_cr):
+					print('[resume] sim {}: no SCULPTOR solution stored -- re-solving'.format(random_iter), flush=True)
+					raise KeyError('sparse solution missing from stored compare')
 				# ...unless a REQUIRED strategy failed in that compare
 				# (2026-09-06): deployment 2 of the frozen_prefix actual-10
 				# smoke finished compare_different_solutions with sparse in
@@ -431,10 +516,20 @@ def evaluate_all_metrics(dpsize, port, save_run_dir=None, **kwargs):
 						  '{}'.format(_e), flush=True)
 
 			pickle.dump(metrics, open(performance_metrics_fn,'wb'))
+			if _only:
+				_write_sim(random_iter)
 
 	except:
 		import traceback
 		traceback.print_exc()
+
+	if _only:
+		print('[side] helper for deployments {} finished'.format(_only), flush=True)
+		try:
+			os.remove(performance_metrics_fn)
+		except OSError:
+			pass
+		os._exit(0)
 
 	# SCULPTOR_DEPSTORE_MODE=train_only (Tom 2026-08-30 skeleton): the
 	# training pass ends here -- solutions are trained + PUT into the

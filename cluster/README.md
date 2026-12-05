@@ -142,11 +142,34 @@ Served by the loop already running: `python -m dashboard.refresh --loop 180`
 
 ## The boxes
 
-| alias | instance | notes |
-|---|---|---|
-| `head` | `i-0428c395787bc3ca0` | **currently c7g.16xlarge** (64 vCPU, 123 GB, **$2.32/hr**) — `vmctl list` is authoritative; this table was stale at c8g/$3.83 until 2026-08-21. Retyped down from c8g.24xlarge because us-east-1f had no 24xlarge capacity; `vmctl start head --type c8g.24xlarge` puts it back when there is. **Has an Elastic IP (107.22.173.189)** so its address survives stop/start. Carries the repo, the 4.5 GB latency CSV, eods25 results. The EIP bills ~$0.005/hr while stopped — the price of a stable address |
-| `oldhead` | `i-09a6ff2823b0bb304` | m7g.4xlarge. Too small for actual-25+ drivers (OOM); fine for cheap smokes |
-| `preflight` | `i-04d7439fa93efaf2a` | c8g.24xlarge, 200 GB. **Untagged** — `teardown.sh` will not see it |
+> **2026-10-03: there are no boxes.** After the paper submission Tom asked for all VMs off and for storage to cost
+> $5-10/month without deleting anything. Decision taken (Tom: "go", 2026-10-03): image every stopped box as an
+> AMI, terminate the instances (their three 300 GB root volumes were $72/month, billed stopped or not), deregister
+> the AMIs, and keep the snapshots in the **EBS Snapshot Archive tier** ($0.0125/GB-month, 90-day minimum).
+> The three snapshots store 718 GB -> ~$9/month total. Nothing was deleted; restoring takes 24-72 h.
+
+| former alias | former instance | snapshot (archive tier) | stored | what is on it |
+|---|---|---|---|---|
+| `head` / storage box | `i-0428c395787bc3ca0` (m8g.4xlarge, was 107.22.173.189) | `snap-0fd2729bc0c6e93aa` | 245 GB | repo, `cache/` (incl. the 4.5 GB latency CSV, APNIC shards), `depstore/`, `paper_artifacts/`, `backups/`, the public dash, everything in `STORAGE_BOX_PICKLES.md` |
+| `preflight` / compute | `i-04d7439fa93efaf2a` (m8g.48xlarge) | `snap-0eaeebd08482a3785` | 178 GB | APNIC chain 3/5 training run dirs (`runs/`), their logs |
+| `oldhead` (other session) | `i-09a6ff2823b0bb304` (r8g.24xlarge) | `snap-0c79916426ad91adc` | 294 GB | ablation/probe campaign boxes' state |
+
+**To bring a box back** (any of them):
+
+1. `aws ec2 restore-snapshot-tier --snapshot-id <snap> --permanent-restore` (or `--temporary-restore-days N`);
+   wait until `describe-snapshots` shows `StorageTier: standard` (24-72 h; restore fee ~$0.03/GB).
+2. Register an AMI from it: `aws ec2 register-image --name sculptor-restore --architecture arm64 --virtualization-type hvm
+   --ena-support --boot-mode uefi --root-device-name /dev/sda1 --block-device-mappings
+   'DeviceName=/dev/sda1,Ebs={SnapshotId=<snap>,VolumeType=gp3}'`
+3. Launch it with `python -m cluster.vmctl` (new public IP; the old Elastic IP was released). Pick a root volume no
+   larger than needed: the 300 GB defaults are what made storage expensive.
+
+Still registered, deliberately: `ami-03a43f84a805ef267` (`sculptor-fleet-1787000106`, the `fleet/` bootstrap image,
+50 GB standard-tier snapshot `snap-069eec4e638428246`, ~$2.50/month). Archiving it would save ~$2/month but needs the
+AMI deregistered first; not done without Tom's say-so.
+
+Billing visibility: the `ray-cluster` IAM user cannot call Cost Explorer or CloudTrail (AccessDenied); spend has
+to be read in the Billing console by the account owner.
 
 ## Live cron
 
@@ -170,6 +193,6 @@ liveness cron watches: it pages Tom when the file disagrees with AWS.
 The boxes are reachable **directly from the Mac** — the subnet
 auto-assigns a public IP on start and the security group allows `:22`.
 The two-hop-via-head recipe in older notes is a fallback, not a
-requirement. Public IPs change on stop/start (except `head`, which holds
-an Elastic IP); the tools always re-resolve, and nothing caches an
+requirement. Public IPs change on stop/start (the Elastic IP `head` used to hold was
+released on 2026-10-03); the tools always re-resolve, and nothing caches an
 address across a stop.

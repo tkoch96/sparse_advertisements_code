@@ -442,12 +442,15 @@ register(ObjectivePlugin(
 	metric_keys=('priority_by_strategy', 'hprio_latency_by_strategy',
 				 'hprio_frac_routed_by_strategy', 'bulk_routable_by_strategy',
 				 'critical_bulk_ratio_by_strategy',
+				 'critical_bulk_ratio_cellcaps_by_strategy',
 				 'hprio_cong_swan_by_strategy', 'objective_value_by_strategy'),
 	table_group='High + Low Priority Traffic', group_order=4, key_order=4,
 	table_columns=(
 		('Frac HPrio routed', '>', 'mean', 'hprio_frac_routed_by_strategy'),
 		('HPrio latency (ms)', '<', 'mean', 'hprio_latency_by_strategy'),
 		('Crit bulk ratio', '>', 'mean', 'critical_bulk_ratio_by_strategy'),
+		# the submitted table's scoring (cell capacities, no 5x provisioning)
+		('Crit bulk ratio (cell caps)', '>', 'mean', 'critical_bulk_ratio_cellcaps_by_strategy'),
 		('HPrio cong @SWAN', '<', 'mean', 'hprio_cong_swan_by_strategy'),
 	) + _LAT_SPLIT_COLS + (_OBJ_COL,),
 	key_columns=('HPrio latency (ms)', 'Crit bulk ratio'),
@@ -490,6 +493,32 @@ register(ObjectivePlugin(
 	description='Mean over single-popp failures of the LP\'s congested '
 				'volume fraction.',
 	lp='core.hard_objectives:solve_lp_popp_failure_congestion',
+))
+
+register(ObjectivePlugin(
+	name='reactive_failover',
+	description='Dynamic failover with loss priced directly: the frozen_prefix '
+				'scalar (normal latency + gamma * failure terms, no-route and '
+				'over-capacity volume priced) with every sampled failure\'s '
+				'traffic RE-OPTIMISED on the surviving advertisement. One '
+				'transportation LP per scenario; see core/reactive_failover.py.',
+	lp='core.reactive_failover:solve_lp_reactive_failover',
+	training_class='core.generic_objective:ReactiveFailoverObjective',
+	# frozen_prefix's levers (same names: the sampler and the pricing are
+	# shared). Fewer scenarios per iteration because each costs an LP per
+	# evaluation here, against one extra block of the joint LP there.
+	lp_defaults=dict(
+		frozen_gamma=4.0,
+		frozen_n_fail=5,                # scenarios per iteration, of which ...
+		frozen_site_fail_frac=0.2,      # ... one whole site
+		frozen_top_load=2,              # ... the two heaviest-loaded ingresses
+		frozen_explore_frac=0.5,
+		frozen_no_route_penalty=50.0,
+		frozen_congestion_penalty=100.0,
+		frozen_lat_scale=0.01,
+		frozen_penalty_sum='no_route',
+	),
+	experiment=dict(eval_phases=('strategy_compare',)),
 ))
 
 register(ObjectivePlugin(
@@ -615,11 +644,12 @@ register(ObjectivePlugin(
 	) + _LAT_SPLIT_COLS + (_OBJ_COL,),
 	# key table shows steady + failure latency only (Tom 2026-09-09); the
 	# congestion / no-route columns stay in the full table
-	key_columns=('Latency (ms)', '% cong fail', '% no-route fail',
-			 'Site latency (ms)', '% cong site-fail', '% no-route site-fail'),
-	# third member = average % no-route over the failure scenarios (Tom 2026-09-11)
-	tex_pairs=(('Ingress fail: latency (ms) / % cong / % no-route', 'Latency (ms)', '% cong fail', None, '% no-route fail'),
-			   ('Site fail: latency (ms) / % cong / % no-route', 'Site latency (ms)', '% cong site-fail', None, '% no-route site-fail')),
+	# no-route dropped from the key table (Tom 2026-09-13: "everything is 0 so
+	# it's trivial"); it stays in the full table
+	key_columns=('Latency (ms)', '% cong fail',
+			 'Site latency (ms)', '% cong site-fail'),
+	tex_pairs=(('Ingress fail: latency (ms) / % cong', 'Latency (ms)', '% cong fail', None),
+			   ('Site fail: latency (ms) / % cong', 'Site latency (ms)', '% cong site-fail', None)),
 	tex_group='\\stf',   # macro in the paper's macros.tex (Tom 2026-09-11)   # Tom 2026-09-10
 	tex_secrefs=('sec:eval_stf',),
 	# 'Group|Sub' keys are per-group display overrides (the bare 'Latency

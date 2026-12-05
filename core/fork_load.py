@@ -48,14 +48,19 @@ def load_actual_perfs_arrays(considering_pops, **kwargs):
     t0 = time.time()
     print("Loading performances, only considering pops: {}".format(
         considering_pops))
-    lat_fn = os.path.join(ds.CACHE_DIR, 'vultr_ingress_latencies_by_dst.csv')
-    assert os.path.exists(lat_fn)
+    from core import data_profile as _dp
+    prof = _dp.active()
+    print(prof.describe(), flush=True)
+    if prof.legacy_csv is not None and not os.path.exists(prof.legacy_csv):
+        # the 4.5GB CSV is only the SOURCE of the shards; a box that has the
+        # shards (laptop after the 2026-09-13 disk cleanup) never needs it
+        print('[depsetup] note: {} absent; shards only'.format(prof.legacy_csv), flush=True)
     pop_to_loc = {pop: POP_TO_LOC['vultr'][pop] for pop in considering_pops}
     violate_sol = {}
-    for row in open(os.path.join(ds.CACHE_DIR,
-                                 'addresses_violating_sol.csv'), 'r'):
-        metro, asn, violates = row.strip().split(',')
-        violate_sol[metro, asn] = int(violates)
+    if os.path.exists(prof.sol_file):
+        for row in open(prof.sol_file, 'r'):
+            metro, asn, violates = row.strip().split(',')
+            violate_sol[metro, asn] = int(violates)
     import geopy.distance
     pop_dists = {}
     for i, popi in enumerate(considering_pops):
@@ -88,7 +93,8 @@ def load_actual_perfs_arrays(considering_pops, **kwargs):
     # re-resolving from env alone here returned None whenever the env var
     # was unset, TypeError'd, and silently fell back to the 4.5GB serial
     # CSV loop (seen in verify_e2e_dpsizes, 2026-08-25)
-    shard_dir = kwargs.get('shard_dir') or os.environ.get('SCULPTOR_LAT_SHARDS')
+    shard_dir = (kwargs.get('shard_dir') or os.environ.get('SCULPTOR_LAT_SHARDS')
+                 or (prof.shard_dir if os.path.exists(prof.shard_dir) else None))
     if not shard_dir:
         raise ValueError('no shard dir resolved (pass shard_dir= or set '
                          'SCULPTOR_LAT_SHARDS)')
@@ -181,33 +187,53 @@ def load_actual_perfs_arrays(considering_pops, **kwargs):
         len(cur_keys), len(np.unique(pair_popp))))
     t0 = _t('filter_1ms', t0)
 
-    # ---- anycast parse (vectorized) + per-ug min ----
-    rows = open(os.path.join(
-        ds.CACHE_DIR, 'vultr_anycast_latency_smaller.csv'), 'r').read()
-    parts = [l.split(',') for l in rows.split('\n') if l]
-    del rows
-    skip_ips = set(ip for (m, ip), v in violate_sol.items() if v)
-    a_ips = [p[1] for p in parts]
-    a_lats = [p[2] for p in parts]
-    a_keepm = np.asarray(
-        [(l != '-1') and (ip not in skip_ips)
-         for ip, l in zip(a_ips, a_lats)], dtype=bool)
-    a_ip_arr = np.asarray(a_ips, dtype=object)[a_keepm]
-    a_lat_arr = np.asarray(a_lats, dtype=np.float64)[
-        a_keepm] * 1000.0
-    np.clip(a_lat_arr, MIN_LATENCY, MAX_LATENCY, out=a_lat_arr)
-    del parts, a_ips, a_lats
-    a_uniq, a_first, a_inv = np.unique(
-        a_ip_arr.astype(str), return_index=True, return_inverse=True)
-    ao = np.argsort(a_inv, kind='stable')
-    a_st = _seg_starts(a_inv[ao])
-    a_min = np.minimum.reduceat(a_lat_arr[ao], a_st)
-    a_min_by_uniq = np.empty(len(a_uniq))
-    a_min_by_uniq[a_inv[ao][a_st]] = a_min
-    a_arrival = np.argsort(a_first, kind='stable')
-    anycast_keys = [('tmp', ip) for ip in a_uniq[a_arrival].tolist()]
-    anycast_vals = {k: np.float64(v) for k, v in zip(
-        anycast_keys, a_min_by_uniq[a_arrival].tolist())}
+    # ---- anycast: measured CSV (stock data) or best-provider approximation ----
+    if prof.anycast_csv is not None:
+        rows = open(prof.anycast_csv, 'r').read()
+        parts = [l.split(',') for l in rows.split('\n') if l]
+        del rows
+        skip_ips = set(ip for (m, ip), v in violate_sol.items() if v)
+        a_ips = [p[1] for p in parts]
+        a_lats = [p[2] for p in parts]
+        a_keepm = np.asarray(
+            [(l != '-1') and (ip not in skip_ips)
+             for ip, l in zip(a_ips, a_lats)], dtype=bool)
+        a_ip_arr = np.asarray(a_ips, dtype=object)[a_keepm]
+        a_lat_arr = np.asarray(a_lats, dtype=np.float64)[
+            a_keepm] * 1000.0
+        np.clip(a_lat_arr, MIN_LATENCY, MAX_LATENCY, out=a_lat_arr)
+        del parts, a_ips, a_lats
+        a_uniq, a_first, a_inv = np.unique(
+            a_ip_arr.astype(str), return_index=True, return_inverse=True)
+        ao = np.argsort(a_inv, kind='stable')
+        a_st = _seg_starts(a_inv[ao])
+        a_min = np.minimum.reduceat(a_lat_arr[ao], a_st)
+        a_min_by_uniq = np.empty(len(a_uniq))
+        a_min_by_uniq[a_inv[ao][a_st]] = a_min
+        a_arrival = np.argsort(a_first, kind='stable')
+        anycast_keys = [('tmp', ip) for ip in a_uniq[a_arrival].tolist()]
+        anycast_vals = {k: np.float64(v) for k, v in zip(
+            anycast_keys, a_min_by_uniq[a_arrival].tolist())}
+    else:
+        # The APNIC campaign measured no anycast prefix. Anycast delivers a
+        # target to the nearest site over transit, so approximate each UG's
+        # anycast latency by its best PROVIDER ingress (Tom 2026-09-13).
+        _prov = set()
+        for row in open(prof.provider_file, 'r'):
+            _p, _peer = row.strip().split(',')
+            _prov.add((_p, _peer))
+        _is_prov = np.asarray([k in _prov for k in popp_keys], dtype=bool)
+        _pm = _is_prov[pair_popp]
+        _pu, _pl = pair_ug[_pm], pair_lat[_pm]
+        _o = np.argsort(_pu, kind='stable')
+        _st = _seg_starts(_pu[_o])
+        _mins = np.minimum.reduceat(_pl[_o], _st)
+        _ugs_with = _pu[_o][_st]
+        anycast_vals = {cur_keys[u]: np.float64(v)
+                        for u, v in zip(_ugs_with.tolist(), _mins.tolist())}
+        anycast_keys = [k for k in cur_keys if k in anycast_vals]
+        print('[anycast-approx] {} of {} UGs have a provider ingress; anycast latency := '
+              'best provider latency'.format(len(anycast_keys), len(cur_keys)), flush=True)
     t0 = _t('anycast', t0)
 
     # ---- intersect (order via the REAL helper for hash parity) ----
@@ -273,8 +299,7 @@ def load_actual_perfs_arrays(considering_pops, **kwargs):
     for i, k in enumerate(cur_keys):
         if not known[i]:
             violate_sol[k] = 1 if viol[i] else 0
-    with open(os.path.join(ds.CACHE_DIR,
-                           'addresses_violating_sol.csv'), 'w') as f:
+    with open(prof.sol_file, 'w') as f:
         f.write(''.join('{},{},{}\n'.format(m, a, v)
                         for (m, a), v in violate_sol.items()))
     print("{} UGs violate SOL rules".format(
@@ -305,10 +330,9 @@ def load_actual_perfs_arrays(considering_pops, **kwargs):
     t0 = _t('best_popp', t0)
 
     if kwargs.get('do_filter', True):
-        default_max_n_ug = 15
+        default_max_n_ug = _dp.ug_quota()      # SCULPTOR_N_USERS_PER_PEER, default 15
         max_n_ug = kwargs.get('n_users_per_peer', default_max_n_ug)
-        provider_fn = os.path.join(ds.CACHE_DIR,
-                                   'vultr_provider_popps.csv')
+        provider_fn = prof.provider_file
         provider_popps, provider_popps_d = [], {}
         for row in open(provider_fn, 'r'):
             pop, peer = row.strip().split(',')

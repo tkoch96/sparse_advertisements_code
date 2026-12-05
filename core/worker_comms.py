@@ -27,6 +27,7 @@ import threading
 import time
 
 import ray
+from core import compact_dep as _compact_dep
 from ray.exceptions import RayActorError
 
 # Worker-actor death. A Ray actor dies permanently when its node is lost (e.g.
@@ -262,7 +263,7 @@ class Worker_Manager:
 		# full deployment ONCE; every actor constructor receives the same
 		# ObjectRef (auto-dereferenced from one shared plasma entry), so
 		# nothing is pickled per actor.
-		dep_ref = ray.put(self.deployment)
+		dep_ref = ray.put(_compact_dep.for_workers(self.deployment))
 
 		# Same trick for init_kwa (already shared across actors).
 		init_kwa = self.get_init_kwa()
@@ -494,7 +495,7 @@ class Worker_Manager:
 
 		# Every worker holds the full deployment, so growing the pool is
 		# just spawning actors — existing workers are untouched.
-		dep_ref = ray.put(self.deployment)
+		dep_ref = ray.put(_compact_dep.for_workers(self.deployment))
 		init_kwa_ref = ray.put(self.get_init_kwa())
 
 		# 1) Spawn the new actors. Same construct pattern as start_workers
@@ -601,7 +602,7 @@ class Worker_Manager:
 		self.deployment = new_deployment
 		self.worker_to_deployments = {}
 		print("Sending deployment update messages...")
-		msg = pickle.dumps(('update_deployment', (self.deployment, {})))
+		msg = pickle.dumps(('update_deployment', (_compact_dep.for_workers(self.deployment), {})))
 		refs = []
 		for worker in sorted(self.worker_sockets):
 			self.worker_to_deployments[worker] = self.deployment
@@ -615,7 +616,7 @@ class Worker_Manager:
 		valve uses. 1-2 cold workers per flush amortizes the cold-cache
 		cost that made the fleet-wide valve catastrophic (3489s LB grad
 		after the iter-100 full rebirth)."""
-		msg = pickle.dumps(('update_deployment', (new_deployment, {})))
+		msg = pickle.dumps(('update_deployment', (_compact_dep.for_workers(new_deployment), {})))
 		refs = []
 		for worker in worker_ids:
 			if worker in self.worker_sockets:

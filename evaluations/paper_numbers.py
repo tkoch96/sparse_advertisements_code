@@ -316,11 +316,15 @@ CELLS.update({
     ('dtf', 'normal', 'all', 'subopt'): Cell(G + '|Subopt normal (ms)'),
     ('dtf', 'poppfail', 'affected', 'subopt'): Cell(G + '|Subopt PoPP-fail (ms)'),
     ('dtf', 'poppfail', 'all', 'lat'): Cell(G + '|Latency PoPP-fail (ms)'),
+    # all-users latency above one-per-peering's (Tom 2026-09-16: the failure paragraph's
+    # 'ms worse than \expensive' clauses on the SAME all-users metric as the table column)
+    ('dtf', 'poppfail', 'all', 'subopt'): Cell(derive=('diff_method', ('dtf', 'poppfail', 'all', 'lat'), 'opp')),
     ('dtf', 'poppfail', 'all', 'cong'): Cell(G + '|% cong PoPP-fail'),
     ('dtf', 'poppfail', 'all', 'noroute'): Cell(G + '|% no-route PoPP-fail'),
     ('dtf', 'poppfail', 'affected', 'lat'): Cell(G + '|Affected latency PoPP-fail (ms)'),
     ('dtf', 'popfail', 'affected', 'subopt'): Cell(G + '|Subopt PoP-fail (ms)'),
     ('dtf', 'popfail', 'all', 'lat'): Cell(G + '|Latency PoP-fail (ms)'),
+    ('dtf', 'popfail', 'all', 'subopt'): Cell(derive=('diff_method', ('dtf', 'popfail', 'all', 'lat'), 'opp')),
     ('dtf', 'popfail', 'all', 'cong'): Cell(G + '|% cong PoP-fail'),
     ('dtf', 'popfail', 'all', 'noroute'): Cell(G + '|% no-route PoP-fail'),
     ('dtf', 'popfail', 'affected', 'lat'): Cell(G + '|Affected latency PoP-fail (ms)'),
@@ -335,10 +339,12 @@ G = 'Frozen failover'
 CELLS.update({
     ('stf', 'normal', 'all', 'lat'): Cell(G + '|Steady latency (ms)'),
     ('stf', 'poppfail', 'all', 'lat'): Cell(G + '|Latency (ms)'),
+    ('stf', 'poppfail', 'all', 'subopt'): Cell(derive=('diff_method', ('stf', 'poppfail', 'all', 'lat'), 'opp')),
     ('stf', 'poppfail', 'all', 'cong'): Cell(G + '|% cong fail'),
     ('stf', 'poppfail', 'all', 'noroute'): Cell(G + '|% no-route fail'),
     ('stf', 'poppfail', 'affected', 'lat'): Cell(G + '|Affected latency (ms)'),
     ('stf', 'popfail', 'all', 'lat'): Cell(G + '|Site latency (ms)'),
+    ('stf', 'popfail', 'all', 'subopt'): Cell(derive=('diff_method', ('stf', 'popfail', 'all', 'lat'), 'opp')),
     ('stf', 'popfail', 'all', 'cong'): Cell(G + '|% cong site-fail'),
     ('stf', 'popfail', 'all', 'noroute'): Cell(G + '|% no-route site-fail'),
     ('stf', 'popfail', 'affected', 'lat'): Cell(G + '|Site affected latency (ms)'),
@@ -371,7 +377,7 @@ CELLS.update({
 CELLS.update(_lat_split('sitecost'))
 
 # direction of derived cells (stored cells read the CSV's DIRECTION row)
-DERIVED_DIRECTION = {'mluratio': '<', 'intensityratio': '>', 'costratio': '<', 'beyond10': '<'}
+DERIVED_DIRECTION = {'mluratio': '<', 'intensityratio': '>', 'costratio': '<', 'beyond10': '<', 'subopt': '<'}
 
 
 # =============================================================================
@@ -678,6 +684,14 @@ class Resolver:
                 if stat in ('std', 'n'):
                     return v, DERIVED_DIRECTION[cell[3]], s
                 return arg - v, DERIVED_DIRECTION[cell[3]], '{} - '.format(arg) + s
+            if kind == 'diff_method':
+                # value minus a reference method's mean (e.g. latency above one-per-peering)
+                if stat in ('std', 'n'):
+                    return v, DERIVED_DIRECTION[cell[3]], s
+                vref, _, _ = self.cell_value(base, 'mean', arg)
+                if vref is None:
+                    return None, DERIVED_DIRECTION[cell[3]], s
+                return v - vref, DERIVED_DIRECTION[cell[3]], s + ' - {}'.format(METHODS[arg].csv)
             raise ValueError(kind)
         direction = t['dir'].get(c.column, '<')
         if stat == 'mean':

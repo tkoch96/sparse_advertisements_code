@@ -56,6 +56,8 @@ def _load():
 		L.ns_set_cost.argtypes = [vp, ctypes.c_int, _ip, _dp]
 		L.ns_solve.argtypes = [vp, ctypes.c_long]; L.ns_solve.restype = ctypes.c_int
 		L.ns_obj.argtypes = [vp]; L.ns_obj.restype = ctypes.c_double
+		L.ns_penalty.argtypes = [vp]; L.ns_penalty.restype = ctypes.c_double
+		L.ns_set_overflow_caps.argtypes = [vp, _dp]
 		L.ns_pivots.argtypes = [vp]; L.ns_pivots.restype = ctypes.c_long
 		L.ns_get_flows.argtypes = [vp, ctypes.c_int, _ip, _dp]
 		L.ns_solve_mlu.argtypes = [vp, _dp, ctypes.c_double, ctypes.c_double,
@@ -119,6 +121,30 @@ class Solver:
 		c = np.ascontiguousarray(costs, dtype=np.float64)
 		ids = np.arange(len(c), dtype=np.int32) + (self._base - len(c))
 		self._L.ns_set_cost(self._h, len(c), ids, c)
+
+	def set_overflow_caps(self, caps):
+		"""Per-sink limit on the volume above capacity (default unbounded).
+		One-shot solves only: it forces a cold start."""
+		self._L.ns_set_overflow_caps(self._h, np.ascontiguousarray(caps, dtype=np.float64))
+
+	def slack_flows(self):
+		"""Unplaced volume of each UG (its artificial arc)."""
+		n = self._base - 2 * self._n_sink
+		out = np.empty(n)
+		self._L.ns_get_flows(self._h, n, np.arange(n, dtype=np.int32), out)
+		return out
+
+	def overflow_flows(self):
+		"""Volume above capacity at each sink."""
+		n = self._n_sink
+		out = np.empty(n)
+		self._L.ns_get_flows(self._h, n, np.arange(n, dtype=np.int32) + (self._base - n), out)
+		return out
+
+	@property
+	def penalty(self):
+		"""Volume left on unpriced artificial / overflow arcs (infeasibility)."""
+		return self._L.ns_penalty(self._h)
 
 	def sink_flows(self):
 		"""Volume into each sink (capacity arc + overflow arc)."""

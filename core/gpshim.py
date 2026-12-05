@@ -10,6 +10,14 @@ selected ONCE at import via SCULPTOR_LP_BACKEND:
     highs             -- license-free HiGHS (highspy) implementation of the
                          exact gurobipy subset the repo uses (inventoried
                          2026-08-17; see old_handoffs/SOLVER_FORK_MIGRATION.md).
+    flow              -- the same facade over a primal network simplex
+                         (core/netsimplex.c). Callers build models exactly as
+                         for the other backends; optimize() recognises the
+                         transportation structure nearly every LP in the repo
+                         has and solves it as a flow problem, warm across
+                         column toggles. A model that is not a transportation
+                         LP (static failover / frozen prefix, MIPs) is handed
+                         to the highs backend as-is. See core/gpshim_flow.py.
 
 Scope (Tom-ratified): the highs backend supports every LINEAR objective
 (avg_latency / per_site_cost / mlu / joint_priority via the soft-bounded
@@ -37,8 +45,25 @@ import numpy as np
 # Quadratic objectives (squaring/square_rooting) remain gurobi-only
 # and must opt in via SCULPTOR_LP_BACKEND=gurobi.
 BACKEND = os.environ.get('SCULPTOR_LP_BACKEND', 'highs').lower()
-if BACKEND not in ('gurobi', 'highs'):
-    raise ValueError("SCULPTOR_LP_BACKEND must be 'gurobi' or 'highs', got %r" % BACKEND)
+if BACKEND not in ('gurobi', 'highs', 'flow'):
+    raise ValueError("SCULPTOR_LP_BACKEND must be 'gurobi', 'highs' or 'flow', got %r" % BACKEND)
+if BACKEND == 'highs' and os.environ.get('SCULPTOR_LP_NETSIMPLEX', '0') == '1':
+    # the flow solver used to be a flag on top of the highs backend
+    print('[gpshim] SCULPTOR_LP_NETSIMPLEX=1 is now SCULPTOR_LP_BACKEND=flow; using the flow backend', flush=True)
+    BACKEND = 'flow'
+
+# Capabilities callers may test instead of naming a backend.
+#   ARRAY_API        index-array methods on Model (add_cols_2nz, set_ub_idx,
+#                    set_obj_idx, set_rhs_idx, sol_array, sol_idx,
+#                    optimize(light=))
+#   WARM_AUX_MODELS  extra persistent models are cheap to keep per worker
+#                    (a few MB and a warm re-solve each), so two-LP objectives
+#                    can hold one per LP instead of building a model per call
+#   MODE_SWITCH_WARM the basis survives switching the persistent model
+#                    between its hard-capacity and MLU forms
+ARRAY_API = BACKEND in ('highs', 'flow')
+WARM_AUX_MODELS = BACKEND == 'flow'
+MODE_SWITCH_WARM = BACKEND == 'flow'
 
 QUAD_MSG = ("quadratic expression not supported on the highs backend "
             "(objectives 'squaring'/'square_rooting' are gurobi-only; "
@@ -53,9 +78,14 @@ if BACKEND == 'gurobi':
     setParam = _grb.setParam
 
 else:
-    import highspy as _hp
-
-    _KHINF = _hp.kHighsInf
+    try:
+        import highspy as _hp
+        _KHINF = _hp.kHighsInf
+    except ImportError:
+        if BACKEND == 'highs':
+            raise
+        _hp = None   # flow backend without highspy: transportation LPs only
+        _KHINF = float('inf')
     _GLOBAL_PARAMS = {}
     _DUAL_ENV = None
     _DUAL_STATS = []
@@ -87,7 +117,7 @@ else:
         return float(v)
 
     class _Params:
-        """Write-only Params facade. Maps the params the repo sets onto
+        """Write-only Params facade (highs model). Maps the params the repo sets onto
         HiGHS options; silently accepts-and-ignores the rest (matching the
         inventory: OutputFlag/LogToConsole/LogFile/TimeLimit/Threads/
         Method/MIPGap are the complete set used)."""
@@ -105,7 +135,11 @@ else:
                 if value:
                     h.setOptionValue('output_flag', True)
             elif key == 'timelimit':
-                h.setOptionValue('time_limit', float(value))
+                # HiGHS counts time_limit against the model's CUMULATIVE run
+                # time, so a model that is optimized more than once has to be
+                # given "run time so far + limit" before each run (optimize()).
+                self._model._time_limit = float(value)
+                h.setOptionValue('time_limit', h.getRunTime() + float(value))
             elif key == 'threads':
                 h.setOptionValue('threads', int(value))
             elif key == 'method':
@@ -147,7 +181,7 @@ else:
         @Obj.setter
         def Obj(self, v):
             self._m._col_cost[self.idx] = float(v)
-            self._m._h.changeColCost(self.idx, float(v))
+            self._m._chg_col_cost(self.idx, float(v))
 
         @property
         def UB(self):
@@ -156,9 +190,7 @@ else:
         @UB.setter
         def UB(self, v):
             self._m._col_ub[self.idx] = float(v)
-            self._m._h.changeColBounds(
-                self.idx, _to_highs_bound(self._m._col_lb[self.idx]),
-                _to_highs_bound(v))
+            self._m._chg_col_bounds(self.idx)
 
         @property
         def LB(self):
@@ -167,9 +199,7 @@ else:
         @LB.setter
         def LB(self, v):
             self._m._col_lb[self.idx] = float(v)
-            self._m._h.changeColBounds(
-                self.idx, _to_highs_bound(v),
-                _to_highs_bound(self._m._col_ub[self.idx]))
+            self._m._chg_col_bounds(self.idx)
 
     class Constr:
         __slots__ = ('_m', 'row', '_sense')
@@ -187,13 +217,7 @@ else:
         def RHS(self, v):
             v = float(v)
             self._m._row_rhs[self.row] = v
-            if self._sense == GRB.EQUAL:
-                lo, up = v, v
-            elif self._sense == GRB.LESS_EQUAL:
-                lo, up = -_KHINF, v
-            else:
-                lo, up = v, _KHINF
-            self._m._h.changeRowBounds(self.row, lo, up)
+            self._m._chg_row_rhs(self.row, self._sense, v)
 
     class _Lin:
         """Scalar linear expression: sum(coefs * cols) + const."""
@@ -423,8 +447,11 @@ else:
             ml = _MatLin(lin._m, m, lin.cols, np.array([lin.const]))
             return cls.from_matrix(ml, sense, np.array([float(rhs)]))
 
-    class Model:
+    class _HighsModel:
         def __init__(self, name=''):
+            if _hp is None:
+                raise ImportError('highspy is not installed: the flow backend can only solve '
+                                  'transportation LPs without it (this model is a general LP)')
             self._h = _hp.Highs()
             self._name = name
             # global gp.setParam defaults (both fork modules set OutputFlag=0)
@@ -447,6 +474,35 @@ else:
             self._obj_cols = None      # cols referenced by last setObjective
             self._sol = None
             self.status = None
+
+        # -- hooks used by Var / Constr setters ---------------------------
+        def _chg_col_cost(self, idx, v):
+            self._h.changeColCost(idx, v)
+
+        def _chg_col_bounds(self, idx):
+            self._h.changeColBounds(idx, _to_highs_bound(self._col_lb[idx]),
+                                    _to_highs_bound(self._col_ub[idx]))
+
+        def _chg_row_rhs(self, row, sense, v):
+            if sense == GRB.EQUAL:
+                lo, up = v, v
+            elif sense == GRB.LESS_EQUAL:
+                lo, up = -_KHINF, v
+            else:
+                lo, up = v, _KHINF
+            self._h.changeRowBounds(row, lo, up)
+
+        def set_rhs_idx(self, rows, vals, sense):
+            """Right-hand side of several rows (row indices, all of one
+            sense) at once."""
+            rows = np.asarray(rows, dtype=np.int64)
+            vals = np.broadcast_to(np.asarray(vals, dtype=np.float64), rows.shape)
+            self._row_rhs.arr[:self._nrows][rows] = vals
+            for r, v in zip(rows.tolist(), vals.tolist()):
+                self._chg_row_rhs(r, sense, _to_highs_bound(v))
+
+        def dispose(self):
+            pass
 
         # -- Params ------------------------------------------------------
         @property
@@ -605,6 +661,10 @@ else:
                 self._sol = np.asarray(self._h.getSolution().col_value)
             return self._sol
 
+        def sol_idx(self, cols):
+            """Primal values of the given columns (index array)."""
+            return self.sol_array()[cols]
+
         def getAttr(self, attrname, objs):
             if attrname != 'X':
                 raise NotImplementedError('getAttr %r' % attrname)
@@ -626,6 +686,9 @@ else:
         def optimize(self, light=False):
             # light=True (SCULPTOR_LP_FAST): do not copy the solution and
             # duals out of HiGHS; sol_array() fetches the primal on demand.
+            _tl = getattr(self, '_time_limit', None)
+            if _tl is not None:
+                self._h.setOptionValue('time_limit', self._h.getRunTime() + _tl)
             self._h.run()
             try:
                 self._last_iter_count = int(
@@ -847,3 +910,8 @@ else:
         out = np.zeros(len(uniq))
         np.add.at(out, inv, coefs)
         return uniq, out
+
+    if BACKEND == 'flow':
+        from core.gpshim_flow import FlowModel as Model
+    else:
+        Model = _HighsModel

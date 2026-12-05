@@ -206,6 +206,24 @@ def _solve_lp_frozen_prefix_impl(sas, routed_through_ingress, obj, **kwargs):
 	return _solve_lp_frozen_prefix_lifted(sas, routed_through_ingress, obj, **kwargs)
 
 
+def _ind_dense(sas, ind):
+	"""popp_by_ug_indicator as a dense array, built once per deployment and
+	kept on sas: the fallback rule slices it by (advertised popps, users) on
+	every probe, and scipy's sparse fancy indexing was a fifth of a worker's
+	time. None when it would be too large (then the sparse path is used)."""
+	c = getattr(sas, '_fp_ind_dense', None)
+	if c is not None and c[0] is ind:
+		return c[1]
+	if ind.shape[0] * ind.shape[1] > 5e7:
+		return None
+	d = ind.toarray()
+	try:
+		sas._fp_ind_dense = (ind, d)
+	except Exception:
+		pass
+	return d
+
+
 def frozen_fallbacks(sas, adv, pair_prefix, pair_ugi, base_winner):
 	"""Per pair: the popp that carries it when its NORMAL winner fails --
 	the best remaining BGP ingress (highest popp_by_ug_indicator pref, first
@@ -233,6 +251,7 @@ def frozen_fallbacks(sas, adv, pair_prefix, pair_ugi, base_winner):
 	pair_prefix = np.asarray(pair_prefix, dtype=int)
 	pair_ugi = np.asarray(pair_ugi, dtype=int)
 	base_winner = np.asarray(base_winner, dtype=int)
+	dn = _ind_dense(sas, ind)
 	order = np.argsort(pair_prefix, kind='stable')
 	bounds = np.searchsorted(pair_prefix[order], np.arange(a.shape[1] + 1))
 	for prefix_i in range(a.shape[1]):
@@ -244,7 +263,7 @@ def frozen_fallbacks(sas, adv, pair_prefix, pair_ugi, base_winner):
 			continue    # nothing to fall back to
 		idx = order[lo:hi]
 		ugis = pair_ugi[idx]
-		D = ind[active][:, ugis].toarray()          # (n_active, n_pairs_in_prefix)
+		D = dn[np.ix_(active, ugis)] if dn is not None else ind[active][:, ugis].toarray()   # (n_active, n_pairs_in_prefix)
 		cols = np.arange(D.shape[1])
 		top1 = np.argmax(D, axis=0)                 # first index on ties, like gti
 		D2 = D.copy()
@@ -314,6 +333,7 @@ def frozen_fallbacks_killed(sas, adv, pair_prefix, pair_ugi, base_winner, killed
 		return moved_idx, fb
 	kill_mask = np.zeros(a.shape[0], dtype=bool)
 	kill_mask[killed] = True
+	dn = _ind_dense(sas, ind)
 	order = np.argsort(pp, kind='stable')
 	bounds = np.searchsorted(pp[order], np.arange(a.shape[1] + 1))
 	for prefix_i in range(a.shape[1]):
@@ -324,7 +344,7 @@ def frozen_fallbacks_killed(sas, adv, pair_prefix, pair_ugi, base_winner, killed
 		if len(active) == 0:
 			continue
 		idx = order[lo:hi]
-		D = ind[active][:, pu[idx]].toarray()
+		D = dn[np.ix_(active, pu[idx])] if dn is not None else ind[active][:, pu[idx]].toarray()
 		top1 = np.argmax(D, axis=0)
 		ok = D[top1, np.arange(D.shape[1])] > 0
 		fb[idx] = np.where(ok, active[top1], -1)

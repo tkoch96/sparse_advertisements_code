@@ -84,3 +84,16 @@ round of bisected critical intensities on 2026-08-23). Register the key.
 `testing_site_costs.py`, `actual_deployment_eval_latency_failure.py` (the
 pre-split monolithic driver) and the `table_generate.py` shim now live in
 `old_scripts/`. Nothing imports them.
+
+## The popp-count sweep (full MIP vs SCULPTOR)
+
+`evaluate_over_popp_count.py` (2026-09-15) grows the deployment one INGRESS at a
+time (smallest sites first, first N popps kept; `SCULPTOR_POPS` +
+`SCULPTOR_POPP_LIMIT` in `core/deployment_setup.py`) and scores SCULPTOR, the
+baselines (PAINTER, AnyOpt, unicast, anycast, one-per-peering) and the FULL
+advertisement MIP (`core/straight_mip.py`, HiGHS under a wall-clock budget) on the
+same pinned deployment through one assignment LP with the max_util joint objective.
+Figures are normalized to one-per-peering at each N (it is the MIP's LP bound).
+`--jobs K` solves K popp counts concurrently (one local Ray each); `--reuse-mip`
+rescoring an earlier `mip_adv.npy`. Stage `popp_count` in `run_all_paper_evaluations.py`;
+scoping experiments and numbers in `experiments/straight_mip/README.md`.

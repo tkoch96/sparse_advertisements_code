@@ -173,7 +173,7 @@ OPERATIONAL_KNOBS = {
     'SCULPTOR_DISABLE_PARALLEL_STRATEGIES', 'SCULPTOR_DISABLE_RAW_X_BATCH',
     'SCULPTOR_LP_FORCE_NONPERSISTENT', 'SCULPTOR_LP_INCREMENTAL',
     'SCULPTOR_LP_INCR_MLU', 'SCULPTOR_LP_ADAPTIVE_MLU',
-    'SCULPTOR_LP_FAST', 'SCULPTOR_LP_INFEAS_PRECHECK', 'SCULPTOR_HIGHS_PRICE', 'SCULPTOR_LP_NETSIMPLEX', 'SCULPTOR_NS_CACHE', 'SCULPTOR_LP_FAST_BATCH_MINT', 'SCULPTOR_COMPACT_DEP', 'SCULPTOR_EAGER_IMPORTS',
+    'SCULPTOR_LP_FAST', 'SCULPTOR_LP_INFEAS_PRECHECK', 'SCULPTOR_HIGHS_PRICE', 'SCULPTOR_LP_NETSIMPLEX', 'SCULPTOR_NS_CACHE', 'SCULPTOR_FLOW_QUIET', 'SCULPTOR_RB_BACKUPS', 'SCULPTOR_RB_FOLD', 'SCULPTOR_PRIO_CRIT_RATIO_CEILING', 'SCULPTOR_LP_FAST_BATCH_MINT', 'SCULPTOR_COMPACT_DEP', 'SCULPTOR_EAGER_IMPORTS',
     # 2026-11-18. NOT in the hash, so stored cells still hit: per_site_cost cells
     # trained before the SITE_COST_IN_SCALAR fix (cost term missing from the
     # trained scalar) and any priorities cell trained without BULK_CAP_AWARE
@@ -240,6 +240,11 @@ def fingerprint(config=None, _warn=True):
     key = {'CORE_ERA': CORE_ERA}
     for k, dflt in SEMANTIC_KNOBS.items():
         key[k] = os.environ.get(k, dflt)
+    # The flow backend solves the same LPs as highs to the same optimum (it
+    # hands anything that is not a transportation LP to highs), so cells
+    # trained under either are interchangeable: both key as 'highs'.
+    if str(key.get('SCULPTOR_LP_BACKEND', '')).lower() == 'flow':
+        key['SCULPTOR_LP_BACKEND'] = 'highs'
     unknown = [k for k in os.environ
                if k.startswith('SCULPTOR_')
                and k not in SEMANTIC_KNOBS and k not in OPERATIONAL_KNOBS]

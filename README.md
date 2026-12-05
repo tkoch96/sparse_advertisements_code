@@ -225,6 +225,11 @@ pip install numpy scipy matplotlib tqdm pandas pickle5 \
 #    off Gurobi as the default after WLS license scaling issues: on
 #    multi-node fleets, sustained sessions above the WLS baseline get
 #    license-killed after ~30 min (killed the 2026-08-20 eods32 run).
+#    SCULPTOR_LP_BACKEND=flow is a third backend behind the same model
+#    interface: a network simplex (core/netsimplex.c, compiled on first
+#    use) for the transportation LPs nearly every objective solves, with
+#    HiGHS underneath for the rest (static failover). Same optima, same
+#    cache keys as highs; much faster and lighter per worker.
 #    If you do need Gurobi: academic WLS license from
 #    https://www.gurobi.com/academia/academic-program-and-licenses/
 #    Drop ~/gurobi.lic; confirm: python -c "import gurobipy as g; g.Model().optimize()"
@@ -375,6 +380,8 @@ the same shape as the existing phases (e.g. `assess_failure_resilience`).
 ---
 
 ## Common gotchas
+
+- **There are no running AWS boxes (2026-10-03).** All three were terminated and live on as archive-tier EBS snapshots (~$9/month); see `cluster/README.md` → "The boxes" for the snapshot ids and the restore recipe before launching anything.
 
 - **Gurobi WLS license is rate-limited.** Academic WLS allows ~3
   sustained concurrent sessions; we routinely run with 32 worker actors.

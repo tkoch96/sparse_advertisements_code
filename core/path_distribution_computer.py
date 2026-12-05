@@ -296,7 +296,7 @@ TEST_BETTER_VERSION = True
 def _LP_FAST_ON():
 	# SCULPTOR_LP_FAST=1 (default off): objective-only gradient solves feed the
 	# persistent LP from index arrays instead of tuple lists / sets / dicts.
-	return os.environ.get('SCULPTOR_LP_FAST', '0') == '1' and gp.BACKEND == 'highs'
+	return os.environ.get('SCULPTOR_LP_FAST', '0') == '1' and getattr(gp, 'ARRAY_API', False)
 
 class _RtiArraysOnly(dict):
 	"""Placeholder realization handed out when the caller only needs the
@@ -458,7 +458,8 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 		print("[{}] [wt] w={} total={:.1f}s mc={} lp_solves={} ns_solves={} lp_cols={} lp_incl={:.0f}% {}"
 			  .format(time.strftime('%H:%M:%SZ', time.gmtime()),
 					  self.worker_i, total_time, self.MC_NUM, n_lp,
-					  getattr(self, 'n_ns_solves', 0),
+					  getattr(getattr(self, 'model', None), 'n_flow_solves', 0)
+						+ sum(getattr(_a['m'], 'n_flow_solves', 0) for _a in (getattr(self, '_nsx', None) or {}).values()),
 					  getattr(getattr(self, 'model', None), '_ncols', -1),
 					  100.0 * incl / total_time if total_time else 0,
 					  parts), flush=True)
@@ -556,6 +557,10 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 		self.static_caps = self._compute_static_caps()
 		for pi, constr in self.cap_constrs.items():
 			constr.RHS = float(self.static_caps[pi])
+		# the rows now hold hard capacities: make the array path re-apply its
+		# mode on the next solve (in MLU form these rows must read 0, and with
+		# no headroom the capacities are unchanged, so nothing else would)
+		self._fp_mode_state = None
 
 	def solve_unified_lp(self, available_paths, obj_coeffs, using_mlu=False,
 						 mlu_weight=None):
@@ -859,6 +864,7 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 		"""Bring the array-side bookkeeping in line with the tuple-keyed path."""
 		if getattr(self, '_fp_model', None) is not self.model:
 			self._fp_model = self.model
+			self._fp_price_key = None
 			self._fp_col = np.full(self.whole_deployment_n_ug * (self.n_popps + 1), -1, dtype=np.int32)
 			self._fp_cu = np.zeros(1024, dtype=np.int64)
 			self._fp_cp = np.zeros(1024, dtype=np.int64)
@@ -997,12 +1003,6 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 
 	def _fp_solve_unified(self, new_mask, obj, site_cost_alpha, using_mlu=False, mlu_weight=None):
 		"""Array twin of solve_unified_lp. Returns True when solved to optimality."""
-		self._ns_last = False
-		if os.environ.get('SCULPTOR_LP_NETSIMPLEX', '0') == '1':
-			_r = self._ns_solve(new_mask, obj, site_cost_alpha, using_mlu,
-				None if not using_mlu else (1.0 / ALPHA if mlu_weight is None else float(mlu_weight)))
-			if _r is not None:
-				return _r
 		ts = time.time()
 		m = self.model
 		# 2. MLU variable and capacity rows: only touched when the mode or the
@@ -1028,9 +1028,17 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 		if prev is not None and len(prev) < len(new_mask):
 			prev = np.concatenate([prev, np.zeros(len(new_mask) - len(prev), dtype=bool)])
 		_incr_mlu_ok = os.environ.get('SCULPTOR_LP_INCR_MLU', '0') == '1'
+		# the backends that keep a basis across a mode switch (flow) do not
+		# need the full re-activation sweep the dual simplex backends do
 		_incr = (prev is not None
 				 and os.environ.get('SCULPTOR_LP_INCREMENTAL', '1') != '0'
-				 and (_incr_mlu_ok or using_mlu == getattr(self, '_last_mlu', False)))
+				 and (_incr_mlu_ok or getattr(gp, 'MODE_SWITCH_WARM', False)
+					or using_mlu == getattr(self, '_last_mlu', False)))
+		# path prices depend on (objective, alpha, latency matrix): when that
+		# changes, every active column is re-priced, not only the new ones
+		_pkey = (obj, site_cost_alpha, id(self.lat_matrix))
+		_reprice = _pkey != getattr(self, '_fp_price_key', None)
+		self._fp_price_key = _pkey
 		if _incr:
 			to_deact = np.flatnonzero(prev & ~new_mask)
 			to_act = np.flatnonzero(new_mask & ~prev)
@@ -1038,6 +1046,9 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 				m.set_ub_idx(to_deact, 0.0)
 			if len(to_act):
 				m.set_ub_idx(to_act, gp.GRB.INFINITY)
+			if _reprice:
+				to_act = np.flatnonzero(new_mask)
+			if len(to_act):
 				m.set_obj_idx(to_act, self._fp_coeffs(self._fp_cu[to_act], self._fp_cp[to_act], obj, site_cost_alpha))
 		else:
 			prev_cols = (np.flatnonzero(prev) if prev is not None
@@ -1055,130 +1066,108 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 		self.timing['optimize'] += time.time() - ts
 		return st == 2
 
-	def _ns_solve(self, new_mask, obj, site_cost_alpha, using_mlu, mlu_w):
-		"""Persistent solve by network simplex (SCULPTOR_LP_NETSIMPLEX=1), both
-		modes of the HiGHS model: standard (mlu column fixed at 0: one supply
-		per UG, one capacity per popp / no-route sink) and MLU (capacities
-		scaled by a free t >= 0 costing mlu_w per unit). Returns True
-		(optimal), False (infeasible) or None (not usable -> caller runs
-		HiGHS). Leaves the HiGHS model and its active mask untouched."""
-		from core import netsimplex as _nsm
-		if not _nsm.available():
-			return None
-		ts = time.time()
-		m = self.model
-		K = self.n_popps + 1
-		st = getattr(self, '_ns', None)
-		if st is None or st['model'] is not m:
-			st = self._ns = {'model': m, 'h': _nsm.Solver(self.whole_deployment_n_ug, K),
-				'mask': np.zeros(0, dtype=bool), 'key': None}
-		h = st['h']
-		n = len(new_mask)
-		if n > h.n:   # columns minted since the last call: arc index == column index
-			lo = h.n
-			pool = self._fp_is_pool[lo:n]
-			h.add_cols(np.where(pool, self._fp_cu[lo:n], 0), np.where(pool, self._fp_cp[lo:n], 0))
-		prev = st['mask']
-		if len(prev) < n:
-			prev = np.concatenate([prev, np.zeros(n - len(prev), dtype=bool)])
-		h.set_supply(m._row_rhs.arr[self._fp_vol_rows])
-		caps = np.asarray(self.static_caps, dtype=np.float64)[:K]
-		key = (obj, site_cost_alpha, id(self.lat_matrix))
-		to_act = np.flatnonzero(new_mask & ~prev)
-		if key != st['key']:
-			act = np.flatnonzero(new_mask)
-			h.set_cost(act, self._fp_coeffs(self._fp_cu[act], self._fp_cp[act], obj, site_cost_alpha))
-			st['key'] = key
-		elif len(to_act):
-			h.set_cost(to_act, self._fp_coeffs(self._fp_cu[to_act], self._fp_cp[to_act], obj, site_cost_alpha))
-		h.set_active(np.flatnonzero(prev & ~new_mask), 0)
-		h.set_active(to_act, 1)
-		st['mask'] = new_mask
-		self.timing['solve_unified_lp_not_optimize'] += time.time() - ts
-		ts = time.time()
-		if using_mlu:
-			status, _t, _ne = h.solve_mlu(caps, mlu_w, st.get('t', 1.0))
-			if status == 2:
-				st['t'] = _t
-				st['objval'] = h.obj + mlu_w * _t
-		else:
-			h.set_caps(caps)
-			status = h.solve()
-			st['objval'] = h.obj
-		self.timing['optimize'] += time.time() - ts
-		self.n_ns_solves = getattr(self, 'n_ns_solves', 0) + 1
-		if status not in (2, 3):
-			print('[netsimplex] status {} -- falling back to HiGHS for this solve'.format(status), flush=True)
-			return None
-		self._ns_last = status == 2
-		return status == 2
-
-	# ---- two-LP objectives on the flow solver (SCULPTOR_LP_NETSIMPLEX=1) ----
+	# ---- two-LP objectives on persistent auxiliary models ----
 	# frac_beyond_optimal (hinge LP) and joint_priority (latency LP, then bulk
 	# LP) are transportation problems over the same (ug, popp) columns as the
-	# persistent LP. Each gets its own persistent flow solver that shares the
+	# persistent LP. Where the backend keeps extra models cheaply
+	# (gp.WARM_AUX_MODELS), each gets its own persistent model mirroring the
 	# column pool, so an evaluation is two array updates and a warm solve
-	# instead of a Python-built model and a cold HiGHS run.
+	# instead of a Python-built model and a cold run.
 	_NSX_OBJS = ('frac_beyond_optimal', 'joint_priority', 'joint_latency_bulk_download')
 
 	def _nsx_enabled(self, obj):
-		if obj not in self._NSX_OBJS or os.environ.get('SCULPTOR_LP_NETSIMPLEX', '0') != '1':
+		if obj not in self._NSX_OBJS or not getattr(gp, 'WARM_AUX_MODELS', False):
 			return False
-		if not _LP_FAST_ON() or getattr(self, 'model', None) is None:
-			return False
-		from core import netsimplex as _nsm
-		return _nsm.available()
+		return _LP_FAST_ON() and getattr(self, 'model', None) is not None
 
-	def _nsx_solve(self, name, new_mask, key, cost_fn, supply, caps, recost=False,
-			slack_cost=None, overflow_cost=None):
-		"""Warm solve on the auxiliary flow solver `name`. cost_fn(u, p) prices
-		columns; key changes (or recost) re-price every active column.
-		Returns (solver, status)."""
-		from core import netsimplex as _nsm
-		ts = time.time()
-		m = self.model
+	def _nsx_state(self, name, with_slack, n_over):
+		"""The auxiliary model `name`: one supply row per ug, one capacity row
+		per sink, optionally a priced slack column per ug and a priced
+		overflow column on each of the first n_over sinks. Pool column c of
+		the persistent model is column st['off'] + c here."""
 		reg = getattr(self, '_nsx', None)
 		if reg is None:
 			reg = self._nsx = {}
 		st = reg.get(name)
-		if st is None or st['model'] is not m:
-			st = reg[name] = {'model': m, 'h': _nsm.Solver(self.whole_deployment_n_ug, self.n_popps + 1),
-				'mask': np.zeros(0, dtype=bool), 'key': None, 'fixed': None}
-		h = st['h']
+		if st is not None and st['main'] is self.model:
+			return st
+		m = gp.Model('Worker_{}_{}'.format(self.worker_i, name))
+		m.Params.LogToConsole = 0
+		m.Params.Method = 1
+		m.Params.Threads = 1
+		K = self.n_popps + 1
+		vol = [m.addLConstr(0.0, gp.GRB.EQUAL, 0.0) for _ in range(self.whole_deployment_n_ug)]
+		cap = [m.addLConstr(0.0, gp.GRB.LESS_EQUAL, 0.0) for _ in range(K)]
+		def _cols(constrs, coef):
+			out = []
+			for c in constrs:
+				col = gp.Column()
+				col.addTerms(coef, c)
+				out.append(m.addVar(lb=0.0, obj=0.0, column=col).idx)
+			return np.array(out, dtype=np.int64)
+		slack = _cols(vol, 1.0) if with_slack else None
+		over = _cols(cap[:n_over], -1.0) if n_over else None
+		st = reg[name] = {'main': self.model, 'm': m, 'off': m._ncols, 'n': 0,
+			'vol_rows': np.array([c.row for c in vol], dtype=np.int64),
+			'cap_rows': np.array([c.row for c in cap], dtype=np.int64),
+			'slack': slack, 'over': over,
+			'mask': np.zeros(0, dtype=bool), 'key': None, 'fixed': None}
+		return st
+
+	def _nsx_solve(self, name, new_mask, key, cost_fn, supply, caps, recost=False,
+			slack_cost=None, overflow_cost=None):
+		"""Warm solve of the auxiliary model `name`. cost_fn(u, p) prices
+		columns; key changes (or recost) re-price every active column.
+		overflow_cost covers the leading sinks. Returns (state, status)."""
+		ts = time.time()
+		st = self._nsx_state(name, slack_cost is not None,
+			0 if overflow_cost is None else len(overflow_cost))
+		m = st['m']; off = st['off']
 		n = len(new_mask)
-		if n > h.n:
-			lo = h.n
+		if n > st['n']:   # mirror the columns minted since the last call, inactive
+			lo = st['n']
 			pool = self._fp_is_pool[lo:n]
-			h.add_cols(np.where(pool, self._fp_cu[lo:n], 0), np.where(pool, self._fp_cp[lo:n], 0))
+			base = m.add_cols_2nz(np.zeros(n - lo),
+				st['vol_rows'][np.where(pool, self._fp_cu[lo:n], 0)],
+				st['cap_rows'][np.where(pool, self._fp_cp[lo:n], 0)])
+			m.set_ub_idx(np.arange(base, base + n - lo), 0.0)
+			st['n'] = n
 		_fixed = (None if slack_cost is None else slack_cost.tobytes(),
 			None if overflow_cost is None else overflow_cost.tobytes())
 		if _fixed != st['fixed']:
 			if slack_cost is not None:
-				h.set_slack_cost(slack_cost)
+				m.set_obj_idx(st['slack'], slack_cost)
 			if overflow_cost is not None:
-				h.set_overflow_cost(overflow_cost)
+				m.set_obj_idx(st['over'], overflow_cost)
 			st['fixed'] = _fixed
 		prev = st['mask']
 		if len(prev) < n:
 			prev = np.concatenate([prev, np.zeros(n - len(prev), dtype=bool)])
 		to_act = np.flatnonzero(new_mask & ~prev)
+		to_deact = np.flatnonzero(prev & ~new_mask)
+		if len(to_deact):
+			m.set_ub_idx(off + to_deact, 0.0)
+		if len(to_act):
+			m.set_ub_idx(off + to_act, gp.GRB.INFINITY)
 		if recost or key != st['key']:
-			act = np.flatnonzero(new_mask)
-			h.set_cost(act, cost_fn(self._fp_cu[act], self._fp_cp[act]))
+			to_act = np.flatnonzero(new_mask)
 			st['key'] = key
-		elif len(to_act):
-			h.set_cost(to_act, cost_fn(self._fp_cu[to_act], self._fp_cp[to_act]))
-		h.set_active(np.flatnonzero(prev & ~new_mask), 0)
-		h.set_active(to_act, 1)
+		if len(to_act):
+			m.set_obj_idx(off + to_act, cost_fn(self._fp_cu[to_act], self._fp_cp[to_act]))
 		st['mask'] = new_mask
-		h.set_supply(supply)
-		h.set_caps(caps)
+		m.set_rhs_idx(st['vol_rows'], supply, gp.GRB.EQUAL)
+		m.set_rhs_idx(st['cap_rows'], caps, gp.GRB.LESS_EQUAL)
 		self.timing['solve_unified_lp_not_optimize'] += time.time() - ts
 		ts = time.time()
-		status = h.solve()
+		status = m.optimize(light=True)
 		self.timing['optimize'] += time.time() - ts
-		self.n_ns_solves = getattr(self, 'n_ns_solves', 0) + 1
-		return h, status
+		return st, status
+
+	def _nsx_sink_flows(self, st, new_mask):
+		"""Volume the last solve of an auxiliary model put into each sink."""
+		cols = np.flatnonzero(new_mask)
+		x = st['m'].sol_idx(st['off'] + cols)
+		return np.bincount(self._fp_cp[cols], weights=x, minlength=self.n_popps + 1)
 
 	def _solve_hinge_fast(self, u_all, p_all, kw):
 		"""frac_beyond_optimal's scalar: -(min volume-weighted ms beyond
@@ -1210,12 +1199,13 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 			return None
 		caps = np.concatenate([np.maximum(np.asarray(self.link_capacities_arr,
 			dtype=np.float64).ravel()[:npi], 1e-9), [np.inf]])
-		over = np.concatenate([np.full(npi, 1000.0), [1e7]])
-		h, status = self._nsx_solve('hinge', new_mask, (rel, kw.get('frac_beyond_x'), sentinel, id(lm)),
-			cost, vols, caps, overflow_cost=over)
+		# volume above a real link's capacity costs 1000 per unit; the
+		# no-route sink is uncapacitated and needs no overflow column
+		st, status = self._nsx_solve('hinge', new_mask, (rel, kw.get('frac_beyond_x'), sentinel, id(lm)),
+			cost, vols, caps, overflow_cost=np.full(npi, 1000.0))
 		if status != 2:
 			return None
-		return obj_round(-h.obj / total_v)
+		return obj_round(-st['m'].objVal / total_v)
 
 	def _solve_joint_fast(self, u_all, p_all, kw):
 		"""joint_priority's scalar. Stage 1 is the persistent latency LP;
@@ -1244,19 +1234,23 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 		if os.environ.get('SCULPTOR_BULK_CAP_AWARE', '0') == '1':
 			# spare capacity is free; each unit beyond it costs the popp's
 			# latency-sensitive load (see solve_joint_latency_bulk_download)
-			h, status = self._nsx_solve('bulk_ca', new_mask, 0, lambda uu, pp: np.zeros(len(pp)),
+			st, status = self._nsx_solve('bulk_ca', new_mask, 0, lambda uu, pp: np.zeros(len(pp)),
 				bulk, np.maximum(caps - load, 0.0), slack_cost=slack,
 				overflow_cost=np.ascontiguousarray(load))
-			if status != 2 or (h.sink_flows() > resid + 1e-7).any():
+			if status != 2:
+				return None
+			sink = self._nsx_sink_flows(st, new_mask)
+			if (sink > resid + 1e-7).any():
 				return None   # the residual wall binds: reference LP
 		else:
-			h, status = self._nsx_solve('bulk', new_mask, None, lambda uu, pp: load[pp],
+			st, status = self._nsx_solve('bulk', new_mask, None, lambda uu, pp: load[pp],
 				bulk, resid, recost=True, slack_cost=slack)
 			if status != 2:
 				return None
+			sink = self._nsx_sink_flows(st, new_mask)
 		ts = time.time()
 		with np.errstate(divide='ignore', invalid='ignore'):
-			util = np.round((load + h.sink_flows())[:npi] / caps[:npi], 2)
+			util = np.round((load + sink)[:npi] / caps[:npi], 2)
 		is_np = p == npi
 		pc = np.where(is_np, 0, p)
 		cong_v = float(np.sum(x[(~is_np) & (x > 0) & (util[pc] > 1)]))
@@ -1269,6 +1263,74 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 			val = -1 * (lat_term + ALPHA_BULK * cong_v / tv)
 		self.timing['organizing_results'] += time.time() - ts
 		return val
+
+	def _reactive_enabled(self):
+		return (getattr(gp, 'WARM_AUX_MODELS', False) and _LP_FAST_ON()
+			and getattr(self, 'model', None) is not None)
+
+	def _reactive_objs(self, a, kw):
+		"""reactive_failover (core/reactive_failover.py) for MC_NUM sampled
+		routings: the no-failure scenario and each sampled failure are one
+		warm solve of a persistent auxiliary model (latency at lat_scale,
+		over-capacity volume at P_c, unroutable users at P_nr)."""
+		from core import reactive_failover as _rf
+		lv = _rf.levers(self, kw)
+		npi = self.n_popps
+		vols = np.ascontiguousarray(self.whole_deployment_ug_vols, dtype=np.float64).ravel()
+		V = float(vols.sum()) or 1.0
+		caps = np.concatenate([np.maximum(np.asarray(self.static_caps, dtype=np.float64)[:npi], 1e-9), [np.inf]])
+		lm = self.lat_matrix
+		def cost(u, p):
+			is_np = p == npi
+			return np.where(is_np, lv.p_nr, lv.lat_scale * lm[np.where(is_np, 0, p), u])
+		over = np.full(npi, lv.p_c)
+		key = (lv.lat_scale, lv.p_nr, id(lm))
+		tot = np.zeros(self.MC_NUM)
+		for si, sc in enumerate([()] + lv.kill):
+			wl, wn, wc = (1.0, 1.0, 1.0) if si == 0 else (lv.w_k, lv.w_nr, lv.w_c)
+			a_k = a
+			if sc:
+				a_k = a.copy()
+				a_k[list(sc), :] = 0
+			if not a_k.any():
+				tot += wn * lv.p_nr   # nothing advertised: every user is unroutable
+				continue
+			ts = time.time()
+			self._rti_arrays_only = True
+			try:
+				all_rti = self.get_ingress_probabilities_and_sim(a_k)
+			finally:
+				self._rti_arrays_only = False
+			self.timing['sim_rti'] += time.time() - ts
+			for i in range(self.MC_NUM):
+				rti = all_rti[i]
+				arrs = None
+				for _e in getattr(self, '_rti_flat', ()) or ():
+					if _e[0] is rti:
+						arrs = _e
+						break
+				if arrs is None:
+					raise RuntimeError('reactive_failover: sampled routing without its index arrays')
+				ts = time.time()
+				new_mask, _, _ = self._fp_active_mask(arrs[1], arrs[2], 'avg_latency', DEFAULT_SITE_COST)
+				# one warm model per scenario slot: consecutive solves of a slot
+				# differ by a resampled routing, not by a different failure
+				st, status = self._nsx_solve('reactive%d' % si, new_mask, key, cost, vols, caps, overflow_cost=over)
+				if status != 2:
+					tot[i] = np.nan
+					continue
+				cols = np.flatnonzero(new_mask)
+				nr = float(vols[self._fp_cu[cols[self._fp_cp[cols] == npi]]].sum())
+				objv = st['m'].objVal
+				if wc == wl:
+					rest = wl * (objv - lv.p_nr * nr)
+				else:
+					ov = float(st['m'].sol_idx(st['over']).sum())
+					rest = wl * (objv - lv.p_nr * nr - lv.p_c * ov) + wc * lv.p_c * ov
+				tot[i] += (rest + wn * lv.p_nr * nr) / V
+				self.timing['solve_generic_lp_persistent'] += time.time() - ts
+				self.n_lp_solves = getattr(self, 'n_lp_solves', 0) + 1
+		return -tot
 
 	def _rti_from_arrays(self, u_all, p_all):
 		"""Dict realization for the reference LPs (they only read the set of
@@ -1437,11 +1499,7 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 	def _fp_flows(self, new_mask):
 		"""(columns, volumes) of the last solve over the active columns."""
 		cols = np.flatnonzero(new_mask)
-		if getattr(self, '_ns_last', False):
-			x = self._ns['h'].flows(cols)
-		else:
-			x = self.model.sol_array()[cols]
-		return cols, x
+		return cols, self.model.sol_idx(cols)
 
 	def _fp_objective(self, new_mask, _is_mlu_obj, site_cost_alpha=None):
 		K = self.n_popps + 1
@@ -1449,8 +1507,7 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 		ts = time.time()
 		_cong_aware = os.environ.get('SCULPTOR_CONGESTION_AWARE_OBJ', '1') != '0'
 		if not _cong_aware:
-			_objv = self._ns['objval'] if getattr(self, '_ns_last', False) else self.model.objVal
-			_objective = -1 * _objv / np.sum(self.whole_deployment_ug_vols)
+			_objective = -1 * self.model.objVal / np.sum(self.whole_deployment_ug_vols)
 			self.timing['organizing_results'] += time.time() - ts
 			return _objective
 		cols, x = self._fp_flows(new_mask)
@@ -2414,6 +2471,9 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 
 		### TODO -- maybe implement subset of users, but not really essential
 		ts = time.time()
+		if (obj == 'reactive_failover' and TEST_BETTER_VERSION and not kwargs.get('fresh_lp')
+				and self._reactive_enabled()):
+			return self._objs_to_pdf(self._reactive_objs(a, kwargs.get('lp_kwargs_extra') or {}))
 		if not TEST_BETTER_VERSION:
 			all_routed_through_ingress = self.sim_rti_better()
 		else:
@@ -2482,9 +2542,13 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 				# (static_failure, backup_capacity, frozen_prefix) can recover
 				# it. Plain objectives ignore the kwarg. lp_kwargs_extra rides
 				# the same way (frozen_prefix's per-iteration kill set).
+				# only the objective is read here, so frozen_prefix may skip
+				# its per-user readout (a fifth of each probe)
+				_only = ({'frozen_objective_only': True, 'frozen_mc_draw': i, 'frozen_mc_num': self.MC_NUM}
+					if obj == 'frozen_prefix' else {})
 				total_obj = solve_generic_lp_with_failure_catch(
 					self, routed_through_ingress, obj, adv=a,
-					**(kwargs.get('lp_kwargs_extra') or {}))['objective']
+					**(kwargs.get('lp_kwargs_extra') or {}), **_only)['objective']
 				self.timing['solve_generic_lp_not_persistent'] += time.time() - ts
 			# Non-finite objective (e.g. maxhard prio: stage-2 bulk LP
 			# infeasible in-worker returns objective=None) previously
@@ -2494,6 +2558,9 @@ class Path_Distribution_Computer(Optimal_Adv_Wrapper):
 			# realizations get a pessimistic finite benefit instead.
 			objs[i] = total_obj if (total_obj is not None
 					and np.isfinite(total_obj)) else np.nan
+		return self._objs_to_pdf(objs)
+
+	def _objs_to_pdf(self, objs):
 		if np.isnan(objs).any():
 			_finite = objs[~np.isnan(objs)]
 			_worst = (float(_finite.min()) - 1.0) if len(_finite) else -1e4
@@ -3178,6 +3245,12 @@ class _LocalPathDistributionComputer(Path_Distribution_Computer):
 
 	def _cmd_increment_iter(self, _data=None):
 		self.increment_iter()
+		if os.environ.get('SCULPTOR_MEMCENSUS', '0') != '0':   # opt-in memory census, once per iteration
+			try:
+				from core import memcensus as _mc
+				_mc.report('worker{} iter{}'.format(self.worker_i, self.iter), owner=self)
+			except Exception as _e:
+				print('[census] failed: {}'.format(_e), flush=True)
 		return "ACK"
 
 	def _cmd_set_iter(self, data):
@@ -3195,7 +3268,17 @@ class _LocalPathDistributionComputer(Path_Distribution_Computer):
 		# Explore-time MC override (Tom, 2026-08-14): the driver bumps
 		# MC_NUM while evaluating explore candidates (entropy needs a real
 		# distribution; training may run MC_NUM=1) and restores it after.
+		_old_mc = self.MC_NUM
 		self.MC_NUM = int(data)
+		if self.MC_NUM < _old_mc:
+			# back from an explore / sigma-refresh pass: free the frozen_prefix
+			# per-draw LPs that only that pass used (2026-12-02)
+			try:
+				_fpp = _sys.modules.get('core.frozen_prefix_persistent')
+				if _fpp is not None:
+					_fpp.drop_idle_draw_models(self.MC_NUM)
+			except Exception as e:
+				print('[fpmem] drop_idle_draw_models failed: {}'.format(e), flush=True)
 		return "ACK"
 
 	def _cmd_reset_cache(self, _data=None):

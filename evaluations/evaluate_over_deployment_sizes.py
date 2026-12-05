@@ -204,8 +204,15 @@ def pull_results_new(cache_fn, port=None, dpsizes=None, n_sim_by_dpsize=None,
 				# passing a list there nests it ([[dir]]) and the join dies
 				# inside the bare except -- the cell then "passes" without
 				# ever solving (2026-08-24, cost the avg_latency resume)
-				save_run_dir = (_hs if max(nsim, 1) == 1
-								else [_hs] + [None] * (nsim - 1))
+				# SCULPTOR_HOTSTART_SIM (2026-11-25): which deployment the
+				# dir belongs to (default 0), so a cell or a side-by-side
+				# helper can resume a later deployment mid-training.
+				_hk = int(os.environ.get('SCULPTOR_HOTSTART_SIM', '0'))
+				if max(nsim, 1) == 1:
+					save_run_dir = _hs
+				else:
+					save_run_dir = [None] * nsim
+					save_run_dir[_hk] = _hs
 			# Was this size's result already on disk? If so evaluate_all_metrics
 			# will load it and return in about a second WITHOUT training, and
 			# its "wall time" is a cache-read, not a measurement. Recording
@@ -344,10 +351,26 @@ def make_paper_plots(cache_fn, **kwargs):
 			  '(missing >=1 solution in stats_best_latencies): {}'.format(_dropped))
 	dpsizes = _complete
 
-	xlab = kwargs.get('xlab', "Deployment Size (Num Sites)")
+	xlab = kwargs.get('xlab', "Num Sites")   # Tom 2026-09-15: same axis style as the other micro-evals
 	evaluate_over = kwargs.get('evaluate_over', 'deployment_size')
 
-	f,ax = get_figure(l=3.5)   # square-ish like the real-deployment CDFs (Tom 2026-09-10); was the wide 7x3 default
+	from helpers.paper_plotting_functions import (SQUARE_FIG_SIZE, SQUARE_MARGINS, SQUARE_FONT, MICROEVAL_Y,
+													REL_TICKS, relative_axis)
+	# 'relative' y mode (Tom 2026-09-15 late): (latency - OPP latency) / OPP latency needs the
+	# absolute one-per-peering latency per sweep point, which the sweep cache does not hold;
+	# <cache>.opp_abs_latency.json / <cache dir>/opp_abs_latency.json carry it (computed from the
+	# per-point L1 pickles). Missing -> fall back to the ms axis with a note.
+	_opp_abs = None
+	if MICROEVAL_Y == 'relative':
+		import json as _json
+		for _cand in (cache_fn.replace('.pkl', '.opp_abs_latency.json'),
+					  os.path.join(os.path.dirname(cache_fn), 'opp_abs_latency.json')):
+			if os.path.exists(_cand):
+				_opp_abs = {str(k): v for k, v in _json.load(open(_cand)).items()}; break
+		if _opp_abs is None or any(_opp_abs.get(str(d)) is None for d in dpsizes):
+			print('[plots] relative y mode: no OPP absolute latency for every point ({}); plotting ms'.format(_opp_abs))
+			_opp_abs = None
+	f,ax = get_figure(l=SQUARE_FIG_SIZE[0], h=SQUARE_FIG_SIZE[1])   # square-ish, side by side at .48 columnwidth (Tom 2026-09-16)
 	metric_by_solution = {}
 	for solution in solutions:
 		avg_latency_diff_normal = []
@@ -355,7 +378,11 @@ def make_paper_plots(cache_fn, **kwargs):
 			print(dpsize)
 			print(metrics_by_dpsize[dpsize]['stats_best_latencies'].keys())
 			avg_latency_diff_normal.append(-1*metrics_by_dpsize[dpsize]['stats_best_latencies'][solution])
-		ax.plot(dpsizes,avg_latency_diff_normal, label=solution_to_plot_label[solution], marker=solution_to_marker[solution], color=solution_to_line_color[solution])
+		_y = np.array(avg_latency_diff_normal, dtype=float)
+		if _opp_abs is not None:
+			# ms sub-optimality vs OPP -> fraction of OPP's latency, floored at the '0' tick
+			_y = np.maximum(_y / np.array([_opp_abs[str(d)] for d in dpsizes], dtype=float), REL_TICKS[0])
+		ax.plot(dpsizes, _y, label=solution_to_plot_label[solution], marker=solution_to_marker[solution], color=solution_to_line_color[solution])
 		metric_by_solution[solution] = np.array(avg_latency_diff_normal)
 	
 	print("Painter - Sparse Normal: {}".format(metric_by_solution['painter'] - metric_by_solution['sparse']))
@@ -365,13 +392,29 @@ def make_paper_plots(cache_fn, **kwargs):
 	print_metrics['normal_latency'] = metric_by_solution['sparse']
 	print('\n')
 
-	ax.set_xlabel(xlab)
-	ax.set_ylabel("Avg Suboptimality\nNormal Operation (ms)")
+	# flat row canvas (Tom 2026-09-15): one-line y label, small ticks/labels, fixed margins
+	ax.set_xlabel(xlab, fontsize=SQUARE_FONT['label'], labelpad=2)
+	if _opp_abs is not None:
+		relative_axis(ax, fontsize=SQUARE_FONT['label'])
+	else:
+		# Tom 2026-09-16: (b) labelled 'Relative Difference in Latency'; (c) sits beside it at
+		# .48 columnwidth and shares the axis, so it carries no y label
+		ax.set_ylabel("Relative\nDifference\nin Latency" if evaluate_over == 'deployment_size' else "",
+					  fontsize=SQUARE_FONT['ylabel'], labelpad=2)
+	ax.tick_params(labelsize=SQUARE_FONT['tick'], pad=2)
 	if evaluate_over == 'deployment_size':
+		# categorical x (ints + 'actual-32'): show '32', not 'actual-32', which ran into '25'
+		ax.set_xticks(range(len(dpsizes)))
+		ax.set_xticklabels([str(d).replace('actual-', '') for d in dpsizes])
 		# the paper shows this figure beside the prefix-budget one, which
 		# shares its legend (Tom 2026-09-10: no legend on the right figure)
-		ax.legend(fontsize=12)
-	save_figure('average_latency_over_{}_normal.pdf'.format(evaluate_over))
+		# one row above the axes (Tom 2026-09-16: the flat canvas has no room inside)
+		ax.legend(fontsize=SQUARE_FONT['legend'], ncol=3, loc='lower center', bbox_to_anchor=(0.5, 1.0), frameon=False, handlelength=1.2, columnspacing=.8, labelspacing=.15, borderpad=.1, handletextpad=.3, borderaxespad=.1)
+	_m = dict(SQUARE_MARGINS)
+	if evaluate_over != 'deployment_size':
+		_m['left'] = .11   # (c) has no y label: no reserved label strip, so the gap to (b) closes (Tom 2026-09-16)
+	f.subplots_adjust(**_m)
+	save_figure('average_latency_over_{}_normal.pdf'.format(evaluate_over), tight=False)
 
 	for lp_tp, tp, tp_k in zip(['mlu','mlu'], ['Ingress', 'Site'],
 		['stats_popp_failures_latency_optimal_specific', 'stats_pop_failures_latency_optimal_specific']):

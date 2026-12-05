@@ -36,6 +36,8 @@
 #define ST_SUPER 2 /* nonbasic strictly between bounds */
 #define DIR_UP 1  /* pred arc goes node -> parent */
 #define DIR_DOWN (-1)
+#define NS_CAND_MAX 4096   /* candidate list size */
+#define NS_SPARSE_BLOCKS 8 /* empty pricing blocks in a row before switching to a full sweep */
 
 typedef struct {
 	int nu, np, n, root;
@@ -52,6 +54,8 @@ typedef struct {
 	double big, eps, obj, penalty;
 	int nfix; /* arcs before the first column: nu artificial + np sink + np overflow */
 	double *tcap;
+	int *cand, ncand; /* entering-arc candidates from the last full sweep (warm solves) */
+	double mlu_step; /* relative bracketing step learned from the last ns_solve_mlu (0 = none yet) */
 } NS;
 
 static void grow(NS *s, int need) {
@@ -82,6 +86,7 @@ NS *ns_create(int nu, int np, double big) {
 	s->pi = malloc(sizeof(double) * n); s->supply = calloc(nu, sizeof(double));
 	grow(s, nu + 2 * np);
 	s->tcap = malloc(sizeof(double) * np);
+	s->cand = malloc(sizeof(int) * NS_CAND_MAX); s->ncand = 0;
 	for (int u = 0; u < nu; u++) { /* artificial arcs */
 		s->src[u] = u; s->dst[u] = s->root; s->cost[u] = s->ucost[u] = big;
 		s->cap[u] = INFINITY; s->active[u] = 1;
@@ -103,7 +108,7 @@ void ns_free(NS *s) {
 	free(s->src); free(s->dst); free(s->cost); free(s->ucost); free(s->cap); free(s->flow);
 	free(s->state); free(s->active); free(s->intree); free(s->parent); free(s->pred);
 	free(s->depth); free(s->fchild); free(s->nsib); free(s->psib); free(s->stack);
-	free(s->pdir); free(s->pi); free(s->supply); free(s->tcap); free(s);
+	free(s->pdir); free(s->pi); free(s->supply); free(s->tcap); free(s->cand); free(s);
 }
 
 void ns_set_supply(NS *s, const double *v) {
@@ -224,17 +229,37 @@ static void recompute_pi(NS *s) {
 	s->pi_dirty = 0;
 }
 
+/* Entering arc. A cold solve has violating arcs everywhere and block search
+ * finds one within a block or two. A warm re-solve (a few columns toggled, or
+ * every capacity nudged by ns_solve_mlu) has a handful among all m arcs, and
+ * block search then scans most of the arc list for every pivot: at actual-32
+ * (172k arcs) that was ~70 us per pivot, all of it pricing (2026-11-24). So
+ * after NS_SPARSE_BLOCKS empty blocks one full sweep collects every violating
+ * arc, and the following pivots take the best arc still violating from that
+ * list. Optimality is still only declared by a sweep that finds none. */
 static int find_entering(NS *s) {
 	const int m = s->m; const int *src = s->src, *dst = s->dst;
 	const double *cost = s->cost, *pi = s->pi; const signed char *st = s->state;
-	double min = -s->eps; int in = -1, cnt = s->block, e;
+	double min = -s->eps; int in = -1, cnt = s->block, e, empty = 0;
+	if (s->ncand) {
+		int k = 0; int *cand = s->cand;
+		for (int i = 0; i < s->ncand; i++) {
+			e = cand[i];
+			if (!st[e]) continue;
+			double c = cost[e] + pi[src[e]] - pi[dst[e]];
+			c = st[e] == ST_SUPER ? -fabs(c) : st[e] * c;
+			if (c < -s->eps) { cand[k++] = e; if (c < min) { min = c; in = e; } }
+		}
+		s->ncand = k;
+		if (in >= 0) return in;
+	}
 	for (e = s->next_arc; e < m; e++) {
 		if (st[e]) {
 			double c = cost[e] + pi[src[e]] - pi[dst[e]];
 			c = st[e] == ST_SUPER ? -fabs(c) : st[e] * c;
 			if (c < min) { min = c; in = e; }
 		}
-		if (--cnt == 0) { if (in >= 0) goto done; cnt = s->block; }
+		if (--cnt == 0) { if (in >= 0) goto done; cnt = s->block; if (++empty >= NS_SPARSE_BLOCKS) goto sweep; }
 	}
 	for (e = 0; e < s->next_arc; e++) {
 		if (st[e]) {
@@ -242,12 +267,25 @@ static int find_entering(NS *s) {
 			c = st[e] == ST_SUPER ? -fabs(c) : st[e] * c;
 			if (c < min) { min = c; in = e; }
 		}
-		if (--cnt == 0) { if (in >= 0) goto done; cnt = s->block; }
+		if (--cnt == 0) { if (in >= 0) goto done; cnt = s->block; if (++empty >= NS_SPARSE_BLOCKS) goto sweep; }
 	}
 	if (in < 0) return -1;
 done:
 	s->next_arc = e < m ? e : 0;
 	return in;
+sweep:
+	{
+		int k = 0; int *cand = s->cand;
+		min = -s->eps; in = -1;
+		for (e = 0; e < m && k < NS_CAND_MAX; e++) {
+			if (!st[e]) continue;
+			double c = cost[e] + pi[src[e]] - pi[dst[e]];
+			c = st[e] == ST_SUPER ? -fabs(c) : st[e] * c;
+			if (c < -s->eps) { cand[k++] = e; if (c < min) { min = c; in = e; } }
+		}
+		s->ncand = k;
+		return in;
+	}
 }
 
 /* returns 2 optimal, 3 infeasible, 9 iteration limit */
@@ -255,7 +293,7 @@ int ns_solve(NS *s, long max_pivots) {
 	if (s->need_cold) cold_start(s);
 	if (s->pi_dirty) recompute_pi(s);
 	s->block = (int)sqrt((double)s->m); if (s->block < 20) s->block = 20;
-	s->pivots = 0;
+	s->pivots = 0; s->ncand = 0;
 	int *parent = s->parent, *pred = s->pred, *depth = s->depth;
 	signed char *pdir = s->pdir; double *flow = s->flow, *cap = s->cap;
 	for (;;) {
@@ -364,6 +402,11 @@ static int mlu_eval(NS *s, const double *cap, double w, double t, double *F, dou
 
 int ns_solve_mlu(NS *s, const double *cap, double w, double t0, double *t_out, int *n_eval) {
 	double t = t0 > 0 ? t0 : 1.0, F, g;
+	/* Bracket outward from t0 by a step sized to how far the minimiser moved last
+	 * time, growing 4x per miss. Consecutive solves differ by a few columns, so the
+	 * minimiser barely moves; doubling t rescaled every capacity and cost hundreds
+	 * of pivots per evaluation. */
+	double tstart = t, step = s->mlu_step > 0 ? s->mlu_step : 1.0;
 	double tL = 0, FL = 0, gL = 0, tR = 0, FR = 0, gR = 0; int hasL = 0, hasR = 0, st, ne = 0;
 	long piv = 0;
 	for (int it = 0; it < 200; it++) {
@@ -385,16 +428,26 @@ int ns_solve_mlu(NS *s, const double *cap, double w, double t0, double *t_out, i
 			}
 			t = tn;
 		} else if (hasL) {
-			t *= 2; if (t > 1e12) { *n_eval = ne; return 9; }
+			t *= 1 + step; step *= 4; if (t > 1e12) { *n_eval = ne; return 9; }
 		} else {
-			t *= 0.5; if (t < 1e-12) { *n_eval = ne; return 9; }
+			t /= 1 + step; step *= 4; if (t < 1e-12) { *n_eval = ne; return 9; }
 		}
 		if (it == 199) { *n_eval = ne; return 9; }
 	}
 	s->pivots = piv; *t_out = t; *n_eval = ne;
+	{ double mv = 4 * fabs(t / tstart - 1.0); s->mlu_step = mv < 1e-4 ? 1e-4 : (mv > 1.0 ? 1.0 : mv); }
 	return st;
 }
 
+/* Finite capacities on the overflow arcs (a second, priced tier above each
+ * sink's capacity). Forces a cold start: ns_set_caps' warm repair and
+ * ns_solve_mlu assume unbounded overflow arcs, so use this for one-shot
+ * solves only. */
+void ns_set_overflow_caps(NS *s, const double *c) {
+	for (int p = 0; p < s->np; p++) s->cap[s->nu + s->np + p] = c[p];
+	s->need_cold = 1;
+}
+double ns_penalty(NS *s) { return s->penalty; }
 double ns_obj(NS *s) { return s->obj; }
 long ns_pivots(NS *s) { return s->pivots; }
 int ns_num_arcs(NS *s) { return s->m; }

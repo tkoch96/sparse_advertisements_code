@@ -897,6 +897,13 @@ class FrozenPrefixObjective(Generic_Objective):
 		return out
 
 
+class ReactiveFailoverObjective(FrozenPrefixObjective):
+	"""reactive_failover training policy: the failure terms are in the LP
+	scalar (core/reactive_failover.py), so training is pure own-gradient.
+	Shares frozen_prefix's per-iteration failure sampler and levers; the
+	only difference is in the LP (traffic moves after a failure)."""
+
+
 # objective name -> objective class; anything unregistered gets the base
 # (pure own-gradient training). A new objective with special training
 # behavior registers its subclass here.

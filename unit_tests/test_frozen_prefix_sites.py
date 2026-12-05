@@ -246,3 +246,96 @@ def test_persistent_survives_kill_set_rotation_and_eviction():
 			assert math.isclose(ref['objective'], per['objective'], rel_tol=1e-7, abs_tol=1e-7), \
 				'it {} probe {}: lifted {} != persistent {}'.format(it, pr, ref['objective'], per['objective'])
 	assert len(fpp._MODELS) <= fpp._MAX_MODELS
+
+
+@pytest.mark.unit
+def test_time_limit_is_per_solve_not_cumulative():
+	"""HiGHS counts time_limit against a model's cumulative run time. The
+	persistent model must hand it 'run time so far + limit' on every solve:
+	with the bare limit, every probe after the first `limit` seconds of
+	solving in an iteration came back kTimeLimit and was priced as stranded
+	(2026-11-25, actual-32: all but the first ~100 probes per worker)."""
+	import core.frozen_prefix_persistent as fpp
+	from core.frozen_prefix import default_kill_scenarios
+	worker, dep, _, _ = _setup()
+	n = worker.n_popps
+	fpp._MODELS.clear()
+	adv = _advs(n)['random6'].copy()
+	kill = default_kill_scenarios(worker, 7, 0.3)
+	rti, _ = worker.calculate_ground_truth_ingress(adv, do_cache=False)
+	assert _solve(worker, adv, rti, 'lifted', kill, frozen_persistent=1).get('solved')
+	m = next(iter(fpp._MODELS.values()))
+	real = m.h.getRunTime
+	m.h.getRunTime = lambda: real() + 1000.0        # as if 1000 s of solving were behind it
+	adv[0, 0] = 1.0 - adv[0, 0]
+	rti, _ = worker.calculate_ground_truth_ingress(adv, do_cache=False)
+	per = _solve(worker, adv, rti, 'lifted', kill, frozen_persistent=1, frozen_time_limit=30.0)
+	assert per.get('solved'), per
+	assert m.h.getOptionValue('time_limit')[1] >= 1030.0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('mode', ['append', 'rebuild'])
+def test_persistent_update_modes_match_lifted_through_compaction(mode, monkeypatch):
+	"""Both ways of editing the model between probes (append + retire changed
+	columns; delete + re-add the block) must give the lifted objective on a
+	long probe sequence. The append threshold is tiny so retired columns are
+	compacted away several times on the way."""
+	import core.frozen_prefix_persistent as fpp
+	from core.frozen_prefix import default_kill_scenarios
+	monkeypatch.setenv('SCULPTOR_FROZEN_PREFIX_UPDATE', mode)
+	monkeypatch.setenv('SCULPTOR_FROZEN_PREFIX_APPEND_COMPACT', '3')
+	worker, dep, _, _ = _setup()
+	n = worker.n_popps
+	fpp._MODELS.clear()
+	rs = np.random.RandomState(23)
+	adv = _advs(n)['random6'].copy()
+	kill = default_kill_scenarios(worker, 7, 0.3)
+	for step in range(30):
+		if step:
+			for _ in range(1 + step % 3):
+				i, j = rs.randint(n), rs.randint(adv.shape[1])
+				adv[i, j] = 1.0 - adv[i, j]
+		rti, _ = worker.calculate_ground_truth_ingress(adv, do_cache=False)
+		ref = _solve(worker, adv, rti, 'lifted', kill, frozen_persistent=0, frozen_colgen=0)
+		per = _solve(worker, adv, rti, 'lifted', kill, frozen_persistent=1)
+		assert ref.get('solved') and per.get('solved'), step
+		assert math.isclose(ref['objective'], per['objective'], rel_tol=1e-6, abs_tol=1e-6), \
+			'{} step {}: lifted {} != persistent {}'.format(mode, step, ref['objective'], per['objective'])
+		for key in ('frozen_prefix_fail_no_route_frac', 'frozen_prefix_normal_overflow_frac', 'frozen_prefix_normal_lat'):
+			assert math.isclose(ref[key], per[key], rel_tol=1e-3, abs_tol=1e-4), (mode, step, key, ref[key], per[key])
+	m = next(iter(fpp._MODELS.values()))
+	assert m.update_mode == mode
+	if mode == 'append':
+		assert m.n_compactions >= 2, m.n_compactions
+	fpp._MODELS.clear()
+
+
+@pytest.mark.unit
+def test_persistent_skips_the_solver_when_nothing_changed_and_objective_only_matches():
+	"""A probe that moves no user's route must return the previous answer
+	without re-running HiGHS, and the objective-only return (what training
+	probes read) must carry the same objective as the full one."""
+	import core.frozen_prefix_persistent as fpp
+	from core.frozen_prefix import default_kill_scenarios
+	worker, dep, _, _ = _setup()
+	n = worker.n_popps
+	fpp._MODELS.clear()
+	rs = np.random.RandomState(3)
+	adv = _advs(n)['random6'].copy()
+	kill = default_kill_scenarios(worker, 7, 0.3)
+	for step in range(6):
+		if step:
+			i, j = rs.randint(n), rs.randint(adv.shape[1])
+			adv[i, j] = 1.0 - adv[i, j]
+		rti, _ = worker.calculate_ground_truth_ingress(adv, do_cache=False)
+		full = _solve(worker, adv, rti, 'lifted', kill, frozen_persistent=1)
+		m = next(iter(fpp._MODELS.values()))
+		runs = m.n_runs
+		again = _solve(worker, adv, rti, 'lifted', kill, frozen_persistent=1)
+		only = _solve(worker, adv, rti, 'lifted', kill, frozen_persistent=1, frozen_objective_only=True)
+		assert m.n_runs == runs, 'an unchanged model was solved again'
+		assert again['objective'] == full['objective'] == only['objective']
+		assert only.get('frozen_prefix_objective_only') and 'paths_by_ug' not in only
+		assert again['frozen_prefix_normal_lat'] == full['frozen_prefix_normal_lat']
+	fpp._MODELS.clear()

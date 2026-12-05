@@ -66,6 +66,11 @@ DATA_FILES = [
     'cache/vultr_ingress_latencies_by_dst.csv',
     'cache/vultr_anycast_latency_smaller.csv',
     'cache/vultr_provider_popps.csv',
+    # SCULPTOR_APNIC=1 profile (core/data_profile): raw tarball (shards are
+    # rebuilt from it on first use), target->ASN/users map, provider list
+    'cache/apnic/apnic_ingress_latency_20260913.tar.gz',
+    'cache/apnic/apnic_targets_asn_users.csv',
+    'cache/apnic/provider_popps_apnic.csv',
 ]
 
 

@@ -30,8 +30,7 @@ cols = ['firebrick','salmon','orangered','lightsalmon','sienna','lawngreen','dar
 
 # whether to cluster UGs based on their latency to PoPPs
 DO_UG_CLUSTERING = False
-# whether or not to use APNIC volume (false means use simulated volume)
-APNIC_VOLUME = False
+# APNIC data set / volumes: env SCULPTOR_APNIC=1 (core/data_profile.py), not a constant
 
 LIMITED_CAP_LATENCY_MULTIPLIER = 1.5
 GRAD_CLIP_VAL = 10
@@ -162,7 +161,11 @@ def get_n_workers(deployment_size):
 	}.get(deployment_size)
 	if n_workers is None:
 		n_pops = n_pops_from_dpsize(deployment_size)
-		if n_pops <= 5:
+		if n_pops is None:
+			# a size the name does not encode (e.g. the straight_mip continuum's synthetic
+			# 'cont_t<t>' sizes, Tom 2026-09-15): a small pool, SCULPTOR_N_WORKERS overrides anyway
+			n_workers = 4
+		elif n_pops <= 5:
 			n_workers = 5
 		else:
 			n_workers = 1000 # cpu count
@@ -211,6 +214,7 @@ POP_TO_LOC = {
 		'vtrmiami' : (25.786, -80.229),
 		'vtrmumbai' : (19.101, 72.869),
 		'vtrnewyork': (40.802,-73.970),
+		'vtrnewjersey': (40.554, -74.462),   # Piscataway (2026-09 APNIC campaign)
 	 	'vtrosaka': (34.677,135.48),
 	 	'vtrsantiago': (-33.487, -70.683),
 		'vtrparis': (48.836,2.308),
@@ -245,6 +249,11 @@ POP2TIMEZONE = {  # GMT
 	'vtrmiami': -4,
 	'vtrmumbai': 5.5,
 	'vtrnewyork': -4,
+	'vtrnewjersey': -4,
+	'vtrhonolulu': -10,
+	'vtrmanchester': 1,
+	'vtrsantiago': -4,
+	'vtrtelaviv': 3,
 	'vtrparis': 2,
 	'vtrsaopaulo': -3,
 	'vtrseattle': -7,

@@ -1,4 +1,4 @@
-"""core/netsimplex (SCULPTOR_LP_NETSIMPLEX): the network simplex must agree
+"""core/netsimplex (the solver under SCULPTOR_LP_BACKEND=flow): the network simplex must agree
 with HiGHS on random transportation LPs across warm-started column toggles,
 cost changes and capacity changes, including infeasible instances."""
 import numpy as np
@@ -215,3 +215,33 @@ def test_priced_slack_and_overflow_match_highs(seed):
 		if not soft:
 			assert (load <= cap + 1e-7).all()
 			assert np.allclose(load, s.sink_flows(), atol=1e-9)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_sparse_warm_resolves_match_highs(seed):
+	"""A few toggled columns among thousands: the regime where pricing moves
+	from block search to the full-sweep candidate list (NS_SPARSE_BLOCKS)."""
+	rng = np.random.RandomState(1000 + seed)
+	nu, npk, m = 300, 40, 6000
+	u = rng.randint(0, nu, m); p = rng.randint(0, npk, m)
+	u[:nu] = np.arange(nu)
+	cost = np.round(rng.rand(m) * 100 + 1, 1)   # ties
+	vol = rng.rand(nu) + 0.05
+	cap = np.full(npk, vol.sum() / npk * 1.4)
+	s = netsimplex.Solver(nu, npk)
+	s.add_cols(u, p)
+	s.set_cost(np.arange(m), cost)
+	s.set_supply(vol); s.set_caps(cap)
+	act = rng.rand(m) < 0.4
+	act[:nu] = True
+	s.set_active(np.flatnonzero(act), 1)
+	for step in range(40):
+		if step:
+			idx = rng.choice(np.arange(nu, m), size=3, replace=False)
+			s.set_active(idx[act[idx]], 0); s.set_active(idx[~act[idx]], 1)
+			act[idx] = ~act[idx]
+		assert s.solve() == 2
+		ref, _ = _highs(nu, npk, u, p, cost, act, vol, cap)
+		assert abs(s.obj - ref) <= 1e-7 * max(1.0, abs(ref))
+		x = s.flows(np.arange(m))
+		assert x[~act].max(initial=0.0) <= 1e-9

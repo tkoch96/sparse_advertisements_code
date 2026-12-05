@@ -9,7 +9,7 @@ Invoked from `Sparse_Advertisement_Wrapper.solve_anyopt` in
 sparse_advertisements_v3.py. Runs in a forked subprocess concurrently
 with sparse training (see `_PARALLEL_STRATEGY_NAMES`).
 """
-import numpy as np,time, tqdm, copy
+import numpy as np,time, tqdm, copy, os
 from core.optimal_adv_wrapper import Optimal_Adv_Wrapper
 from helpers.helpers import *
 
@@ -37,6 +37,7 @@ class Anyopt_Adv_Solver(Optimal_Adv_Wrapper):
 		self.verbose = False
 
 		choice_arr = list(range(self.n_provider_popps))
+		_ANYOPT_FIX = os.environ.get('SCULPTOR_ANYOPT_FIX', '0') == '1'
 
 		best_adv = None
 		
@@ -59,7 +60,10 @@ class Anyopt_Adv_Solver(Optimal_Adv_Wrapper):
 			if best_adv is None:
 				best_adv = random_adv
 				best_obj = this_adv_obj
-			if this_adv_obj < best_obj:
+			# these scores are BENEFITS (-latency, higher is better), so '<'
+			# keeps the worst candidate. SCULPTOR_ANYOPT_FIX=1 keeps the best;
+			# default off preserves the behaviour of every run to date.
+			if (this_adv_obj > best_obj) if _ANYOPT_FIX else (this_adv_obj < best_obj):
 				best_adv = random_adv
 				best_obj = this_adv_obj
 
@@ -74,6 +78,12 @@ class Anyopt_Adv_Solver(Optimal_Adv_Wrapper):
 		self.path_measures = (int(np.log2(self.n_provider_popps))  + \
 			len(non_transit_popps)) // self.n_prefixes
 		popps_to_prefs = {}
+		if _ANYOPT_FIX:
+			# best_obj above is a benefit (negative) while obj_after below is
+			# an objective (positive, lower better), so the unfixed test never
+			# passes. Compare against the same quantity instead.
+			best_obj = self.measured_objective(best_adv, use_resilience=False,
+				mode='best')
 		for popp_i, popp in tqdm.tqdm(enumerate(non_transit_popps),
 			desc="Anyopt assessing peers"):
 			popp = non_transit_popps[popp_i]

@@ -46,9 +46,12 @@ except OSError:
 
 
 
+from core import data_profile as _dp   # SCULPTOR_APNIC=1 switches the measurement data set
+
 def pops_to_fn(considering_pops):
 	considering_pops = [el.replace('vtr','') for el in considering_pops]
-	considering_pops = [el[0:3] for el in considering_pops]
+	# 3-letter codes; 'newjersey' (2026-09 APNIC campaign) would collide with 'newyork'
+	considering_pops = ['nwj' if el == 'newjersey' else el[0:3] for el in considering_pops]
 	if len(considering_pops) == len(POP_TO_LOC['vultr']):
 		cpstr = "all_pops"
 	else:
@@ -522,7 +525,7 @@ def get_link_capacities(deployment, scale_factor=1.1, verb=True, **kwargs):
 def get_cp_str(**kwargs):
 	considering_pops = kwargs.get('considering_pops')
 	cpstr = pops_to_fn(considering_pops)
-	return cpstr
+	return cpstr + _dp.active().cache_suffix   # '' for the stock data, '_apnic' for SCULPTOR_APNIC=1
 
 def cluster_actual_users_actual_deployment(**kwargs):
 	from core.realworld_measure_wrapper import RIPE_Atlas_Utilities
@@ -659,7 +662,7 @@ def cluster_actual_users_actual_deployment(**kwargs):
 
 	### Add in missing measurements from providers, as everyone should have a route
 	### Latency is likely just the latency to the other providers
-	provider_fn = os.path.join(CACHE_DIR, 'vultr_provider_popps.csv')
+	provider_fn = _dp.active().provider_file
 	provider_popps = []
 	for row in open(provider_fn, 'r'):
 		pop,peer = row.strip().split(',')
@@ -872,7 +875,7 @@ def _resolve_lat_shard_dir():
 	env = os.environ.get('SCULPTOR_LAT_SHARDS')
 	if env is not None:
 		return env or None                 # empty string = deliberately off
-	default_dir = os.path.join(CACHE_DIR, 'lat_shards')
+	default_dir = _dp.active().shard_dir   # cache/lat_shards, or cache/apnic/lat_shards under SCULPTOR_APNIC=1
 	try:
 		from core import shard_loader as _shl
 		if _shl.available(default_dir):
@@ -902,8 +905,14 @@ def load_actual_perfs(considering_pops=list(POP_TO_LOC['vultr']), **kwargs):
 			# One-time parallel cost, amortized across every future load;
 			# build is atomic (tmp dir + rename), losers of a concurrent
 			# race adopt the winner's shards.
+			_prof = _dp.active()
+			if _prof.is_apnic:
+				# APNIC campaign: shards come from the per-(pop, peer) csvs, never from
+				# the 4.5GB file; build them once from the raw dir / tarball.
+				_prof.ensure_shards()
+				_shdir = _resolve_lat_shard_dir()
 			_csv = os.path.join(CACHE_DIR, 'vultr_ingress_latencies_by_dst.csv')
-			if os.path.exists(_csv):
+			if _shdir is None and os.path.exists(_csv):
 				try:
 					from core.convert_latencies import build_shards as _bs
 					print('[depsetup] lat shards missing -- auto-building '
@@ -929,11 +938,13 @@ def load_actual_perfs(considering_pops=list(POP_TO_LOC['vultr']), **kwargs):
 				import traceback; traceback.print_exc()
 				print('[depsetup] array fast-path failed ({}); using '
 					'legacy loop'.format(_e))
+	if _dp.active().is_apnic:
+		raise RuntimeError('SCULPTOR_APNIC=1 has no legacy CSV loop: the array fast path failed above')
 	print("Loading performances, only considering pops: {}".format(considering_pops))
 	lat_fn = os.path.join(CACHE_DIR, 'vultr_ingress_latencies_by_dst.csv')
 	pop_to_loc = {pop:POP_TO_LOC['vultr'][pop] for pop in considering_pops}
 	violate_sol = {}
-	for row in open(os.path.join(CACHE_DIR, 'addresses_violating_sol.csv'),'r'):
+	for row in open(_dp.active().sol_file,'r'):
 		metro,asn,violates = row.strip().split(',')
 		violate_sol[metro,asn] = int(violates)
 	pop_dists = {}
@@ -1096,7 +1107,7 @@ def load_actual_perfs(considering_pops=list(POP_TO_LOC['vultr']), **kwargs):
 		del ug_perfs[ug]
 
 	if changed:
-		with open(os.path.join(CACHE_DIR, 'addresses_violating_sol.csv'), 'w') as f:
+		with open(_dp.active().sol_file, 'w') as f:
 			for ug,violates in violate_sol.items():
 				metro,asn = ug
 				f.write("{},{},{}\n".format(metro,asn,violates))
@@ -1121,9 +1132,9 @@ def load_actual_perfs(considering_pops=list(POP_TO_LOC['vultr']), **kwargs):
 	if kwargs.get('do_filter', True):
 		### Randomly limit to max_n_ug per popp, unless the popp is a provider
 		# max_n_ug = kwargs.get('n_users_per_peer', 200)
-		default_max_n_ug = 15
+		default_max_n_ug = _dp.ug_quota()      # SCULPTOR_N_USERS_PER_PEER, default 15
 		max_n_ug = kwargs.get('n_users_per_peer', default_max_n_ug)
-		provider_fn = os.path.join(CACHE_DIR, 'vultr_provider_popps.csv')
+		provider_fn = _dp.active().provider_file
 		provider_popps, provider_popps_d = [], {}
 		for row in open(provider_fn, 'r'):
 			pop,peer = row.strip().split(',')
@@ -1348,53 +1359,60 @@ def remove_ug_from_deployment(deployment):
 	return deployment
 
 def get_apnic_ug_to_vol(deployment):
+	"""Per-UG volume from the APNIC per-AS user estimates (SCULPTOR_APNIC=1).
+
+	cache/apnic/apnic_targets_asn_users.csv maps every campaign target (dst) to its
+	origin ASN (RouteViews prefix2as) and that AS's APNIC user estimate. Each AS's
+	users are split at random across the deployment's UGs in that AS (the
+	deployment holds a sample of the AS's targets, so the AS keeps its weight
+	however many of its targets survived filtering); UGs without a mapping get a
+	negligible volume; everything is normalized to max 1 like the random draw."""
+	prof = _dp.active()
 	ugs = deployment['ugs']
-	asn_to_vol = {}
-	pref_to_asn = {}
-	asn_to_ugs = {}
-	ugs_to_remove = []
-	## Lookup ASNs / APNIC volumes for each UG
-	for row in open(os.path.join(CACHE_DIR, 'vultr_all_dsts_asn_apnic_pop.csv'), 'r'):
-		if row[0] == "#": continue
-		ip,asn,vol = row.strip().split(',')
-		pref_to_asn[ip32_to_24(ip)] = asn
-		asn_to_vol[asn] = float(vol)
-	n_unknown_ugs = 0
-	covered_ases = {}
+	dst_to_asn, asn_to_users = {}, {}
+	for row in open(prof.targets_asn_file, 'r'):
+		if row.startswith('dst,') or row.startswith('#'): continue
+		dst, asn, users = row.strip().split(',')
+		if not asn: continue
+		dst_to_asn[dst] = asn
+		if users: asn_to_users[asn] = float(users)
+	asn_to_ugs, unknown = {}, []
 	for ug in ugs:
-		_,ip = ug
-		try:
-			asn = pref_to_asn[ip32_to_24(ip)]
-			try:
-				asn_to_ugs[asn].append(ug)
-			except KeyError:
-				asn_to_ugs[asn] = [ug]
-		except KeyError:
-			n_unknown_ugs += 1
-			ugs_to_remove.append(ug)
-		covered_ases[asn] = None
-	print("{} unknown UGs when looking up APNIC data out of {}".format(n_unknown_ugs, len(ugs)))
-	covered_vol = sum(asn_to_vol[asn] for asn in covered_ases)
-	all_vol = sum(list(asn_to_vol.values()))
-	print("{} of potential volume covered (potential volume is a subset of the whole)".format(round(100*covered_vol/float(all_vol),2)))
-
-	## Assign each UG in each ASN a percentage of that UGs volume within the ASN
+		_, ip = ug            # ('tmp', target ip) -- the unclustered actual-N key
+		asn = dst_to_asn.get(ip)
+		if asn is None or asn not in asn_to_users:
+			unknown.append(ug); continue
+		asn_to_ugs.setdefault(asn, []).append(ug)
 	ug_to_vol = {}
-	for asn, ugs in asn_to_ugs.items():
-		random_vols = np.random.random(len(ugs))
-		random_vols /= np.sum(random_vols)
-		for i,ug in enumerate(ugs):
-			ug_to_vol[ug] = asn_to_vol[asn] * random_vols[i]
-	# if unknown, essentially remove this UG by making the volume very small
-	for ug in ugs_to_remove:
-		ug_to_vol[ug] = .0000001
-
-	# Normalize
-	max_vol = np.max(list(ug_to_vol.values()))
+	for asn, asn_ugs in asn_to_ugs.items():
+		w = np.random.random(len(asn_ugs)); w /= np.sum(w)
+		for ug, wi in zip(asn_ugs, w):
+			ug_to_vol[ug] = asn_to_users[asn] * wi
+	# SCULPTOR_APNIC_VOL_XFORM (Tom 2026-09-15): the raw per-AS user counts are so
+	# heavy-tailed (max/median ~1e4; 24 of 5279 UGs carry half the volume) that the
+	# max-utilization objective is decided by a couple dozen UGs and its gradient is
+	# spiky. 'linear' (default) keeps the raw weights; 'log' compresses them to
+	# 1 + ln(v / v_min) before the max-normalization below (max/median ~1e4 -> ~4).
+	xform = os.environ.get('SCULPTOR_APNIC_VOL_XFORM', 'linear').strip().lower()
+	if xform == 'log' and ug_to_vol:
+		v_min = min(v for v in ug_to_vol.values() if v > 0)
+		for ug in ug_to_vol:
+			ug_to_vol[ug] = 1.0 + np.log(max(ug_to_vol[ug], v_min) / v_min)
+	elif xform not in ('linear', ''):
+		raise ValueError('SCULPTOR_APNIC_VOL_XFORM={!r}: use linear or log'.format(xform))
+	max_vol = max(ug_to_vol.values()) if ug_to_vol else 1.0
+	for ug in unknown:
+		ug_to_vol[ug] = 1e-7 * max_vol
+	covered_users = sum(asn_to_users[a] for a in asn_to_ugs)
+	all_users = sum(asn_to_users.values())
+	vols = np.asarray(list(ug_to_vol.values()))
+	print("[apnic-vol] {} UGs: {} mapped to {} ASes ({} unmapped -> negligible volume); "
+		"ASes present carry {:.1f}% of the APNIC users in the target file; "
+		"xform={}; volume max/median ratio {:.0f}".format(len(ugs), len(ugs) - len(unknown), len(asn_to_ugs),
+		len(unknown), 100.0 * covered_users / max(all_users, 1e-9), xform or 'linear',
+		np.max(vols) / max(np.median(vols), 1e-12)))
 	for ug in ug_to_vol:
-		ug_to_vol[ug] = ug_to_vol[ug] / max_vol
-
-
+		ug_to_vol[ug] = ug_to_vol[ug] / max_vol     # max-normalized (max UG volume = 1) in both modes
 	return ug_to_vol
 
 def get_random_ug_to_vol(deployment):
@@ -1488,14 +1506,30 @@ def load_actual_deployment(deployment_size, **kwargs):
 		considering_pops = ['vtrmiami', 'vtrnewyork', 'vtratlanta']
 	elif deployment_size in ACTUAL_DEPLOYMENT_SIZES:
 		considering_pops = CONSIDERING_POPS_ACTUAL_DEPLOYMENT[deployment_size]
+	elif 'actual' in deployment_size and os.environ.get('SCULPTOR_POPS'):
+		# explicit site list (Tom 2026-09-15, straight_mip site ladder: "sorting our sites by the
+		# number of ingresses, how many sites does it take to overload this solver"); the
+		# deployment cache key already encodes the site list, so this needs no extra suffix
+		considering_pops = [p.strip() for p in os.environ['SCULPTOR_POPS'].split(',') if p.strip()]
+		print('[depsetup] SCULPTOR_POPS override: {} sites {}'.format(len(considering_pops), considering_pops), flush=True)
 	elif 'actual' in deployment_size:
 		n_pops = n_pops_from_dpsize(deployment_size)
-		pops = list(POP_TO_LOC['vultr'])
+		pops = _dp.active().candidate_pops()   # every PoP (stock) / PoPs with data (apnic)
+		if n_pops > len(pops):
+			# the APNIC campaign measured 30 PoPs, 28 usable: an 'actual-32' there is
+			# every usable PoP (Tom 2026-09-13), not a crash in np.random.choice
+			print('[depsetup] {} asks for {} PoPs but the {} data set has {}; using all of them'.format(
+				deployment_size, n_pops, _dp.active().name, len(pops)), flush=True)
+			n_pops = len(pops)
 		considering_pops = np.random.choice(pops, size=n_pops, replace=False)
 	else:
 		raise ValueError("Deployment size {} not supported".format(deployment_size))
 	print("Considering pops : {}, deployment size: {}".format(considering_pops, deployment_size))
-	cpstr = pops_to_fn(considering_pops)
+	print(_dp.active().describe())
+	cpstr = pops_to_fn(considering_pops) + _dp.active().cache_suffix
+	_popp_limit = int(os.environ.get('SCULPTOR_POPP_LIMIT', '0') or 0)
+	if _popp_limit > 0:
+		cpstr += '_p{}'.format(_popp_limit)   # a different deployment: only the first N popps (see below)
 	
 	# For actual-N the considering_pops list is fixed, so without a seed
 	# suffix every SCULPTOR_DEPLOYMENT_SEED would hit the same cache entry
@@ -1539,13 +1573,66 @@ def load_actual_deployment(deployment_size, **kwargs):
 				del ug_perfs[ug]
 		anycast_latencies = {ug:anycast_latencies[ug] for ug in ug_perfs}
 
-		provider_fn = os.path.join(CACHE_DIR, 'vultr_provider_popps.csv')
+		provider_fn = _dp.active().provider_file
 		provider_popps = []
 		for row in open(provider_fn, 'r'):
 			pop,peer = row.strip().split(',')
 			if pop not in considering_pops:
 				continue
 			provider_popps.append((pop,peer))
+
+		if _popp_limit > 0:
+			# SCULPTOR_POPP_LIMIT=N (Tom 2026-09-15, straight_mip popp ladder): keep only the first N
+			# popps, walking the sites in the order given (SCULPTOR_POPS, smallest first): whole sites
+			# while they fit, then a random subset of the next site; within a site the order is random
+			# but the site's provider popps are spread evenly through it, so any prefix of the list
+			# carries its share of providers. Priorities and capacities are computed afterwards on
+			# the restricted set, so the result is a self-consistent smaller deployment.
+			_prov = set(provider_popps)
+			_by_pop = {}
+			for ug in ug_perfs:
+				for popp in ug_perfs[ug]:
+					_by_pop.setdefault(popp[0], set()).add(popp)
+			_rng = np.random.RandomState(int(os.environ.get('SCULPTOR_DEPLOYMENT_SEED', '0') or 0) + 7919)
+			ordered = []
+			for pop in considering_pops:
+				mine = sorted(_by_pop.get(pop, ()))
+				if not mine:
+					continue
+				_rng.shuffle(mine)
+				provs = [x for x in mine if x in _prov]; others = [x for x in mine if x not in _prov]
+				if provs:
+					# evenly spaced provider slots in this site's list
+					step = len(mine) / float(len(provs))
+					slots = sorted(set(int(i * step) for i in range(len(provs))))
+					lst = []
+					oi = 0
+					for pos in range(len(mine)):
+						if pos in slots and provs:
+							lst.append(provs.pop(0))
+						elif oi < len(others):
+							lst.append(others[oi]); oi += 1
+					lst += provs + others[oi:]
+					mine = lst
+				ordered.extend(mine)
+			keep = set(ordered[:_popp_limit])
+			print('[depsetup] SCULPTOR_POPP_LIMIT site order {} ; first {} popps by site: {}'.format(
+				list(considering_pops), _popp_limit, [pp[0] for pp in ordered[:_popp_limit]]), flush=True)
+			if len(ordered) < _popp_limit:
+				print('[depsetup] SCULPTOR_POPP_LIMIT={} but only {} popps in {}; using all of them'.format(
+					_popp_limit, len(ordered), considering_pops), flush=True)
+			for ug in list(ug_perfs):
+				for popp in [pp for pp in ug_perfs[ug] if pp not in keep]:
+					del ug_perfs[ug][popp]
+				if len(ug_perfs[ug]) <= 1:
+					del ug_perfs[ug]
+			anycast_latencies = {ug:anycast_latencies[ug] for ug in ug_perfs}
+			provider_popps = [pp for pp in provider_popps if pp in keep]
+			_kept_pops = {}
+			for pp in keep:
+				_kept_pops[pp[0]] = _kept_pops.get(pp[0], 0) + 1
+			print('[depsetup] SCULPTOR_POPP_LIMIT={}: kept {} popps over sites {} ({} providers), {} ugs'.format(
+				_popp_limit, len(keep), _kept_pops, len(provider_popps), len(ug_perfs)), flush=True)
 
 		ugs = sorted(list(ug_perfs))
 		popps = sorted(list(set(popp for ug in ugs for popp in ug_perfs[ug])))
@@ -1584,12 +1671,13 @@ def load_actual_deployment(deployment_size, **kwargs):
 			'n_providers': n_providers,
 			'provider_popps': provider_popps,
 		}
-		if APNIC_VOLUME:
-			# we can only assign APNIC volume if we don't cluster UGs
+		if _dp.active().volume_mode == 'apnic':
+			# APNIC per-AS user estimates need ('tmp', ip) UGs, i.e. no clustering
 			assert not DO_UG_CLUSTERING
 			ug_to_vol = get_apnic_ug_to_vol(deployment)
 		else:
 			ug_to_vol = get_random_ug_to_vol(deployment)
+		deployment['data_profile'] = _dp.active().name
 		deployment['ug_to_vol'] = ug_to_vol
 		deployment['whole_deployment_ug_to_vol'] = ug_to_vol
 
@@ -1623,12 +1711,13 @@ def load_actual_deployment(deployment_size, **kwargs):
 	else:
 		deployment = pickle.load(open(deployment_cache_fn,'rb'))
 
-		if APNIC_VOLUME:
-			# we can only assign APNIC volume if we don't cluster UGs
+		if _dp.active().volume_mode == 'apnic':
+			# APNIC per-AS user estimates need ('tmp', ip) UGs, i.e. no clustering
 			assert not DO_UG_CLUSTERING
 			ug_to_vol = get_apnic_ug_to_vol(deployment)
 		else:
 			ug_to_vol = get_random_ug_to_vol(deployment)
+		deployment['data_profile'] = _dp.active().name
 		deployment['ug_to_vol'] = ug_to_vol
 		deployment['whole_deployment_ug_to_vol'] = ug_to_vol
 

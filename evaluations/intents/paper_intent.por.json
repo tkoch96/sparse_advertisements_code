@@ -10,7 +10,7 @@
     "SCULPTOR_LP_FAST": "1",
     "SCULPTOR_HIGHS_PRICE": "1",
     "SCULPTOR_COMPACT_DEP": "1",
-    "SCULPTOR_LP_NETSIMPLEX": "1"
+    "SCULPTOR_LP_BACKEND": "flow"
   },
   "paper_repo_copy": {
     "_comment": "post-grab hook: these basenames (from figures/paper_artifacts) are copied into the paper repo. Add figures here as you see fit.",
@@ -35,7 +35,13 @@
       "percent_traffic_within_50_ms_site_failure_over_deployment_size.pdf",
       "percent_traffic_within_50_ms_site_failure_over_prefix_budget.pdf",
       "priority_bulk_traffic_congestion.pdf",
-      "priority_bulk_traffic_latency.pdf"
+      "priority_bulk_traffic_latency.pdf",
+      "joint_objective_over_popp_count_normal.pdf",
+      "joint_suboptimality_over_popp_count_normal.pdf",
+      "average_latency_over_popp_count_normal.pdf",
+      "mip_runtime_over_popp_count.pdf",
+      "mip_over_popp_count.pdf",
+      "micro_evaluations.pdf"
     ]
   },
   "stages": {
@@ -227,6 +233,61 @@
         "dst": "figures/paper_artifacts"
       },
       "runbook": "SCULPTOR_LOG_MEM=0 python run_ablation_grid.py --number_measurements_allowed '[5,10]' --deployments 3 --num_iters 250 --objectives all --dpsize small && python -m dashboard.plot_ablation_scout"
+    },
+    "popp_count": {
+      "enabled": true,
+      "_comment": "ingress-at-a-time sweep over 5..70 popps (Tom: 1-70 is the interesting range; the MIP has no usable bound past ~60) vs the FULL advertisement MIP (HiGHS, 10 min/rung; Tom 2026-09-15). 5 random deployments per N (Tom: 'spiky, do 5-10 deployments'), figures average them. Runs on the storage VM, 5 rungs in parallel (16 cores). Sites are added smallest-first, the first N popps kept (core/deployment_setup SCULPTOR_POPP_LIMIT).",
+      "ns": [
+        5,
+        10,
+        15,
+        20,
+        25,
+        30,
+        35,
+        40,
+        45,
+        50,
+        55,
+        60,
+        70
+      ],
+      "time_limit": 600,
+      "jobs": 5,
+      "n_workers": 2,
+      "iters": 150,
+      "cache_fn": "cache/paperv1/popp_count/metrics_by_n.pkl",
+      "figures_subdir": "paperv1/popp_count",
+      "plot": true,
+      "port": 31704,
+      "env": {
+        "SCULPTOR_MICROEVAL_EODS_CACHE": "cache/cluster_runs/20260822_220131-prefixbudget3/metrics_by_dpsize.pkl",
+        "SCULPTOR_MICROEVAL_PREFIX_CACHE": "cache/paperv1/prefix_metrics_a32.pkl"
+      },
+      "artifacts": {
+        "src_dir": "/home/ubuntu/sparse_advertisements_code/figures/paperv1/popp_count",
+        "files": [
+          "joint_objective_over_popp_count_normal.pdf",
+          "joint_suboptimality_over_popp_count_normal.pdf",
+          "average_latency_over_popp_count_normal.pdf",
+          "mlu_over_popp_count_normal.pdf",
+          "mip_solver_over_popp_count.pdf",
+          "mip_runtime_over_popp_count.pdf",
+          "mip_over_popp_count.pdf",
+          "micro_evaluations.pdf"
+        ],
+        "dst": "figures/paper_artifacts"
+      },
+      "outputs": [
+        "figures/paperv1/popp_count/*.pdf"
+      ],
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
     }
   }
 }

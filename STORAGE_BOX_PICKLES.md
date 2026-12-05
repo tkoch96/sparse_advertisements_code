@@ -1,5 +1,11 @@
 # Where every paper artifact's pickles live (storage box)
 
+> **2026-10-03: the storage box no longer exists as an instance.** Tom asked for all VMs off and storage under
+> $10/month with nothing deleted, so i-0428c395787bc3ca0 (and the two compute boxes) were imaged and terminated;
+> every path below lives on in EBS snapshot `snap-0fd2729bc0c6e93aa` (245 GB, archive tier, 24-72 h to restore).
+> Restore recipe and the other two snapshot ids: memory file `reference_archived_boxes.md` (Claude) / this note.
+
+
 **Box:** `i-0428c395787bc3ca0` ("ray-sculptor-head", m8g.4xlarge, always on, ~$0.70/h),
 `ssh -i ~/.ssh/ray-autoscaler_us-east-1.pem ubuntu@<ip>` (IP changes on stop/start;
 `python -m cluster.vmctl list` prints it). Repo copy: `/home/ubuntu/sparse_advertisements_code`.
@@ -118,6 +124,34 @@ per-(pop, peer) min-latency csvs Tom measured 2026-08-26..09-05; 134 MB), `apnic
 (core/convert_apnic_latencies). Trainings under the flag have their own depstore fingerprints and
 `*_apnic` deployment caches; nothing here is used when the flag is off. Comparison with the old
 data: `experiments/apnic_data/README.md` in the repo.
+
+## (f) APNIC-volume paper table (appendix `tables/apnic_paper_table.tex`)
+
+Campaign tags `20260915_apnic32_log30q` (chain 3: log-compressed APNIC volumes, quartered gradients,
+30 iters, passes 1-2 = two seeded size-32 deployments; pass 3 was cut for the 2026-09-16 deadline) and
+`20260915_apnic32_log50q` (chain 5: the SAME two deployments re-trained at 50 iters for the three
+cheapest objectives only). Trained on the m8g.48xlarge i-04d7 box, mirrored here 2026-09-16 10:45Z.
+One L1 pickle per objective, same naming as (b):
+
+| Objective | 30 iters (appendix table) | 50 iters (robustness check) |
+|---|---|---|
+| `avg_latency` (dynamic failover, flash/diurnal) | `cache/popp_failure_latency_comparison_testing_feature-actual-32_20260915_apnic32_log30q.pkl` | not run |
+| `max_util` | `..._log30q_max_util.pkl` | `..._log50q_max_util.pkl` |
+| `per_site_cost` | `..._log30q_per_site_cost.pkl` | `..._log50q_per_site_cost.pkl` |
+| `frac_beyond_optimal` | `..._log30q_frac_beyond_optimal.pkl` | `..._log50q_frac_beyond_optimal.pkl` |
+| `joint_priority` | `..._log30q_joint_priority.pkl` (pass 2 only: pass 1 crashed on the joint LP 15 s limit, fixed by `SCULPTOR_JOINT_LP_TIME_LIMIT`) | not run |
+| `frozen_prefix` | `..._log30q_frozen_prefix.pkl` | not run (guard) |
+
+Emitted tables: `figures/cluster/20260915_apnic32_log30q/paper_table/` (the pass-2 CSVs are the
+record; `tables/apnic_paper_table.tex` is re-emitted from `paper_table_full.csv` with
+`generate_paper_table.py --reemit-from-csv ... --table-name apnic_paper_table`) and
+`figures/cluster/20260915_apnic32_log50q/paper_table/`. Run logs + chain scripts:
+`backups/apnic32_chain3_run/` (`run.log`, `chain5.log`, `apnic32_chain{3,5}.sh`; the per-cell
+`cache/table_generate_20260915_apnic32_log*.log`). Verdict: 50 iters moved no cell by more than
+1.3 points and flipped no win/loss, so the 30-iter table is the one in the paper. Known loss under
+both: dynamic-failover site-failure congestion (8.1% vs anycast 6.6%). Env of record is in the chain
+scripts (`SCULPTOR_APNIC=1 SCULPTOR_N_USERS_PER_PEER=42 SCULPTOR_APNIC_VOL_XFORM=log
+SCULPTOR_GRAD_BUDGET_SCALE=0.25 SCULPTOR_MC_NUM=1`).
 
 ## Other stores on this box
 

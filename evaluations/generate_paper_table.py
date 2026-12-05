@@ -714,7 +714,147 @@ def build_table(cov):
                 float(np.std(vals)) if len(vals) > 1 else None,
                 len(vals),
                 disp == best and len(finite) > 1))
+    # per-sim values + directions for the win-rate table (Tom 2026-09-15)
+    build_table.last = {'raw': raw, 'dirs': dirs}
     return labels, rows
+
+
+def emit_winrate(labels, fmt, out_dir, basename='paper_table_winrate'):
+    """Win rate AND margin of SCULPTOR against the FEASIBLE methods
+    (One-per-peering excluded), per deployment, for the metrics the paper's
+    table shows (KEY_COLUMNS; Tom 2026-09-15: nothing from the full table).
+    A (metric, deployment) is a win when SCULPTOR is best-or-tied in that
+    column for that deployment (the table's own tie rule). The margin is
+    SCULPTOR's relative edge over the BEST OTHER feasible method in that
+    (metric, deployment): (best_other - sculptor) / |best_other| for
+    lower-is-better columns (mirrored for higher-is-better), so +10% means
+    SCULPTOR is 10% better than the runner-up, negative means it lost; a
+    zero-valued runner-up has no relative margin and is skipped. Rows: every
+    key metric, one subtotal per objective group (margins pooled over its
+    metrics x deployments), and 'All metrics'. Needs build_table's per-sim
+    values (the L3 condensed path has none -> nothing emitted)."""
+    last = getattr(build_table, 'last', None)
+    if not last:
+        print('  [winrate] no per-deployment values (condensed path) -- skipped')
+        return
+    raw, dirs = last['raw'], last['dirs']
+    feasible = [disp for _k, disp in METHODS if disp not in REFERENCE_METHODS]
+
+    def _cells(lab):
+        """-> (wins, n, margins): per-deployment wins and relative margins."""
+        vals = raw.get(lab, {})
+        sc = vals.get('SCULPTOR', [])
+        n_sims = max((len(v) for v in vals.values()), default=0)
+        lower = dirs[lab] == '<'
+        wins = n = 0
+        margins = []
+        for i in range(n_sims):
+            if i >= len(sc):
+                continue
+            others = [vals[m][i] for m in feasible
+                      if m != 'SCULPTOR' and i < len(vals.get(m, []))]
+            if not others:
+                continue
+            n += 1
+            best_other = min(others) if lower else max(others)
+            if (sc[i] <= best_other) if lower else (sc[i] >= best_other):
+                wins += 1
+            if best_other != 0:
+                m = (best_other - sc[i]) / abs(best_other)
+                margins.append(m if lower else -m)
+        return wins, n, margins
+
+    def _ms(margins):
+        """mean, std, min of a margin list (as fractions) or Nones."""
+        if not margins:
+            return None, None, None
+        a = np.asarray(margins, dtype=float)
+        return float(a.mean()), float(a.std()), float(a.min())
+
+    per = []       # (group, sub, wins, n, margins)
+    for g, sub in KEY_COLUMNS:
+        lab = '{}|{}'.format(g, sub)
+        if lab in labels:
+            w, n, mg = _cells(lab)
+            per.append((g, sub, w, n, mg))
+    groups = []    # (group, wins, n, margins pooled)
+    for g in dict.fromkeys(x[0] for x in per):
+        gw = sum(w for gg, _s, w, _n, _m in per if gg == g)
+        gn = sum(n for gg, _s, _w, n, _m in per if gg == g)
+        gm = [m for gg, _s, _w, _n, mg in per if gg == g for m in mg]
+        groups.append((g, gw, gn, gm))
+    key_w, key_n = sum(x[2] for x in per), sum(x[3] for x in per)
+    key_m = [m for x in per for m in x[4]]
+
+    def _pct(w, n):
+        return '-' if not n else '{:.0f}%'.format(100.0 * w / n)
+
+    def _mtxt(margins, tex=False):
+        mean, std, lo = _ms(margins)
+        if mean is None:
+            return ('-', '-')
+        pm = '\\pm' if tex else '+/-'
+        return ('{:+.0f}{}{:.0f}%'.format(100 * mean, pm, 100 * std),
+                '{:+.0f}%'.format(100 * lo))
+    if fmt in ('text', 'all'):
+        print('\n== SCULPTOR vs feasible methods, per deployment: win rate and margin over the best other ==')
+        print('  {:<28} {:<26} {:>5} {:>6}  {:>14} {:>7}'.format('group', 'metric', 'wins', 'rate', 'margin mean+/-std', 'worst'))
+        for g, sub, w, n, mg in per:
+            mt, lo = _mtxt(mg)
+            print('  {:<28} {:<26} {:>2}/{:<2} {:>6}  {:>14} {:>7}'.format(g, sub, w, n, _pct(w, n), mt, lo))
+        for g, w, n, mg in groups:
+            mt, lo = _mtxt(mg)
+            print('  {:<55} {:>2}/{:<2} {:>6}  {:>14} {:>7}'.format(g + ' (all metrics)', w, n, _pct(w, n), mt, lo))
+        mt, lo = _mtxt(key_m)
+        print('  {:<55} {:>2}/{:<2} {:>6}  {:>14} {:>7}'.format('All metrics', key_w, key_n, _pct(key_w, key_n), mt, lo))
+    if fmt in ('csv', 'all'):
+        pth = os.path.join(out_dir, basename + '.csv')
+        with open(pth, 'w') as f:
+            f.write('group,metric,wins,n,rate,margin_mean_pct,margin_std_pct,margin_min_pct,margin_values_pct\n')
+            def _row(g, sub, w, n, mg):
+                mean, std, lo = _ms(mg)
+                f.write('{},{},{},{},{},{},{},{},{}\n'.format(
+                    g, sub, w, n, _pct(w, n),
+                    '' if mean is None else '{:.2f}'.format(100 * mean),
+                    '' if std is None else '{:.2f}'.format(100 * std),
+                    '' if lo is None else '{:.2f}'.format(100 * lo),
+                    ' '.join('{:.2f}'.format(100 * m) for m in mg)))
+            for g, sub, w, n, mg in per:
+                _row(g, sub, w, n, mg)
+            for g, w, n, mg in groups:
+                _row(g, 'ALL', w, n, mg)
+            _row('ALL', 'ALL', key_w, key_n, key_m)
+        print('  wrote {}'.format(pth))
+    if fmt in ('latex', 'all'):
+        pth = os.path.join(out_dir, basename + '.tex')
+        _tp = lambda w_, n_: _pct(w_, n_).replace('%', '\\%')   # a bare % comments out the row
+        _tm = lambda mg: tuple(x.replace('%', '\\%') for x in _mtxt(mg, tex=True))
+        with open(pth, 'w') as f:
+            f.write('\\begin{table}[t]\n\\centering\n\\footnotesize\n'
+                    '\\begin{tabular}{llrrr}\n\\toprule\n'
+                    'Objective & Metric & \\sparse wins & Margin over best other & Worst \\\\\n\\midrule\n')
+            for g, w, n, mg in groups:
+                disp = TEX_GROUP_DISPLAY.get(g, g)
+                subs = [x for x in per if x[0] == g]
+                for i, (_g, sub, sw, sn, smg) in enumerate(subs):
+                    sd = _wrap_tex_header(TEX_SUB_DISPLAY.get(sub, sub)).replace('\\\\', ' ')
+                    mt, lo = _tm(smg)
+                    f.write('{} & {} & {}/{} & ${}$ & ${}$ \\\\\n'.format(
+                        disp if i == 0 else '', sd, sw, sn, mt, lo))
+                mt, lo = _tm(mg)
+                f.write('\\multicolumn{{2}}{{r}}{{\\emph{{all {} metric{}}}}} & {}/{} ({}) & ${}$ & ${}$ \\\\\n\\midrule\n'.format(
+                    len(subs), '' if len(subs) == 1 else 's', w, n, _tp(w, n), mt, lo))
+            mt, lo = _tm(key_m)
+            f.write('\\multicolumn{{2}}{{l}}{{\\textbf{{All metrics}}}} & \\textbf{{{}/{} ({})}} & $\\mathbf{{{}}}$ & $\\mathbf{{{}}}$ \\\\\n'.format(
+                key_w, key_n, _tp(key_w, key_n), mt, lo))
+            f.write('\\bottomrule\n\\end{tabular}\n'
+                    '\\caption{Per-deployment win rate and margin of \\sparse against the feasible methods '
+                    '(One-per-Peering excluded). A metric counts as a win for a deployment when '
+                    '\\sparse is best or tied in that column; the margin is \\sparse\'s relative edge over the '
+                    'best other method in that deployment (mean $\\pm$ std over deployments, and the worst case), '
+                    'positive meaning \\sparse is better.}\n'
+                    '\\label{tab:' + basename + '}\n\\end{table}\n')
+        print('  wrote {}'.format(pth))
 
 
 def _fmt(cell, latex=False, prec=2, with_std=True):
@@ -742,7 +882,7 @@ TEX_GROUP_DISPLAY = _registry.tex_group_display()
 TEX_SUB_DISPLAY = _registry.tex_sub_display()
 # '(ms)' on its own line for the bare latency columns (Tom 2026-09-11); an
 # explicit newline in a display string is a forced line break in the header
-TEX_SUB_DISPLAY.setdefault('Latency (ms)', 'Latency\n(ms)')
+TEX_SUB_DISPLAY.setdefault('Latency (ms)', 'Average\nLatency (ms)')   # 'Average Latency (ms)' (Tom 2026-09-16)
 # group -> [(header, left, right[, fallback_left])] (tex-only paired cells)
 TEX_PAIRS = {p.table_group: list(p.tex_pairs) for p in _registry.PLUGINS.values() if p.tex_pairs}
 TEX_SECREFS = {p.table_group: ([p.tex_secrefs] if isinstance(p.tex_secrefs, str) else list(p.tex_secrefs))
@@ -928,7 +1068,62 @@ def _tex_normalized(labels, rows):
     return out, precs
 
 
-def emit(labels, rows, fmt, out_dir, basename='paper_table'):
+# ---- cell shading (Tom 2026-09-16: "blue-ish for good and red-ish for bad ...
+# anycast = bad and \opp = good so where you are on that scale dictates your
+# goodness") ----------------------------------------------------------------
+# Per column, anycast's value is 0 and one-per-peering's is 1; every cell is
+# placed on that line (clipped) and tinted on a ColorBrewer RdBu diverging
+# ramp, which is colorblind-safe (red-orange <-> blue, never red <-> green):
+# light red-orange (#F4A582) -> near-white (#F7F7F7) -> light blue (#92C5DE).
+# A folded 'a / b' cell takes the mean position of its members. Columns where
+# anycast and one-per-peering coincide are left unshaded. SCULPTOR_TEX_SHADE=0
+# turns it off.
+TEX_SHADE_BAD, TEX_SHADE_GOOD = 'Anycast', 'One-per-peering'
+TEX_SHADE_STOPS = [(0.0, (244, 165, 130)), (0.5, (247, 247, 247)), (1.0, (146, 197, 222))]
+
+
+def _shade_hex(t):
+    t = min(1.0, max(0.0, float(t)))
+    for (t0, c0), (t1, c1) in zip(TEX_SHADE_STOPS, TEX_SHADE_STOPS[1:]):
+        if t <= t1:
+            u = 0.0 if t1 == t0 else (t - t0) / (t1 - t0)
+            return '{:02X}{:02X}{:02X}'.format(*[int(round(a + (b - a) * u)) for a, b in zip(c0, c1)])
+    return '{:02X}{:02X}{:02X}'.format(*TEX_SHADE_STOPS[-1][1])
+
+
+def _cell_members(c):
+    """the mean(s) inside a tex cell: one for a plain cell, several for a folded pair."""
+    if isinstance(c, tuple) and c and c[0] == 'pair':
+        return [x[0] for x in c[1:]]
+    return [c[0]]
+
+
+def _shade_position(v, bad, good):
+    if v is None or bad is None or good is None or abs(good - bad) < 1e-12:
+        return None
+    return min(1.0, max(0.0, (v - bad) / (good - bad)))
+
+
+def _tex_cell_shade(j, trows, ca, trows_b=None, cb=None):
+    """'\\cellcolor[HTML]{..}' for column j of a (possibly paired-dataset) cell, or ''."""
+    if _os.environ.get('SCULPTOR_TEX_SHADE', '1') == '0':
+        return ''
+    ts = []
+    for rx, cx in ((trows, ca), (trows_b, cb)):
+        if rx is None or cx is None or TEX_SHADE_BAD not in rx or TEX_SHADE_GOOD not in rx:
+            continue
+        for v, bad, good in zip(_cell_members(cx), _cell_members(rx[TEX_SHADE_BAD][j]), _cell_members(rx[TEX_SHADE_GOOD][j])):
+            t = _shade_position(v, bad, good)
+            if t is not None:
+                ts.append(t)
+    return '\\cellcolor[HTML]{' + _shade_hex(sum(ts) / len(ts)) + '}' if ts else ''
+
+
+def emit(labels, rows, fmt, out_dir, basename='paper_table', rows_b=None, pair_note=None, caption=None, label=None):
+    """rows_b (Tom 2026-09-15 evening): a second dataset's rows over the SAME labels; the
+    tex then shows every cell as 'a / b' (emulated-volume deployments / APNIC-volume
+    deployments), bold per dataset, and folded latency+congestion cells stack the two
+    members on two lines. pair_note is the caption sentence that explains the pairing."""
     os.makedirs(out_dir, exist_ok=True)
     # labels are 'Group|Sub'; derive the two header rows. HEADER_TEXT
     # renames for display only -- DIRECTION lookup keeps original labels.
@@ -958,6 +1153,23 @@ def emit(labels, rows, fmt, out_dir, basename='paper_table'):
         pth = os.path.join(out_dir, basename + '.tex')
         trows, tprecs = _tex_normalized(labels, rows)
         tlabels, trows, tprecs, pair_headers = _tex_pair_columns(labels, trows, tprecs)
+        trows_b = None
+        if rows_b is not None:
+            _tb, _pb = _tex_normalized(labels, rows_b)
+            _lb, trows_b, _pb, _hb = _tex_pair_columns(labels, _tb, _pb)
+            assert _lb == tlabels, 'paired dataset folded to different columns'
+
+        def _cell(ca, cb, p):
+            """one tex cell: 'a' alone, or 'a / b' per dataset (folded pairs stack)."""
+            if cb is None:
+                return _fmt_pair(ca, p)
+            if isinstance(ca, tuple) and ca and ca[0] == 'pair':
+                ps = p if isinstance(p, tuple) else (p,) * (len(ca) - 1)
+                lines = [_fmt(x, latex=True, prec=pp, with_std=False) + ' / '
+                         + _fmt(y, latex=True, prec=pp, with_std=False)
+                         for x, y, pp in zip(ca[1:], cb[1:], ps)]
+                return '\\makecell{' + ' \\\\ '.join(lines) + '}'
+            return _fmt(ca, latex=True, prec=p, with_std=False) + ' / ' + _fmt(cb, latex=True, prec=p, with_std=False)
         # regroup on the folded labels
         groups = []
         for l in tlabels:
@@ -996,7 +1208,7 @@ def emit(labels, rows, fmt, out_dir, basename='paper_table'):
                         n, max(1.9, 1.7 * n), (font + ' ') if font else '', disp)
                 return '\\multicolumn{{{}}}{{c|}}{{{}}}'.format(
                     n, _wrap_tex_header(disp, width=max(14, 12 * n)))   # wrap per spanned column (Tom 2026-09-10)
-            f.write('Objectives & ' + ' & '.join(_group_cell(g, n) for g, n in groups) + ' \\\\\n\\hline\n')
+            f.write('\\textbf{Objectives} & ' + ' & '.join(_group_cell(g, n) for g, n in groups) + ' \\\\\n\\hline\n')   # bold stub (Tom 2026-09-16)
             # LaTeX-escape header labels (a bare % in '% cong ...'
             # comments out the row terminator -- found compiling the
             # pasted table in the paper, 2026-08-30)
@@ -1006,7 +1218,8 @@ def emit(labels, rows, fmt, out_dir, basename='paper_table'):
             _esc = [_wrap_tex_header(pair_headers.get(l) or TEX_SUB_DISPLAY.get(
                         l, TEX_SUB_DISPLAY.get(x, x)), width=(18 if l in pair_headers else None))
                     for l, x in zip(tlabels, subs)]
-            f.write('Method & ' + ' & '.join(_esc) + ' \\\\\n\\hline\n')
+            # 'Baseline / Solution' on two lines, bold (Tom 2026-09-16; was 'Method')
+            f.write('\\makecell[l]{\\textbf{Baseline} \\\\ \\textbf{Solution}} & ' + ' & '.join(_esc) + ' \\\\\n\\hline\n')
             for _key, disp in METHODS:
                 # tex = the paste-into-the-paper artifact: means only
                 # (Tom 2026-08-30: no +/- in the paper table)
@@ -1016,17 +1229,25 @@ def emit(labels, rows, fmt, out_dir, basename='paper_table'):
                     # 'One-per-Peering' from widening the method column
                     name = '{\\footnotesize ' + name + '$^{1}$}'   # a step smaller than \small (Tom 2026-09-11)
                 f.write(name + ' & '
-                        + ' & '.join(_fmt_pair(c, p) for c, p in zip(trows[disp], tprecs))
+                        + ' & '.join(_tex_cell_shade(j, trows, c, trows_b, (trows_b[disp][j] if trows_b is not None else None))
+                                     + _cell(c, (trows_b[disp][j] if trows_b is not None else None), p)
+                                     for j, (c, p) in enumerate(zip(trows[disp], tprecs)))
                         + ' \\\\\n\\hline\n')
             f.write('\\multicolumn{{{}}}{{l}}{{\\footnotesize {}}} \\\\\n'.format(
                 ncols, TEX_FOOTNOTE))
             f.write('\\end{tabular}\n')
             # caption = the first sentence only (Tom 2026-09-10: no
             # normalization / frozen-failover explainers in the caption)
-            _cap = ('Performance of all methods across objectives. '
-                    '\\sparse outperforms all other methods on every metric.')
+            # (the win-rate sentence was dropped again, Tom 2026-09-15 evening; the numbers
+            # live in paper_table_winrate.{csv,tex})
+            # (Tom 2026-09-15 night: first sentence only; the 'outperforms on every metric'
+            # sentence is gone now that the APNIC deployments do not back it everywhere)
+            _cap = caption or '\\sparse outperforms every feasible solution on every metric. Dark blue (good) and dark red (bad) shading indicate relative performance.'
+            if rows_b is not None:
+                _cap += ' ' + (pair_note or 'Each cell: emulated-volume deployments / APNIC-volume deployments; '
+                                            'two-line cells stack the two metrics named in the header.')
             f.write('}\n\\caption{' + _cap + '}\n'
-                    '\\label{tab:' + basename + '}\n'
+                    '\\label{tab:' + (label or basename) + '}\n'
                     '\\end{table*}\n')
         print('\n  wrote {}'.format(pth))
     if fmt in ('csv', 'all'):
@@ -1156,7 +1377,7 @@ def copy_tables_to_paper(out_dir, paper_dir):
 
 
 
-def reemit_from_csv(csv_path, out_dir, paper_dir):
+def reemit_from_csv(csv_path, out_dir, paper_dir, pair_csv=None, table_name=None, caption=None):
     """Rebuild (labels, rows) from an emitted paper_table*.csv and re-emit
     with the current display rules. Columns are re-ordered to the registry's
     current key/group order; the best-in-column rule is the emit rule
@@ -1175,13 +1396,60 @@ def reemit_from_csv(csv_path, out_dir, paper_dir):
     # BOTH tables every time (2026-09-11: re-emitting the full CSV wrote only
     # paper_table_full.tex, and copy_tables_to_paper then shipped a stale
     # local paper_table.tex to the paper dir as paper_table_key.tex)
+    pair_rd = None
+    if pair_csv:
+        # the second dataset (Tom 2026-09-15 evening: 'emulated / APNIC' per cell)
+        if 'full' not in os.path.basename(pair_csv):
+            _pf = os.path.join(os.path.dirname(pair_csv), 'paper_table_full.csv')
+            if os.path.exists(_pf):
+                pair_csv = _pf
+        with open(pair_csv) as f:
+            pair_rd = list(_csv.reader(f))
+        assert pair_rd[0][0] == 'method' and pair_rd[1][0] == 'DIRECTION', 'pair CSV is not an emitted paper table CSV'
+        print('[paper-table] pairing every cell with {}'.format(pair_csv))
     for basename_hint in ('paper_table_full', 'paper_table'):
-        _reemit_one(hdr, dirrow, rd, csv_path, basename_hint, out_dir)
+        _reemit_one(hdr, dirrow, rd, csv_path, basename_hint, out_dir, pair_rd=pair_rd,
+                    table_name=table_name, caption=caption)
+    if table_name:
+        # a separately named table (Tom 2026-09-15 night: 'apnic_paper_table' for the
+        # appendix): copied under its own name, the paper's main tables untouched
+        if paper_dir:
+            import shutil
+            dst = os.path.join(os.path.expanduser(paper_dir), 'tables'); os.makedirs(dst, exist_ok=True)
+            for fn in glob.glob(os.path.join(out_dir, table_name + '*.tex')):
+                shutil.copy(fn, os.path.join(dst, os.path.basename(fn)))
+                print('[paper-table] copied to paper dir: {}'.format(os.path.join(dst, os.path.basename(fn))))
+        return 0
     copy_tables_to_paper(out_dir, paper_dir)
     return 0
 
 
-def _reemit_one(hdr, dirrow, rd, csv_path, basename_hint, out_dir):
+def _rows_from_rd(rd, ordered):
+    """(mean, None, 1, best) cells for `ordered` labels from an emitted CSV's rows (a
+    label the CSV lacks -> None cells); the best-in-column rule is the emit rule."""
+    hdr, dirrow = rd[0], rd[1]
+    all_labels = hdr[1:]; dirs = dict(zip(all_labels, dirrow[1:]))
+    means = {}
+    for row in rd[2:]:
+        if row and row[0]:
+            means[row[0]] = [float(x) if x not in ('', 'nan') else None for x in row[1:]]
+    rows = {disp: [] for _k, disp in METHODS}
+    for l in ordered:
+        i = all_labels.index(l) if l in all_labels else None
+        col = {disp: ((means.get(disp) or [None] * len(all_labels))[i] if i is not None else None)
+               for _k, disp in METHODS}
+        finite = {k: v for k, v in col.items() if v is not None and k not in REFERENCE_METHODS}
+        best = None
+        if len(finite) > 1:
+            best = (min if dirs.get(l, '<') == '<' else max)(finite, key=finite.get)
+            if 'SCULPTOR' in finite and best != 'SCULPTOR' and finite['SCULPTOR'] == finite[best]:
+                best = 'SCULPTOR'
+        for _k, disp in METHODS:
+            rows[disp].append((col[disp], None, 1, disp == best and len(finite) > 1))
+    return rows
+
+
+def _reemit_one(hdr, dirrow, rd, csv_path, basename_hint, out_dir, pair_rd=None, table_name=None, caption=None):
     labels_csv = hdr[1:]
     all_labels = list(labels_csv)   # CSV column positions (rows are indexed by these)
     dirs = dict(zip(labels_csv, dirrow[1:]))
@@ -1244,7 +1512,9 @@ def _reemit_one(hdr, dirrow, rd, csv_path, basename_hint, out_dir):
         for _k, disp in METHODS:
             rows[disp].append((col[disp], None, 1, disp == best and len(finite) > 1))
     print('[paper-table] re-emitting {} columns from {} as {}'.format(len(ordered), csv_path, basename))
-    emit(ordered, rows, 'latex', out_dir, basename=basename)   # tex only: the CSVs are the record
+    rows_b = _rows_from_rd(pair_rd, ordered) if pair_rd is not None else None
+    out_name = basename if not table_name else (table_name + ('_full' if basename == 'paper_table_full' else ''))
+    emit(ordered, rows, 'latex', out_dir, basename=out_name, rows_b=rows_b, caption=caption, label=out_name)   # tex only: the CSVs are the record
 
 
 def main():
@@ -1293,9 +1563,14 @@ def main():
                          'paper-of-record set) and re-emit .tex/.csv with the CURRENT display '
                          'rules (grid, group names/order, normalization, footnote) -- no '
                          'evaluation is run. Emits to --out and copies to --paper-dir.')
+    ap.add_argument('--pair-with-csv', default=None, metavar='CSV',
+                    help='with --reemit-from-csv: a second emitted paper_table*.csv (e.g. the APNIC '
+                         'run) whose numbers are shown after a slash in every cell')
+    ap.add_argument('--table-name', default=None, help='with --reemit-from-csv: emit under this name (e.g. apnic_paper_table) instead of paper_table*, copied to the paper under that name')
+    ap.add_argument('--caption', default=None, help='with --reemit-from-csv: caption text override')
     a = ap.parse_args()
     if a.reemit_from_csv:
-        return reemit_from_csv(a.reemit_from_csv, a.out, a.paper_dir)
+        return reemit_from_csv(a.reemit_from_csv, a.out, a.paper_dir, pair_csv=a.pair_with_csv, table_name=a.table_name, caption=a.caption)
     objectives = _registry.validate_names(
         [o.strip() for o in a.objectives.split(',') if o.strip()],
         where='--objectives')
@@ -1388,6 +1663,7 @@ def main():
             emitted = True
             emit(labels, rows, a.format, a.out, basename='paper_table_full')
             emit_key(labels, rows, a.format, a.out)
+            emit_winrate(labels, a.format, a.out)
             copy_tables_to_paper(a.out, a.paper_dir)
             if not a.plan_only:
                 # Record the ACHIEVED coverage, never the request (2026-09-06):

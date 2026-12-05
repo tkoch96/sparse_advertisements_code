@@ -14,10 +14,13 @@ _REPO_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _REPO_ROOT not in _sys.path:
     _sys.path.insert(0, _REPO_ROOT)
 
-import numpy as np, matplotlib.pyplot as plt, time
-import scipy.signal as sg
+import numpy as np, time
+from helpers.lazy_import import LazyModule as _LazyModule, lazy_attr as _lazy_attr
+# imported on first use (workers import this module; ~40 MB each otherwise)
+plt = _LazyModule('matplotlib.pyplot')
+sg = _LazyModule('scipy.signal')
 from helpers.constants import *
-from scipy.ndimage import gaussian_filter1d as gfilt
+gfilt = _lazy_attr('scipy.ndimage', 'gaussian_filter1d')
 
 
 def rescale_pdf(x, px, renorm):

@@ -826,7 +826,12 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 
 	def solve_anyopt(self, **kwargs):
 		deployment = self.output_deployment()
-		self.anyopt = Anyopt_Adv_Solver(deployment, **self.get_init_kwa())
+		if os.environ.get('SCULPTOR_ANYOPT_VERSION', '1') == '2':
+			# paper-faithful variant (core/anyopt_v2.py); default stays v1
+			from core.anyopt_v2 import Anyopt_v2_Adv_Solver
+			self.anyopt = Anyopt_v2_Adv_Solver(deployment, **self.get_init_kwa())
+		else:
+			self.anyopt = Anyopt_Adv_Solver(deployment, **self.get_init_kwa())
 		self.anyopt.set_worker_manager(self.get_worker_manager())
 		self.anyopt.solve()
 
@@ -1232,6 +1237,17 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 			print('[grad-budget] lb_support_size {} -> {} (scale {})'.format(
 				_old, self.gradient_support_settings['lb_support_size'],
 				_lb_scale), flush=True)
+		# SCULPTOR_GRAD_BUDGET_SCALE (Tom 2026-09-13: "quarter the number of
+		# gradients we compute across all objectives"): scale EVERY gradient
+		# probe budget -- objective (lb) AND resilience (popp_rb, pop_rb) --
+		# on top of the LB-only scale above. Semantic (depstore knob).
+		_all_scale = float(os.environ.get('SCULPTOR_GRAD_BUDGET_SCALE', '1') or 1)
+		if _all_scale != 1:
+			for _k in ('lb_support_size', 'popp_rb_support_size', 'pop_rb_support_size'):
+				_old = self.gradient_support_settings[_k]
+				self.gradient_support_settings[_k] = max(1, int(_old * _all_scale))
+				print('[grad-budget] {} {} -> {} (all-gradient scale {})'.format(
+					_k, _old, self.gradient_support_settings[_k], _all_scale), flush=True)
 
 		self.uncertainty_factor = 10
 		self.n_max_info_iter = 1
@@ -3456,6 +3472,12 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 		if self.verbose:
 			print("\n\n")
 			print("LEARNING ITERATION : {}".format(self.iter))
+			if os.environ.get('SCULPTOR_MEMCENSUS', '0') != '0':   # opt-in memory census of the driver
+				try:
+					from core import memcensus as _mc
+					_mc.report('driver iter{}'.format(self.iter), owner=self)
+				except Exception as _e:
+					print('[census] failed: {}'.format(_e), flush=True)
 			print("\n\n")
 		self.ts_loop = time.time()
 		_log_mem('iter_start', iter=self.iter)
@@ -3610,6 +3632,11 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 			try:
 				_wm = self.get_worker_manager()
 				_ids = sorted(getattr(_wm, 'worker_sockets', {}))
+				# With fewer workers than N, one rebirth per iteration turned the
+				# whole fleet over every len(_ids) iterations (every 3 with 3
+				# workers), not every N. Space the rebirths out so the cycle is N.
+				if _ids and len(_ids) < _rf_every and self.iter % max(1, _rf_every // len(_ids)) != 0:
+					_ids = []
 				if _ids:
 					_k = max(1, (len(_ids) + _rf_every - 1) // _rf_every)
 					_ptr = getattr(self, '_worker_refresh_ptr', 0)
