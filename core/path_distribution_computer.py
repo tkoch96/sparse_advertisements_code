@@ -2876,6 +2876,12 @@ class _LocalPathDistributionComputer(Path_Distribution_Computer):
 				worker_i, self.MC_NUM,
 				os.environ.get('SCULPTOR_MC_NUM')), flush=True)
 
+		if os.environ.get('SCULPTOR_ONNET_WORKER_SEED') is not None:
+			# [onnet r2] opt-in, for before/after comparisons only: the workers' Monte-Carlo
+			# draws use the global numpy RNG, which is otherwise unseeded, so two identical
+			# runs take different trajectories.
+			np.random.seed(int(os.environ['SCULPTOR_ONNET_WORKER_SEED']) + 1000 * int(worker_i))
+
 		# Construct the optimization wrapper directly with the deployment
 		# and init kwargs supplied by Worker_Manager (no ZMQ handshake).
 		Optimal_Adv_Wrapper.__init__(self, deployment, **init_kwargs)
@@ -3152,6 +3158,12 @@ class _LocalPathDistributionComputer(Path_Distribution_Computer):
 		if len(parents_on) > 0:
 			self.clear_new_meas_caches()
 		return "ACK"
+
+	def _cmd_get_parent_tracker(self, data):
+		# [onnet r2] read-only: what this worker currently believes, for the invariant checker.
+		# Returns the compact CSR (or None) and the legacy dict's keys.
+		return (getattr(self, '_pt_csr', None), list(getattr(self, 'parent_tracker', {})),
+			len(self.whole_deployment_ugs), len(self.popps))
 
 	def _cmd_update_parent_tracker_csr(self, payload):
 		# SCULPTOR_COMPACT_PT path: payload is either an ObjectRef to (or

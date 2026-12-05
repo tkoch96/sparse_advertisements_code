@@ -1,0 +1,144 @@
+r3_painter_chi-mex-new-osa-san     as run (2024 flow)                       73.43 h  rounds  15 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-new-osa-san     damping 30 min                           73.43 h  rounds  15 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-new-osa-san     damping 15 min                           73.11 h  rounds  15 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-new-osa-san     no per-AS spacing                        73.11 h  rounds  15 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-new-osa-san     5 prefixes per round                     60.75 h  rounds  28 advs 122 traceroutes  41704 max/day  14445
+r3_painter_chi-mex-new-osa-san     20 prefixes per round                    72.77 h  rounds  13 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-new-osa-san     25% of clients per request               13.80 h  rounds  15 advs 122 traceroutes  10659 max/day  10659
+r3_painter_chi-mex-new-osa-san     settle + pinger in parallel              73.22 h  rounds  15 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-new-osa-san     parallel, no per-AS, 25% clients         12.39 h  rounds  15 advs 122 traceroutes  10659 max/day  10659
+r3_painter_chi-mex-new-osa-san     12 prefixes per round                    73.58 h  rounds  13 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-new-osa-san     no cap, damping 60 min                   13.80 h  rounds  15 advs 122 traceroutes  41704 max/day  41704
+r3_painter_chi-mex-new-osa-san     no cap, damping 30 min                    7.57 h  rounds  15 advs 122 traceroutes  41704 max/day  41704
+r3_painter_chi-mex-new-osa-san     no cap, damping 15 min                    7.24 h  rounds  15 advs 122 traceroutes  41704 max/day  41704
+r3_painter_chi-mex-new-osa-san     no cap, 5 prefixes per round             26.30 h  rounds  28 advs 122 traceroutes  41704 max/day  39698
+r3_painter_chi-mex-new-osa-san     no cap, 12 prefixes per round            11.81 h  rounds  13 advs 122 traceroutes  41704 max/day  41704
+r3_painter_chi-mex-new-osa-san     no cap, 20 prefixes per round            10.88 h  rounds  13 advs 122 traceroutes  41704 max/day  41704
+r3_painter_chi-mex-new-osa-san     no cap, settle + pinger in parallel      13.01 h  rounds  15 advs 122 traceroutes  41704 max/day  41704
+r3_painter_chi-mex-new-osa-san     no cap, parallel, 12 prefixes, damping 15    3.10 h  rounds  13 advs 122 traceroutes  41704 max/day  41704
+r3_painter_chi-mex-new-osa-san     50% of clients per request               29.70 h  rounds  15 advs 122 traceroutes  20633 max/day  14202
+r3_painter_chi-mex-new-osa-san     robust runner, no faults                 54.23 h  rounds  19 advs 122 traceroutes  41704 max/day  14976
+r3_painter_chi-mex-new-osa-san     robust runner, 5% Atlas timeouts         53.35 h  rounds  19 advs 122 traceroutes  41704 max/day  14976
+r3_painter_chi-mex-new-osa-san     first 25 iterations                      73.43 h  rounds  15 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-new-osa-san     first 50 iterations                      73.43 h  rounds  15 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-new-osa-san     first 100 iterations                     73.43 h  rounds  15 advs 122 traceroutes  41704 max/day  12825
+r3_painter_chi-mex-osa-san-seo     as run (2024 flow)                       97.11 h  rounds  21 advs 137 traceroutes  57510 max/day  13692
+r3_painter_chi-mex-osa-san-seo     damping 30 min                           96.97 h  rounds  21 advs 137 traceroutes  57510 max/day  13692
+r3_painter_chi-mex-osa-san-seo     damping 15 min                           97.48 h  rounds  21 advs 137 traceroutes  57510 max/day  13692
+r3_painter_chi-mex-osa-san-seo     no per-AS spacing                        97.39 h  rounds  21 advs 137 traceroutes  57510 max/day  13692
+r3_painter_chi-mex-osa-san-seo     5 prefixes per round                     97.11 h  rounds  34 advs 137 traceroutes  57510 max/day  14791
+r3_painter_chi-mex-osa-san-seo     20 prefixes per round                    96.90 h  rounds  13 advs 137 traceroutes  57510 max/day  13692
+r3_painter_chi-mex-osa-san-seo     25% of clients per request               24.55 h  rounds  21 advs 137 traceroutes  15292 max/day  14790
+r3_painter_chi-mex-osa-san-seo     settle + pinger in parallel              97.11 h  rounds  21 advs 137 traceroutes  57510 max/day  13692
+r3_painter_chi-mex-osa-san-seo     parallel, no per-AS, 25% clients         25.02 h  rounds  21 advs 137 traceroutes  15292 max/day  14790
+r3_painter_chi-mex-osa-san-seo     12 prefixes per round                    97.75 h  rounds  13 advs 137 traceroutes  57510 max/day  13692
+r3_painter_chi-mex-osa-san-seo     no cap, damping 60 min                   18.47 h  rounds  21 advs 137 traceroutes  57510 max/day  57510
+r3_painter_chi-mex-osa-san-seo     no cap, damping 30 min                    9.79 h  rounds  21 advs 137 traceroutes  57510 max/day  57510
+r3_painter_chi-mex-osa-san-seo     no cap, damping 15 min                    8.26 h  rounds  21 advs 137 traceroutes  57510 max/day  57510
+r3_painter_chi-mex-osa-san-seo     no cap, 5 prefixes per round             31.27 h  rounds  34 advs 137 traceroutes  57510 max/day  49151
+r3_painter_chi-mex-osa-san-seo     no cap, 12 prefixes per round            12.26 h  rounds  13 advs 137 traceroutes  57510 max/day  57510
+r3_painter_chi-mex-osa-san-seo     no cap, 20 prefixes per round            11.07 h  rounds  13 advs 137 traceroutes  57510 max/day  57510
+r3_painter_chi-mex-osa-san-seo     no cap, settle + pinger in parallel      17.55 h  rounds  21 advs 137 traceroutes  57510 max/day  57510
+r3_painter_chi-mex-osa-san-seo     no cap, parallel, 12 prefixes, damping 15    3.19 h  rounds  13 advs 137 traceroutes  57510 max/day  57510
+r3_painter_chi-mex-osa-san-seo     50% of clients per request               49.15 h  rounds  21 advs 137 traceroutes  29889 max/day  14148
+r3_painter_chi-mex-osa-san-seo     robust runner, no faults                 75.59 h  rounds  24 advs 137 traceroutes  57510 max/day  14999
+r3_painter_chi-mex-osa-san-seo     robust runner, 5% Atlas timeouts         76.04 h  rounds  24 advs 137 traceroutes  57510 max/day  14999
+r3_painter_chi-mex-osa-san-seo     first 25 iterations                      97.11 h  rounds  21 advs 137 traceroutes  57510 max/day  13692
+r3_painter_chi-mex-osa-san-seo     first 50 iterations                      97.11 h  rounds  21 advs 137 traceroutes  57510 max/day  13692
+r3_painter_chi-mex-osa-san-seo     first 100 iterations                     97.11 h  rounds  21 advs 137 traceroutes  57510 max/day  13692
+r3_painter_dal-hon-lon-man-mum     as run (2024 flow)                       74.77 h  rounds  18 advs 128 traceroutes  48669 max/day  13758
+r3_painter_dal-hon-lon-man-mum     damping 30 min                           74.35 h  rounds  18 advs 128 traceroutes  48669 max/day  13758
+r3_painter_dal-hon-lon-man-mum     damping 15 min                           74.59 h  rounds  18 advs 128 traceroutes  48669 max/day  13758
+r3_painter_dal-hon-lon-man-mum     no per-AS spacing                        75.70 h  rounds  18 advs 128 traceroutes  48669 max/day  13758
+r3_painter_dal-hon-lon-man-mum     5 prefixes per round                     77.86 h  rounds  31 advs 128 traceroutes  48669 max/day  14694
+r3_painter_dal-hon-lon-man-mum     20 prefixes per round                    74.70 h  rounds  13 advs 128 traceroutes  48669 max/day  13758
+r3_painter_dal-hon-lon-man-mum     25% of clients per request               16.21 h  rounds  18 advs 128 traceroutes  11458 max/day  11458
+r3_painter_dal-hon-lon-man-mum     settle + pinger in parallel              74.66 h  rounds  18 advs 128 traceroutes  48669 max/day  13758
+r3_painter_dal-hon-lon-man-mum     parallel, no per-AS, 25% clients         12.91 h  rounds  18 advs 128 traceroutes  11458 max/day  11458
+r3_painter_dal-hon-lon-man-mum     12 prefixes per round                    75.67 h  rounds  13 advs 128 traceroutes  48669 max/day  13758
+r3_painter_dal-hon-lon-man-mum     no cap, damping 60 min                   16.21 h  rounds  18 advs 128 traceroutes  48669 max/day  48669
+r3_painter_dal-hon-lon-man-mum     no cap, damping 30 min                    8.52 h  rounds  18 advs 128 traceroutes  48669 max/day  48669
+r3_painter_dal-hon-lon-man-mum     no cap, damping 15 min                    7.73 h  rounds  18 advs 128 traceroutes  48669 max/day  48669
+r3_painter_dal-hon-lon-man-mum     no cap, 5 prefixes per round             28.78 h  rounds  31 advs 128 traceroutes  48669 max/day  42843
+r3_painter_dal-hon-lon-man-mum     no cap, 12 prefixes per round            11.99 h  rounds  13 advs 128 traceroutes  48669 max/day  48669
+r3_painter_dal-hon-lon-man-mum     no cap, 20 prefixes per round            10.91 h  rounds  13 advs 128 traceroutes  48669 max/day  48669
+r3_painter_dal-hon-lon-man-mum     no cap, settle + pinger in parallel      16.01 h  rounds  18 advs 128 traceroutes  48669 max/day  48669
+r3_painter_dal-hon-lon-man-mum     no cap, parallel, 12 prefixes, damping 15    3.14 h  rounds  13 advs 128 traceroutes  48669 max/day  48669
+r3_painter_dal-hon-lon-man-mum     50% of clients per request               30.03 h  rounds  18 advs 128 traceroutes  24773 max/day  14847
+r3_painter_dal-hon-lon-man-mum     robust runner, no faults                 73.02 h  rounds  22 advs 128 traceroutes  48669 max/day  14999
+r3_painter_dal-hon-lon-man-mum     robust runner, 5% Atlas timeouts         73.34 h  rounds  22 advs 128 traceroutes  48669 max/day  14999
+r3_painter_dal-hon-lon-man-mum     first 25 iterations                      74.77 h  rounds  18 advs 128 traceroutes  48669 max/day  13758
+r3_painter_dal-hon-lon-man-mum     first 50 iterations                      74.77 h  rounds  18 advs 128 traceroutes  48669 max/day  13758
+r3_painter_dal-hon-lon-man-mum     first 100 iterations                     74.77 h  rounds  18 advs 128 traceroutes  48669 max/day  13758
+r3_sparse_chi-mex-new-osa-san      as run (2024 flow)                       56.92 h  rounds  24 advs 151 traceroutes  33299 max/day  14892
+r3_sparse_chi-mex-new-osa-san      damping 30 min                           53.45 h  rounds  24 advs 151 traceroutes  33299 max/day  14892
+r3_sparse_chi-mex-new-osa-san      damping 15 min                           53.29 h  rounds  24 advs 151 traceroutes  33299 max/day  14892
+r3_sparse_chi-mex-new-osa-san      no per-AS spacing                        55.04 h  rounds  24 advs 151 traceroutes  33299 max/day  14892
+r3_sparse_chi-mex-new-osa-san      5 prefixes per round                     60.51 h  rounds  38 advs 151 traceroutes  33299 max/day  14768
+r3_sparse_chi-mex-new-osa-san      20 prefixes per round                    53.49 h  rounds  14 advs 151 traceroutes  33299 max/day  13488
+r3_sparse_chi-mex-new-osa-san      25% of clients per request               21.26 h  rounds  24 advs 151 traceroutes   8583 max/day   8583
+r3_sparse_chi-mex-new-osa-san      settle + pinger in parallel              55.84 h  rounds  24 advs 151 traceroutes  33299 max/day  14892
+r3_sparse_chi-mex-new-osa-san      parallel, no per-AS, 25% clients         15.36 h  rounds  24 advs 151 traceroutes   8583 max/day   8583
+r3_sparse_chi-mex-new-osa-san      12 prefixes per round                    53.43 h  rounds  14 advs 151 traceroutes  33299 max/day  13488
+r3_sparse_chi-mex-new-osa-san      no cap, damping 60 min                   21.26 h  rounds  24 advs 151 traceroutes  33299 max/day  33299
+r3_sparse_chi-mex-new-osa-san      no cap, damping 30 min                   12.10 h  rounds  24 advs 151 traceroutes  33299 max/day  33299
+r3_sparse_chi-mex-new-osa-san      no cap, damping 15 min                   11.93 h  rounds  24 advs 151 traceroutes  33299 max/day  33299
+r3_sparse_chi-mex-new-osa-san      no cap, 5 prefixes per round             35.01 h  rounds  38 advs 151 traceroutes  33299 max/day  30591
+r3_sparse_chi-mex-new-osa-san      no cap, 12 prefixes per round            13.47 h  rounds  14 advs 151 traceroutes  33299 max/day  33299
+r3_sparse_chi-mex-new-osa-san      no cap, 20 prefixes per round            12.42 h  rounds  14 advs 151 traceroutes  33299 max/day  33299
+r3_sparse_chi-mex-new-osa-san      no cap, settle + pinger in parallel      20.81 h  rounds  24 advs 151 traceroutes  33299 max/day  33299
+r3_sparse_chi-mex-new-osa-san      no cap, parallel, 12 prefixes, damping 15    3.59 h  rounds  14 advs 151 traceroutes  33299 max/day  33299
+r3_sparse_chi-mex-new-osa-san      50% of clients per request               32.08 h  rounds  24 advs 151 traceroutes  16372 max/day  14269
+r3_sparse_chi-mex-new-osa-san      robust runner, no faults                 54.01 h  rounds  25 advs 151 traceroutes  33299 max/day  14995
+r3_sparse_chi-mex-new-osa-san      robust runner, 5% Atlas timeouts         54.18 h  rounds  25 advs 151 traceroutes  33299 max/day  14995
+r3_sparse_chi-mex-new-osa-san      first 25 iterations                      26.01 h  rounds   7 advs  49 traceroutes  18227 max/day  13488
+r3_sparse_chi-mex-new-osa-san      first 50 iterations                      49.16 h  rounds  15 advs  96 traceroutes  29040 max/day  14892
+r3_sparse_chi-mex-new-osa-san      first 100 iterations                     56.84 h  rounds  24 advs 151 traceroutes  33299 max/day  14892
+r3_sparse_chi-mex-osa-san-seo      as run (2024 flow)                       39.87 h  rounds  22 advs 130 traceroutes  26212 max/day  14510
+r3_sparse_chi-mex-osa-san-seo      damping 30 min                           34.09 h  rounds  22 advs 130 traceroutes  26212 max/day  14510
+r3_sparse_chi-mex-osa-san-seo      damping 15 min                           34.85 h  rounds  22 advs 130 traceroutes  26212 max/day  14510
+r3_sparse_chi-mex-osa-san-seo      no per-AS spacing                        36.81 h  rounds  22 advs 130 traceroutes  26212 max/day  14510
+r3_sparse_chi-mex-osa-san-seo      5 prefixes per round                     48.19 h  rounds  33 advs 130 traceroutes  26212 max/day  14510
+r3_sparse_chi-mex-osa-san-seo      20 prefixes per round                    34.37 h  rounds  14 advs 130 traceroutes  26212 max/day  13962
+r3_sparse_chi-mex-osa-san-seo      25% of clients per request               19.18 h  rounds  22 advs 130 traceroutes   6928 max/day   6928
+r3_sparse_chi-mex-osa-san-seo      settle + pinger in parallel              37.92 h  rounds  22 advs 130 traceroutes  26212 max/day  14510
+r3_sparse_chi-mex-osa-san-seo      parallel, no per-AS, 25% clients         13.11 h  rounds  22 advs 130 traceroutes   6928 max/day   6928
+r3_sparse_chi-mex-osa-san-seo      12 prefixes per round                    35.10 h  rounds  14 advs 130 traceroutes  26212 max/day  13962
+r3_sparse_chi-mex-osa-san-seo      no cap, damping 60 min                   19.18 h  rounds  22 advs 130 traceroutes  26212 max/day  26212
+r3_sparse_chi-mex-osa-san-seo      no cap, damping 30 min                   12.03 h  rounds  22 advs 130 traceroutes  26212 max/day  26212
+r3_sparse_chi-mex-osa-san-seo      no cap, damping 15 min                   11.78 h  rounds  22 advs 130 traceroutes  26212 max/day  26212
+r3_sparse_chi-mex-osa-san-seo      no cap, 5 prefixes per round             30.51 h  rounds  33 advs 130 traceroutes  26212 max/day  24129
+r3_sparse_chi-mex-osa-san-seo      no cap, 12 prefixes per round            12.99 h  rounds  14 advs 130 traceroutes  26212 max/day  26212
+r3_sparse_chi-mex-osa-san-seo      no cap, 20 prefixes per round            12.24 h  rounds  14 advs 130 traceroutes  26212 max/day  26212
+r3_sparse_chi-mex-osa-san-seo      no cap, settle + pinger in parallel      17.49 h  rounds  22 advs 130 traceroutes  26212 max/day  26212
+r3_sparse_chi-mex-osa-san-seo      no cap, parallel, 12 prefixes, damping 15    3.65 h  rounds  14 advs 130 traceroutes  26212 max/day  26212
+r3_sparse_chi-mex-osa-san-seo      50% of clients per request               19.18 h  rounds  22 advs 130 traceroutes  13665 max/day  13665
+r3_sparse_chi-mex-osa-san-seo      robust runner, no faults                 38.15 h  rounds  22 advs 130 traceroutes  26212 max/day  14977
+r3_sparse_chi-mex-osa-san-seo      robust runner, 5% Atlas timeouts         38.25 h  rounds  22 advs 130 traceroutes  26212 max/day  14977
+r3_sparse_chi-mex-osa-san-seo      first 25 iterations                      26.53 h  rounds   7 advs  44 traceroutes  18618 max/day  14510
+r3_sparse_chi-mex-osa-san-seo      first 50 iterations                      30.20 h  rounds  11 advs  70 traceroutes  22268 max/day  14510
+r3_sparse_chi-mex-osa-san-seo      first 100 iterations                     39.78 h  rounds  22 advs 130 traceroutes  26212 max/day  14510
+r3_sparse_dal-hon-lon-man-mum      as run (2024 flow)                       54.22 h  rounds  24 advs 156 traceroutes  30580 max/day  14435
+r3_sparse_dal-hon-lon-man-mum      damping 30 min                           51.93 h  rounds  24 advs 156 traceroutes  30580 max/day  14435
+r3_sparse_dal-hon-lon-man-mum      damping 15 min                           51.86 h  rounds  24 advs 156 traceroutes  30580 max/day  14435
+r3_sparse_dal-hon-lon-man-mum      no per-AS spacing                        52.68 h  rounds  24 advs 156 traceroutes  30580 max/day  14435
+r3_sparse_dal-hon-lon-man-mum      5 prefixes per round                     56.93 h  rounds  38 advs 156 traceroutes  30580 max/day  14948
+r3_sparse_dal-hon-lon-man-mum      20 prefixes per round                    51.57 h  rounds  14 advs 156 traceroutes  30580 max/day  14435
+r3_sparse_dal-hon-lon-man-mum      25% of clients per request               21.42 h  rounds  24 advs 156 traceroutes   7157 max/day   7157
+r3_sparse_dal-hon-lon-man-mum      settle + pinger in parallel              53.17 h  rounds  24 advs 156 traceroutes  30580 max/day  14435
+r3_sparse_dal-hon-lon-man-mum      parallel, no per-AS, 25% clients         15.78 h  rounds  24 advs 156 traceroutes   7157 max/day   7157
+r3_sparse_dal-hon-lon-man-mum      12 prefixes per round                    51.46 h  rounds  14 advs 156 traceroutes  30580 max/day  14435
+r3_sparse_dal-hon-lon-man-mum      no cap, damping 60 min                   21.42 h  rounds  24 advs 156 traceroutes  30580 max/day  30580
+r3_sparse_dal-hon-lon-man-mum      no cap, damping 30 min                   12.39 h  rounds  24 advs 156 traceroutes  30580 max/day  30580
+r3_sparse_dal-hon-lon-man-mum      no cap, damping 15 min                   12.32 h  rounds  24 advs 156 traceroutes  30580 max/day  30580
+r3_sparse_dal-hon-lon-man-mum      no cap, 5 prefixes per round             35.46 h  rounds  38 advs 156 traceroutes  30580 max/day  27661
+r3_sparse_dal-hon-lon-man-mum      no cap, 12 prefixes per round            13.50 h  rounds  14 advs 156 traceroutes  30580 max/day  30580
+r3_sparse_dal-hon-lon-man-mum      no cap, 20 prefixes per round            12.51 h  rounds  14 advs 156 traceroutes  30580 max/day  30580
+r3_sparse_dal-hon-lon-man-mum      no cap, settle + pinger in parallel      21.00 h  rounds  24 advs 156 traceroutes  30580 max/day  30580
+r3_sparse_dal-hon-lon-man-mum      no cap, parallel, 12 prefixes, damping 15    3.60 h  rounds  14 advs 156 traceroutes  30580 max/day  30580
+r3_sparse_dal-hon-lon-man-mum      50% of clients per request               27.11 h  rounds  24 advs 156 traceroutes  15468 max/day  14974
+r3_sparse_dal-hon-lon-man-mum      robust runner, no faults                 50.42 h  rounds  25 advs 156 traceroutes  30580 max/day  14996
+r3_sparse_dal-hon-lon-man-mum      robust runner, 5% Atlas timeouts         50.52 h  rounds  25 advs 156 traceroutes  30580 max/day  14996
+r3_sparse_dal-hon-lon-man-mum      first 25 iterations                       3.44 h  rounds   4 advs  31 traceroutes  13545 max/day  13545
+r3_sparse_dal-hon-lon-man-mum      first 50 iterations                      30.46 h  rounds  12 advs  78 traceroutes  23925 max/day  13545
+r3_sparse_dal-hon-lon-man-mum      first 100 iterations                     49.73 h  rounds  19 advs 124 traceroutes  29119 max/day  14435

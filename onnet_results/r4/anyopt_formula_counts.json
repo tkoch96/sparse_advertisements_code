@@ -1,0 +1,50 @@
+{
+ "chi-mex-osa-san-seo": {
+  "popps": 204,
+  "providers": 32,
+  "peers": 172,
+  "pops": 8,
+  "pair_experiments": 496,
+  "one_pass_experiments": 1892,
+  "experiments": 2388,
+  "rounds_at_10": 239,
+  "traceroutes_pairs": 423636,
+  "traceroutes_pairs_same_site_only": 45108,
+  "traceroutes_one_pass_upper": 32010,
+  "atlas_days_at_15k": 30.4,
+  "v1_columns_upper": 1284,
+  "v2_columns_upper": 1992
+ },
+ "chi-mex-new-osa-san": {
+  "popps": 187,
+  "providers": 30,
+  "peers": 157,
+  "pops": 7,
+  "pair_experiments": 435,
+  "one_pass_experiments": 1727,
+  "experiments": 2162,
+  "rounds_at_10": 217,
+  "traceroutes_pairs": 243154,
+  "traceroutes_pairs_same_site_only": 36407,
+  "traceroutes_one_pass_upper": 25828,
+  "atlas_days_at_15k": 17.9,
+  "v1_columns_upper": 1269,
+  "v2_columns_upper": 1827
+ },
+ "dal-hon-lon-man-mum": {
+  "popps": 200,
+  "providers": 26,
+  "peers": 174,
+  "pops": 7,
+  "pair_experiments": 325,
+  "one_pass_experiments": 1914,
+  "experiments": 2239,
+  "rounds_at_10": 224,
+  "traceroutes_pairs": 288307,
+  "traceroutes_pairs_same_site_only": 36586,
+  "traceroutes_one_pass_upper": 34969,
+  "atlas_days_at_15k": 21.6,
+  "v1_columns_upper": 1286,
+  "v2_columns_upper": 2014
+ }
+}

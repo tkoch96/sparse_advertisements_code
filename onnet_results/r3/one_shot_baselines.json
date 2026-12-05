@@ -1,0 +1,233 @@
+{
+ "chi-mex-osa-san-seo-sil-sin-sto-tok-tor_seed1": {
+  "anycast": {
+   "advertisements": 1,
+   "rounds": 1,
+   "traceroutes": 972,
+   "hours": 0.472,
+   "by_category": {
+    "wrapper_pause": 0.0056,
+    "announce_cmd": 0.0089,
+    "settle": 0.0083,
+    "propagation": 0.0167,
+    "rfd_prefix_wait": 0.0,
+    "rfd_as_wait": 0.0,
+    "atlas_create": 0.0014,
+    "atlas_wait": 0.0,
+    "atlas_fetch": 0.0008,
+    "pinger": 0.4222,
+    "vpn_latency": 0.0069,
+    "withdraw": 0.0,
+    "credit_wait": 0.0,
+    "fault_retry": 0.0,
+    "compute": 0.0009
+   },
+   "n_popps": 224,
+   "n_pops": 8
+  },
+  "one_per_pop": {
+   "advertisements": 9,
+   "rounds": 1,
+   "traceroutes": 8732,
+   "hours": 0.566,
+   "by_category": {
+    "wrapper_pause": 0.0056,
+    "announce_cmd": 0.0178,
+    "settle": 0.075,
+    "propagation": 0.0167,
+    "rfd_prefix_wait": 0.0,
+    "rfd_as_wait": 0.0,
+    "atlas_create": 0.0125,
+    "atlas_wait": 0.0,
+    "atlas_fetch": 0.0075,
+    "pinger": 0.4222,
+    "vpn_latency": 0.0069,
+    "withdraw": 0.0,
+    "credit_wait": 0.0,
+    "fault_retry": 0.0,
+    "compute": 0.0014
+   },
+   "n_popps": 224,
+   "n_pops": 8
+  },
+  "one_per_peering": {
+   "advertisements": 0,
+   "rounds": 0,
+   "traceroutes": 0,
+   "hours": 0.0,
+   "by_category": {
+    "wrapper_pause": 0.0,
+    "announce_cmd": 0.0,
+    "settle": 0.0,
+    "propagation": 0.0,
+    "rfd_prefix_wait": 0.0,
+    "rfd_as_wait": 0.0,
+    "atlas_create": 0.0,
+    "atlas_wait": 0.0,
+    "atlas_fetch": 0.0,
+    "pinger": 0.0,
+    "vpn_latency": 0.0,
+    "withdraw": 0.0,
+    "credit_wait": 0.0,
+    "fault_retry": 0.0,
+    "compute": 0.0
+   },
+   "n_popps": 224,
+   "n_pops": 8
+  }
+ },
+ "chi-mex-new-osa-san-sao-sea-seo-syd-tel_seed1": {
+  "anycast": {
+   "advertisements": 1,
+   "rounds": 1,
+   "traceroutes": 972,
+   "hours": 0.417,
+   "by_category": {
+    "wrapper_pause": 0.0056,
+    "announce_cmd": 0.0078,
+    "settle": 0.0083,
+    "propagation": 0.0167,
+    "rfd_prefix_wait": 0.0,
+    "rfd_as_wait": 0.0,
+    "atlas_create": 0.0014,
+    "atlas_wait": 0.0,
+    "atlas_fetch": 0.0008,
+    "pinger": 0.3694,
+    "vpn_latency": 0.0069,
+    "withdraw": 0.0,
+    "credit_wait": 0.0,
+    "fault_retry": 0.0,
+    "compute": 0.0005
+   },
+   "n_popps": 193,
+   "n_pops": 7
+  },
+  "one_per_pop": {
+   "advertisements": 8,
+   "rounds": 1,
+   "traceroutes": 6925,
+   "hours": 0.499,
+   "by_category": {
+    "wrapper_pause": 0.0056,
+    "announce_cmd": 0.0156,
+    "settle": 0.0667,
+    "propagation": 0.0167,
+    "rfd_prefix_wait": 0.0,
+    "rfd_as_wait": 0.0,
+    "atlas_create": 0.0111,
+    "atlas_wait": 0.0,
+    "atlas_fetch": 0.0067,
+    "pinger": 0.3694,
+    "vpn_latency": 0.0069,
+    "withdraw": 0.0,
+    "credit_wait": 0.0,
+    "fault_retry": 0.0,
+    "compute": 0.0009
+   },
+   "n_popps": 193,
+   "n_pops": 7
+  },
+  "one_per_peering": {
+   "advertisements": 0,
+   "rounds": 0,
+   "traceroutes": 0,
+   "hours": 0.0,
+   "by_category": {
+    "wrapper_pause": 0.0,
+    "announce_cmd": 0.0,
+    "settle": 0.0,
+    "propagation": 0.0,
+    "rfd_prefix_wait": 0.0,
+    "rfd_as_wait": 0.0,
+    "atlas_create": 0.0,
+    "atlas_wait": 0.0,
+    "atlas_fetch": 0.0,
+    "pinger": 0.0,
+    "vpn_latency": 0.0,
+    "withdraw": 0.0,
+    "credit_wait": 0.0,
+    "fault_retry": 0.0,
+    "compute": 0.0
+   },
+   "n_popps": 193,
+   "n_pops": 7
+  }
+ },
+ "dal-hon-lon-man-mum-san-seo-sin-sto-tor": {
+  "anycast": {
+   "advertisements": 1,
+   "rounds": 1,
+   "traceroutes": 972,
+   "hours": 0.418,
+   "by_category": {
+    "wrapper_pause": 0.0056,
+    "announce_cmd": 0.0078,
+    "settle": 0.0083,
+    "propagation": 0.0167,
+    "rfd_prefix_wait": 0.0,
+    "rfd_as_wait": 0.0,
+    "atlas_create": 0.0014,
+    "atlas_wait": 0.0,
+    "atlas_fetch": 0.0008,
+    "pinger": 0.3694,
+    "vpn_latency": 0.0069,
+    "withdraw": 0.0,
+    "credit_wait": 0.0,
+    "fault_retry": 0.0,
+    "compute": 0.0007
+   },
+   "n_popps": 215,
+   "n_pops": 7
+  },
+  "one_per_pop": {
+   "advertisements": 8,
+   "rounds": 1,
+   "traceroutes": 6916,
+   "hours": 0.5,
+   "by_category": {
+    "wrapper_pause": 0.0056,
+    "announce_cmd": 0.0156,
+    "settle": 0.0667,
+    "propagation": 0.0167,
+    "rfd_prefix_wait": 0.0,
+    "rfd_as_wait": 0.0,
+    "atlas_create": 0.0111,
+    "atlas_wait": 0.0,
+    "atlas_fetch": 0.0067,
+    "pinger": 0.3694,
+    "vpn_latency": 0.0069,
+    "withdraw": 0.0,
+    "credit_wait": 0.0,
+    "fault_retry": 0.0,
+    "compute": 0.0012
+   },
+   "n_popps": 215,
+   "n_pops": 7
+  },
+  "one_per_peering": {
+   "advertisements": 0,
+   "rounds": 0,
+   "traceroutes": 0,
+   "hours": 0.0,
+   "by_category": {
+    "wrapper_pause": 0.0,
+    "announce_cmd": 0.0,
+    "settle": 0.0,
+    "propagation": 0.0,
+    "rfd_prefix_wait": 0.0,
+    "rfd_as_wait": 0.0,
+    "atlas_create": 0.0,
+    "atlas_wait": 0.0,
+    "atlas_fetch": 0.0,
+    "pinger": 0.0,
+    "vpn_latency": 0.0,
+    "withdraw": 0.0,
+    "credit_wait": 0.0,
+    "fault_retry": 0.0,
+    "compute": 0.0
+   },
+   "n_popps": 215,
+   "n_pops": 7
+  }
+ }
+}

@@ -1,0 +1,142 @@
+{
+ "error": null,
+ "version": "1fix",
+ "batched": true,
+ "wall_s": 555.0,
+ "n_ug": 972,
+ "n_ug_end": 972,
+ "n_popps": 204,
+ "n_provider_popps": 32,
+ "n_peer_popps": 172,
+ "n_pops": 8,
+ "n_prefixes": 12,
+ "gti_calls": 348,
+ "columns_asked": 3975,
+ "distinct_columns_asked": 1198,
+ "prefetch_lists": 2,
+ "prefetch_batches": 74,
+ "phases": [
+  {
+   "candidates": 1017,
+   "testbed_calls": 60
+  },
+  {
+   "candidates": 184,
+   "testbed_calls": 14
+  }
+ ],
+ "paper_experiment_count": {
+  "provider_pairs": 496,
+  "peer_one_pass": 1892
+ },
+ "path_measures_reported_by_code": 14,
+ "log_v2": null,
+ "final_popps_per_prefix": [
+  204,
+  32,
+  19,
+  17,
+  10,
+  31,
+  23,
+  10,
+  7,
+  11,
+  14,
+  11
+ ],
+ "objective": 37.535220167741656,
+ "testbed": {
+  "real_measurement_calls": 75,
+  "advertisements_measured": 731,
+  "adv_rounds": 75,
+  "atlas_traceroutes": 97419,
+  "pings": 97419,
+  "announce_cmds": 4226,
+  "testbed_hours": 170.909,
+  "hours_rfd_wait": 26.788,
+  "hours_propagation": 7.342,
+  "hours_pinger": 31.554,
+  "hours_atlas_wait": 0.0,
+  "hours_other": 105.084,
+  "hours_compute": 0.142,
+  "hours_by_category": {
+   "wrapper_pause": 0.4167,
+   "announce_cmd": 4.6956,
+   "settle": 6.0917,
+   "propagation": 1.25,
+   "rfd_prefix_wait": 26.1769,
+   "rfd_as_wait": 0.6109,
+   "atlas_create": 2.3625,
+   "atlas_wait": 0.0,
+   "atlas_fetch": 0.6092,
+   "pinger": 31.0333,
+   "vpn_latency": 0.5208,
+   "withdraw": 0.0,
+   "credit_wait": 97.0,
+   "fault_retry": 0.0,
+   "compute": 0.1419
+  },
+  "calls_by_role": {
+   "driver": 75
+  },
+  "atlas_max_per_day": 14739,
+  "faults_fired": {
+   "atlas_daily_cap": 97
+  },
+  "unmeasured_advertisements": 0
+ },
+ "wrapper_state": {
+  "catchment_rows": 710434,
+  "catchment_wrong": 0,
+  "pref_edges": 333990,
+  "pref_edges_wrong": 0
+ },
+ "advs_per_call": [
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10,
+  10
+ ],
+ "maxrss_mb": 411.5,
+ "advs_per_call_summary": {
+  "calls": 75,
+  "advertisements": 731
+ }
+}

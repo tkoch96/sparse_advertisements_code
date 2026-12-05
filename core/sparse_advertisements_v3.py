@@ -830,6 +830,11 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 			# paper-faithful variant (core/anyopt_v2.py); default stays v1
 			from core.anyopt_v2 import Anyopt_v2_Adv_Solver
 			self.anyopt = Anyopt_v2_Adv_Solver(deployment, **self.get_init_kwa())
+		elif os.environ.get('SCULPTOR_ANYOPT_VERSION', '1') == '4':
+			# 2026-12-05 (Tom): AnyOpt baseline for the paper tables = independent anycast clouds
+			# under the shared measurement budget (core/anyopt_v4.py). Opt-in; default stays v1.
+			from core.anyopt_v4 import Anyopt_v4_Adv_Solver
+			self.anyopt = Anyopt_v4_Adv_Solver(deployment, **self.get_init_kwa())
 		else:
 			self.anyopt = Anyopt_Adv_Solver(deployment, **self.get_init_kwa())
 		self.anyopt.set_worker_manager(self.get_worker_manager())
@@ -1200,6 +1205,12 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 
 class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 	def __init__(self, *args, **kwargs):
+		from core import onnet_flags as _of
+		if _of.fast('RELOAD_ONCE'):
+			# [onnet r2] tell the base class which measurements this object uses BEFORE it builds
+			# the measurement wrapper; otherwise it first loads the 'None' run dir, then (on the
+			# next update_deployment) everything again for 'sparse'
+			kwargs['_onnet_solution_type'] = 'sparse'
 		super().__init__(*args, **kwargs)
 		self.solution_type = 'sparse'
 		self.beta = .3 # gradient momentum
@@ -3560,11 +3571,14 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 		else:
 			NUM_PREFS_TRIGGER_CHANGE = 2 # N prefixes change
 			NUM_TOTAL_TRIGGER_CHANGE = 4 # N popps change
+			# [onnet r2] thresholds overridable without a source edit
+			NUM_PREFS_TRIGGER_CHANGE = int(os.environ.get('SCULPTOR_ONNET_TRIGGER_PREFS', NUM_PREFS_TRIGGER_CHANGE))
+			NUM_TOTAL_TRIGGER_CHANGE = int(os.environ.get('SCULPTOR_ONNET_TRIGGER_TOTAL', NUM_TOTAL_TRIGGER_CHANGE))
 			measured_this_round = False
 			differences = np.where(np.abs(threshold_a(self.optimization_advertisement) - threshold_a(self.last_measured_advertisement)))
 			print("Differences in advertisement so far : {}".format(differences))
 			prefs_changed = {}
-			if len(differences) > 0:
+			if (len(differences) > 0) if os.environ.get('SCULPTOR_ONNET_LEGACY_BUGS', '') in ('where_len',) else (len(differences[0]) > 0):  # [onnet] was len(differences) > 0: np.where returns a 2-tuple, always true
 				## Change in the advertisement, update the actual-deployment-specific tracker
 				opt_adv_on_off = threshold_a(self.optimization_advertisement)
 				self.optimization_advertisement_representation = {}
@@ -3607,7 +3621,12 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 			self.stop_tracker(self.optimization_advertisement)
 		else:
 			## Check stopping conditions if we measured this round, to avoid excessive measurements
-			if self._measured_this_round:
+			# [onnet] the probe-gated loop only calls _solve_post_step_measure on probe iterations, so
+			# on a plain step iteration this attribute was never set (AttributeError) or was stale
+			# from an earlier probe. Read-and-clear it.
+			_measured = getattr(self, '_measured_this_round', False)
+			self._measured_this_round = False
+			if _measured:
 				self.stop_tracker(self.optimization_advertisement)
 			else:
 				self.stop_tracker(self.optimization_advertisement, skip_measuring=True)

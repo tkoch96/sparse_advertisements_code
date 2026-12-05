@@ -21,13 +21,30 @@ _REPO_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _REPO_ROOT not in _sys.path:
     _sys.path.insert(0, _REPO_ROOT)
 
-import os, numpy as np, time, glob, json, copy, tqdm
+import os, numpy as np, time, glob, json, copy, tqdm, re
 # from advertisement_experiments import Advertisement_Experiments
 from helpers.helpers import *
 from helpers.constants import *
 
-from peering_measurements.advertisement_experiments import Advertisement_Experiments
-from Resilient_Advertisement.start_measurement import Ilgar_Prober
+# [onnet] SCULPTOR_FAKE_TESTBED=1 swaps the two testbed imports (neither is importable off the
+# measurement box) for the offline stand-ins in core/fake_testbed.py, and routes this module's
+# clock through the fake world's virtual clock. With the flag unset this block is the original
+# two imports and the real clock.
+from core import fake_testbed as _ft
+from core import measurement_store as _ms
+from core import onnet_flags as _of
+import tempfile as _tempfile
+FAKE_TESTBED = _ft.enabled()
+if FAKE_TESTBED:
+	from core.fake_testbed import Fake_Advertisement_Experiments as Advertisement_Experiments
+	from core.fake_testbed import Fake_Ilgar_Prober as Ilgar_Prober
+	_now = _ft.vtime
+	_sleep = _ft.vsleep
+else:
+	from peering_measurements.advertisement_experiments import Advertisement_Experiments
+	from Resilient_Advertisement.start_measurement import Ilgar_Prober
+	_now = time.time
+	_sleep = time.sleep
 
 PROPAGATE_TIME = 60#60*10
 
@@ -44,6 +61,16 @@ def is_interesting_ug(ug):
 def is_deletable_ug(ug):
 	return (ug[0], int(ug[1])) in UGS_TO_DELETE
 
+
+def latency_guess_confidence(candidate_lats, measured):
+	# [onnet] confidence of a closest-latency guess: 1 when the measured RTT sits on one candidate and
+	# far from the next, 0.5 when two candidates are equally close. One candidate -> 0.9 (still a guess).
+	d = sorted(abs(float(l) - float(measured)) for l in candidate_lats)
+	if len(d) < 2:
+		return 0.9
+	if d[0] + d[1] == 0:
+		return 0.5
+	return round(d[1] / (d[0] + d[1]), 4)
 
 def popps_to_hash(popps):
 	popps = sorted(popps)
@@ -71,7 +98,10 @@ class Advertisement_Experiments_Wrapper:
 		# self.conduct_measurements_to_prefix_popps = self.conduct_measurements_to_prefix_popps_fake
 		self.conduct_measurements_to_prefix_popps = self.conduct_measurements_to_prefix_popps_ripe
 
-		self.rau = RIPE_Atlas_Utilities(deployment_info['dpsize'])
+		if FAKE_TESTBED:
+			self.rau = _ft.Fake_RIPE_Atlas_Utilities(deployment_info['dpsize'])
+		else:
+			self.rau = RIPE_Atlas_Utilities(deployment_info['dpsize'])
 
 		## Tracks whether each RIPE Atlas probe has at least one measurement that day
 		self.has_had_measurement = {}
@@ -79,6 +109,12 @@ class Advertisement_Experiments_Wrapper:
 		self.has_had_bad_traceroute = {}
 
 		self.run_dir = run_dir
+
+	def _miss(self, key):
+		if not hasattr(self, 'miss_counts'):
+			self.miss_counts = {}
+		self.miss_counts[key] = self.miss_counts.get(key, 0) + 1
+		return self.miss_counts[key]
 
 	def print_client_description(self, client):
 		print("Client: {} ASN : {} UG: {}".format(client, self.ae.utils.parse_asn(client, with_siblings=False), self.ip_to_ug[client]))
@@ -164,10 +200,13 @@ class Advertisement_Experiments_Wrapper:
 		if not popp in self.ae.popps:
 			self.add_popp_to_ae(popp)
 		pop,ingress_peer = popp
-		with open(os.path.join(DATA_DIR, 'vultr_ingress_latencies_by_dst.csv'), 'a') as f2:
-			## write -10000 in a field to indicate for the future tha this was a "filled in" measurement
-			for client in self.ug_to_ip[ug]:
-				f2.write("1709263120,{},{},{},-10000,{}\n".format(client, pop, ingress_peer, round(latency,4)))
+		# [onnet r2 #13] a replay of old results must be side-effect free: only a LIVE measurement
+		# appends the filled-in latency (was appended again on every reload of every pickle)
+		if not getattr(self, '_replaying', False) or _of.legacy('csv_append_on_replay'):
+			with open(os.path.join(DATA_DIR, 'vultr_ingress_latencies_by_dst.csv'), 'a') as f2:
+				## write -10000 in a field to indicate for the future tha this was a "filled in" measurement
+				for client in self.ug_to_ip[ug]:
+					f2.write("1709263120,{},{},{},-10000,{}\n".format(client, pop, ingress_peer, round(latency,4)))
 		if addcall:
 			self.calls_to_update_deployment.append(('add_ug_perf', ug, popp, latency))
 
@@ -181,7 +220,7 @@ class Advertisement_Experiments_Wrapper:
 		if len(self.ug_perfs[ug]) <= 1:
 			if DEBUG_CLIENT_INFO_ADDING:
 				print("Deleted {} for UG, now has <= 1 performances. Deleting UG".format(ug))
-			self.del_ug(ug,addcall=Fale)
+			self.del_ug(ug,addcall=False)  # [onnet] was `Fale` (NameError)
 
 	def del_ug(self, ug, addcall=True):
 		if DEBUG_CLIENT_INFO_ADDING or is_interesting_ug(ug):
@@ -306,13 +345,13 @@ class Advertisement_Experiments_Wrapper:
 		if kwargs.get('measurement_file_prefix', None) is not None:
 			cache_fn = os.path.join(self.run_dir, "{}_ripe_results.pkl".format(kwargs.get('measurement_file_prefix')))
 		else:
-			cache_fn = os.path.join(self.run_dir, 'tmp_ripe_results-{}.pkl'.format(int(time.time())))
+			cache_fn = os.path.join(self.run_dir, 'tmp_ripe_results-{}.pkl'.format(int(_now())))
 
 		if not (os.path.exists(popp_lat_fn) and os.path.exists(cache_fn)):
 			atlas_probes = list([[self.client_to_ripe_probe(addr) for addr in sub_every_client_of_interest] for sub_every_client_of_interest in every_client_of_interest])
 			total_n_probe_measurements = sum(len(probe_set) for probe_set in atlas_probes)
 			print("About to conduct measurements using {} probes...".format(total_n_probe_measurements))
-			time.sleep(20) # give me a chance to exit if this seems wrong
+			_sleep(20) # give me a chance to exit if this seems wrong
 
 
 			# print(len(prefix_popps))
@@ -320,7 +359,23 @@ class Advertisement_Experiments_Wrapper:
 			# exit(0)
 			ripe_results_info, ripe_results, pinger_results = self.ae.conduct_measurements_to_prefix_popps_ripe(prefix_popps, every_client_of_interest, atlas_probes,
 				popp_lat_fn, **kwargs)
+			# [onnet r3] a backend that can FAIL to measure an advertisement says so in
+			# ae.last_round_status. Such advertisements are not recorded: no pickle entry, no parse
+			# (the parser would read "no answer" as "client gone" and delete clients), no cache row.
+			self.last_unmeasured = {}
+			_status = getattr(self.ae, 'last_round_status', None)
+			if _status is not None:
+				_keep = [i for i, st in enumerate(_status) if st.get('ok')]
+				for i, st in enumerate(_status):
+					if not st.get('ok'):
+						self.last_unmeasured[popps_to_hash(prefix_popps[i])] = st.get('reason')
+				prefix_popps = [prefix_popps[i] for i in _keep]
+				every_client_of_interest = [every_client_of_interest[i] for i in _keep]
+				ripe_results_info = [ripe_results_info[i] for i in _keep]
+				ripe_results = [ripe_results[i] for i in _keep]
+				pinger_results = [pinger_results[i] for i in _keep]
 			pickle.dump([prefix_popps, every_client_of_interest, ripe_results_info, ripe_results, pinger_results], open(cache_fn,'wb'))
+		self.last_cache_fn = cache_fn
 
 		self.calls_to_update_deployment = []
 		self.parse_from_results_fn(popp_lat_fn, cache_fn)
@@ -339,8 +394,13 @@ class Advertisement_Experiments_Wrapper:
 					rtts_by_pop[_pop] = [_rtt]
 			return rtts_by_pop
 		self.check_init_ae()
+		_miss_limit = int(os.environ.get('SCULPTOR_ONNET_PROBE_MISS_LIMIT',
+			'3' if os.environ.get('SCULPTOR_ONNET_ROBUST_ROUNDS', '0') == '1' else '1'))
+		# [onnet] provenance of every inference made in this parse: (adv hash, client) -> (method, confidence, measured ms)
+		self.last_parse_meta = {}
 		with open(popp_lat_fn, 'w') as f:
 			for popps, client_set, ripe_results_set, pinger_results_set in zip(prefix_popps, every_client_of_interest, ripe_results, pinger_results):
+				_adv_hash = popps_to_hash(popps)
 				if DEBUG_CLIENT_INFO_ADDING:
 					print(popps)
 				pref = "184.164.{}.0/24".format(self.uid%256)
@@ -390,6 +450,11 @@ class Advertisement_Experiments_Wrapper:
 
 						except KeyError:
 							# print("No results for probe {}, possibly remove".format(ripe_probe))
+							# [onnet r3] SCULPTOR_ONNET_PROBE_MISS_LIMIT=n: a probe/client that has never
+							# answered is only dropped after n advertisements without an answer (the
+							# original, n=1, deletes it the first time; one lost Atlas result did that)
+							if self._miss(('probe', ripe_probe)) < _miss_limit:
+								continue
 							self.remove_probe(ripe_probe)
 							continue
 					if client not in pinger_results_set:
@@ -399,6 +464,8 @@ class Advertisement_Experiments_Wrapper:
 								print("Missed pinger result for {} on {}, skipping...".format(ug, popps))
 							continue
 						except KeyError:
+							if self._miss(('client', client)) < _miss_limit:
+								continue
 							self.del_client(client)
 							continue
 					else:
@@ -432,6 +499,7 @@ class Advertisement_Experiments_Wrapper:
 
 					## First, try a less-strict way of parsing the peer
 					confident_inference = False
+					_method, _conf = 'traceroute', 0.95
 					asn_path = self.ip_path_to_asn_path(ripe_trace_result)
 					full_asn_path = self.ip_path_to_asn_path_full(ripe_trace_result)
 					try:
@@ -467,6 +535,7 @@ class Advertisement_Experiments_Wrapper:
 							if asn in self.IGNORE_ASNS and prev_asn not in ['None','*',None]:
 								ingress_peer = prev_asn
 								confident_inference = True ### Two consecutive hops that we could map to an ASN, we're pretty confident here
+								_method, _conf = 'traceroute_strict', 0.99
 								break
 							elif asn in self.IGNORE_ASNS:
 								break
@@ -479,11 +548,13 @@ class Advertisement_Experiments_Wrapper:
 						winning_org = self.ae.utils.parse_asn(winning_popp[1])
 						winning_popp = list([popp for popp in popps_with_siblings if popp[0] == winning_popp[0] and self.ae.utils.parse_asn(popp[1]) == winning_org])[0]
 						print("Converted to {}".format(winning_popp))
+						_method, _conf = 'sibling', 0.9
 
 					if len(popps_by_pop[pop]) == 1 and not confident_inference:
 						## If there's only one possible option, then we know the answer
 						## This assumes that our BGP limiting works perfectly, but that's ok because I think it does 99.9% of the time
 						winning_popp = popps_by_pop[pop][0]
+						_method, _conf = 'only_popp_at_site', 0.97
 
 					if winning_popp not in popps_with_siblings and winning_popp in self.ae.popps and confident_inference:
 						# if winning_popp[1] not in ['199524', '137409']:
@@ -524,6 +595,7 @@ class Advertisement_Experiments_Wrapper:
 							# 	for ip_hop,asn_hop in zip(ripe_trace_result, full_asn_path):
 							# 		print("{}->{}".format(ip_hop,asn_hop))
 							self.add_ug_perf(ug, winning_popp, latency)
+							_method, _conf = 'added_popp', 0.8
 						else:
 							if confident_inference:
 								# print("\n")
@@ -535,6 +607,7 @@ class Advertisement_Experiments_Wrapper:
 							## Probably an uninformative traceroute. Just guess ingress link based on latency
 							most_likely_peer = possible_popps[np.argmin([np.abs(self.ug_perfs[ug][popp] - latency) for popp in possible_popps])]
 							winning_popp = most_likely_peer
+							_method, _conf = 'latency_guess_any_site', latency_guess_confidence([self.ug_perfs[ug][popp] for popp in possible_popps], latency)
 					else:
 						if winning_popp not in possible_popps: ## In the advertisement, but not in the user's performances
 							if winning_popp in self.ae.popps:
@@ -549,6 +622,7 @@ class Advertisement_Experiments_Wrapper:
 								# 	for ip_hop,asn_hop in zip(ripe_trace_result, full_asn_path):
 								# 		print("{}->{}".format(ip_hop,asn_hop))
 								self.add_ug_perf(ug, winning_popp, latency)
+								_method, _conf = 'added_popp', 0.8
 							else:
 								if confident_inference:
 									# print("\n")
@@ -560,11 +634,13 @@ class Advertisement_Experiments_Wrapper:
 								## Probably an uninformative traceroute. Just guess ingress link based on latency
 								most_likely_peer = this_pop_possible_popps[np.argmin([np.abs(self.ug_perfs[ug][popp] - latency) for popp in this_pop_possible_popps])]
 								winning_popp = most_likely_peer
+								_method, _conf = 'latency_guess', latency_guess_confidence([self.ug_perfs[ug][popp] for popp in this_pop_possible_popps], latency)
 						else:
 							## perfect scenario
 							pass
 					f.write("{},{},{},{},{},{},{}\n".format(pref_to_ip(pref),int(time.time()),
 						client, winning_popp[0], winning_popp[1], 0, self.ug_perfs[self.ip_to_ug[client]][winning_popp]))
+					self.last_parse_meta[_adv_hash, client] = (_method, _conf, float(latency))
 		self.check_update_deployment_upon_modify()
 		return self.calls_to_update_deployment
 
@@ -587,7 +663,11 @@ class Advertisement_Experiments_Wrapper:
 		self.calls_to_update_deployment = []
 		
 		# print("Loading from runfile: {}".format(runfile))
-		self.parse_from_results_fn(tmpoutfn, runfile)
+		self._replaying = True
+		try:
+			self.parse_from_results_fn(tmpoutfn, runfile)
+		finally:
+			self._replaying = False
 
 		return self.calls_to_update_deployment
 
@@ -617,6 +697,9 @@ class RealWorld_Measure_Wrapper:
 		self.measured_prefs = {ug: {popp: Ing_Obj(popp) for popp in \
 			self.ug_perfs[ug]} for ug in self.ugs}
 		self.prefix_popps_to_catchments = {} ## simple caching mechanism
+		self.low_confidence_rows = {} ## [onnet r2] adv hash -> UGs whose answer is a low-confidence guess
+		self.knowledge_version = 0
+		self._dirty = True
 
 		self.past_rundirs = kwargs.get("past_rundirs", [])
 
@@ -644,7 +727,11 @@ class RealWorld_Measure_Wrapper:
 		if DEBUG_CLIENT_INFO_ADDING:
 			print("RWMW, Adding {}->{}:{}".format(ug,popp,round(latency)))
 		self.ug_perfs[ug][popp] = latency
-		self.measured_prefs[ug][popp] = Ing_Obj(popp)
+		# [onnet r2 #17] only create a node when there is none: replacing an existing node dropped
+		# its preference edges (the legacy replay applies these edits after it attached the edges)
+		if popp not in self.measured_prefs[ug] or _of.legacy('add_ug_perf_replaces_node'):
+			self.measured_prefs[ug][popp] = Ing_Obj(popp)
+		self._dirty = True
 		if addcall:
 			self.calls_to_update_deployment.append(('add_ug_perf', ug, popp, latency))
 		# self.check_update_deployment_upon_modify()
@@ -654,6 +741,7 @@ class RealWorld_Measure_Wrapper:
 			print("RWMW, Deleting {}->{}".format(ug,popp))
 		del self.ug_perfs[ug][popp]
 		del self.measured_prefs[ug][popp]
+		self._dirty = True
 		if addcall:
 			self.calls_to_update_deployment.append(('del_ug_perf', ug, popp))
 
@@ -666,6 +754,7 @@ class RealWorld_Measure_Wrapper:
 			print("RWMW, Deleting {}".format(ug))
 		del self.ug_perfs[ug]
 		del self.measured_prefs[ug]
+		self._dirty = True
 		if addcall:
 			self.calls_to_update_deployment.append(('del_ug', ug))
 		# self.check_update_deployment_upon_modify()
@@ -673,6 +762,7 @@ class RealWorld_Measure_Wrapper:
 	def del_client(self, client, addcall=True):
 		if DEBUG_CLIENT_INFO_ADDING:
 			print("RWMW, Deleting client {}".format(client))
+		self._dirty = True
 		relevant_ugs = []
 		if addcall:
 			self.calls_to_update_deployment.append(('del_client', client))
@@ -686,6 +776,12 @@ class RealWorld_Measure_Wrapper:
 
 	def check_update_deployment_upon_modify(self):
 		### When we modify UG perfs, it could be that many data structures need to change, check that these are changed
+		if _of.fast('RW_DIRTY_SKIP') and not getattr(self, '_dirty', True):
+			# [onnet r2] nothing was added/deleted since the last pass: everything below is a
+			# pure function of ug_perfs / ug_to_ip / measured_prefs, so skip it (it re-keys the
+			# whole catchment cache and grew with the number of measured advertisements)
+			return
+		self._dirty = False
 		self.ugs = sorted(list(self.ug_perfs))
 		self.n_ug = len(self.ugs)
 		self.ug_to_ind = {ug:i for i,ug in enumerate(self.ugs)}
@@ -732,17 +828,35 @@ class RealWorld_Measure_Wrapper:
 			if new_popps_hash != popps_hash:
 				self.prefix_popps_to_catchments[new_popps_hash] = self.prefix_popps_to_catchments[popps_hash]
 				del self.prefix_popps_to_catchments[popps_hash]
+		if not _of.legacy('stale_cache_rows'):
+			# [onnet r2 #22] drop cached answers for UGs (or UG->ingress routes) that no longer
+			# exist; they were returned to the solver on every later cache hit
+			for popps_hash, rows in self.prefix_popps_to_catchments.items():
+				stale = [ug for ug, popp in rows.items() if ug not in self.ug_perfs or popp not in self.ug_perfs[ug]]
+				for ug in stale:
+					del rows[ug]
 
 		self.calc_pop_to_popps()
 		self.calc_popp_to_clients()
 
-	def get_catchments(self, popps):
+	def known_catchments(self):
+		"""[onnet r2] Everything this wrapper already knows, in reload_info()'s return format
+		(used to re-seed the solver's parent tracker without re-reading past measurements)."""
+		routed_through_ingress, actives = {}, {}
+		low = getattr(self, 'low_confidence_rows', {})
+		for uid, (ptoh, rows) in enumerate(self.prefix_popps_to_catchments.items()):
+			skip = low.get(ptoh, ())
+			routed_through_ingress[uid] = {ug: popp for ug, popp in rows.items() if ug not in skip}
+			actives[uid] = tuple(hash_to_popps(ptoh))
+		return routed_through_ingress, actives, []
+
+	def get_catchments(self, popps, quiet=False):
 		### Get's UG catchments assuming we advertise popps, or returns None if we don't exactly know the answer
 		popps_hash = popps_to_hash(popps)
 		try:
 			routed_through_ingress = self.prefix_popps_to_catchments[popps_hash]
 			for ug in self.ugs:
-				if routed_through_ingress.get(ug) is None:
+				if routed_through_ingress.get(ug) is None and not quiet:
 					print("Cached, in get catchemnts, zero possible options for {}".format(ug))
 		except KeyError:
 			routed_through_ingress = {}
@@ -752,7 +866,7 @@ class RealWorld_Measure_Wrapper:
 					return None
 				elif len(possible_peers) == 1:
 					routed_through_ingress[ug] = possible_peers[0]
-				else:
+				elif not quiet:
 					print("Not cached, in get catchments, zero possible options for {}".format(ug))
 		if len(routed_through_ingress) > 0:
 			return routed_through_ingress
@@ -763,6 +877,8 @@ class RealWorld_Measure_Wrapper:
 		## Remove impossible options based on our known information
 		# print(available_popp_inds)
 
+		if _of.fast('FAST_DEDUCE'):
+			return self._limit_potential_popps_fast(advertised_popps, ug)
 		advertised_and_has_route = get_intersection(self.ug_perfs[ug], advertised_popps)
 		if len(advertised_and_has_route) == 1: ## only 1 possibility
 			return advertised_and_has_route
@@ -786,6 +902,31 @@ class RealWorld_Measure_Wrapper:
 
 
 		return intersect_possible_popps
+
+	def _limit_potential_popps_fast(self, advertised_popps, ug):
+		"""[onnet r2] Same answer SET as limit_potential_popps (including its early stop once one
+		candidate is left), without building two sets per candidate ingress. Order of the returned
+		list may differ; see tests for the equivalence check."""
+		adv = advertised_popps if isinstance(advertised_popps, (set, frozenset, dict)) else set(advertised_popps)
+		nodes = self.measured_prefs[ug]
+		cands = [popp for popp in self.ug_perfs[ug] if popp in adv]
+		if len(cands) <= 1:
+			return cands
+		cands.sort()
+		n_alive = len(cands)
+		killed = None
+		for popp in cands:
+			for par in nodes[popp].parents:
+				if par in adv:
+					if killed is None: killed = set()
+					killed.add(popp)
+					n_alive -= 1
+					break
+			if n_alive == 1:
+				break
+		if killed is None:
+			return cands
+		return [popp for popp in cands if popp not in killed]
 
 	def infer_ingress(self, possible_popps, ug, rtt, method='performance'):
 		"""
@@ -825,6 +966,11 @@ class RealWorld_Measure_Wrapper:
 				'dpsize': self.dpsize,
 			}
 			self.ae = Advertisement_Experiments_Wrapper('vultr', 'null', self.run_dir, deployment_info)
+			if _ms.enabled():
+				st = getattr(self, '_store_parser_state', None)
+				if st is not None:
+					self.ae.has_had_measurement = {k: None for k in st.get('has_had_measurement', [])}
+					self.ae.has_had_bad_traceroute = {k: None for k in st.get('has_had_bad_traceroute', [])}
 
 	def check_need_measure(self, advs):
 		self.check_load_ae()
@@ -862,7 +1008,7 @@ class RealWorld_Measure_Wrapper:
 			verb=True
 		else:
 			popp_lat_fn = os.path.join(self.run_dir, 'measure-output-{}.csv'.format(
-				int(time.time())))
+				int(_now())))
 			verb=False
 
 		### First, filter advs to remove any cases for which we already know the answer
@@ -896,11 +1042,12 @@ class RealWorld_Measure_Wrapper:
 						bma = get_difference(all_available_options, hash_to_popps(existing_popps_hash))
 						dists[existing_popps_hash] = len(amb) + len(bma)
 					sdists = sorted(dists.items(), key = lambda el : el[1])
-					closest_option,_ = sdists[0]
-					amb = get_difference(hash_to_popps(closest_option),all_available_options)
-					bma = get_difference(all_available_options, hash_to_popps(closest_option))
-					print("Popps: {}".format(all_available_options))
-					print("Closest option difference A-B: {} B-A: {}".format(amb,bma))
+					if len(sdists) > 0 or _of.legacy('sdists_index'):  # [onnet r2 #19] empty cache -> IndexError
+						closest_option,_ = sdists[0]
+						amb = get_difference(hash_to_popps(closest_option),all_available_options)
+						bma = get_difference(all_available_options, hash_to_popps(closest_option))
+						print("Popps: {}".format(all_available_options))
+						print("Closest option difference A-B: {} B-A: {}".format(amb,bma))
 					print("Not in cache...")
 				for ug in self.ugs:
 					possible_peers = self.limit_potential_popps(all_available_options, ug)
@@ -930,6 +1077,7 @@ class RealWorld_Measure_Wrapper:
 				these_clients = these_clients.union(set(self.ug_to_ip[ug]))
 			every_client_of_interest.append(these_clients)
 		
+		self.n_testbed_calls = getattr(self, 'n_testbed_calls', 0) + 1
 		calls_to_update_deployment = self.ae.conduct_measurements_to_prefix_popps(prefix_popps, every_client_of_interest, 
 			popp_lat_fn, using_manual_clients = True, propagate_time = PROPAGATE_TIME,
 			logcomplete = False, **kwargs)
@@ -954,14 +1102,22 @@ class RealWorld_Measure_Wrapper:
 					bma = get_difference(all_available_options, hash_to_popps(existing_popps_hash))
 					dists[existing_popps_hash] = len(amb) + len(bma)
 				sdists = sorted(dists.items(), key = lambda el : el[1])
-				closest_option,_ = sdists[0]
-				amb = get_difference(hash_to_popps(closest_option),all_available_options)
-				bma = get_difference(all_available_options, hash_to_popps(closest_option))
-				print("Popps: {}".format(all_available_options))
-				print("Closest option difference A-B: {} B-A: {}".format(amb,bma))
+				if len(sdists) > 0 or _of.legacy('sdists_index'):  # [onnet r2 #19]
+					closest_option,_ = sdists[0]
+					amb = get_difference(hash_to_popps(closest_option),all_available_options)
+					bma = get_difference(all_available_options, hash_to_popps(closest_option))
+					print("Popps: {}".format(all_available_options))
+					print("Closest option difference A-B: {} B-A: {}".format(amb,bma))
 				print("Not in cache...")
 			for ug,popp in self.prefix_popps_to_catchments.get(ptoh, {}).items():
 				routed_through_ingress[prefix_i][ug] = popp
+			if ptoh in getattr(self.ae, 'last_unmeasured', {}):
+				# [onnet r3] the testbed could not measure this advertisement: do NOT create a cache
+				# entry from the deduced UGs alone -- an entry makes every later request an "exact
+				# hit" and the advertisement would never be measured. It stays unknown and is asked
+				# for again the next time the solver needs it.
+				self.unmeasured_log = getattr(self, 'unmeasured_log', []) + [(ptoh, self.ae.last_unmeasured[ptoh])]
+				continue
 			## Make sure the cash is also up to date on the users
 			for ug,popp in routed_through_ingress[prefix_i].items():
 				try:
@@ -970,8 +1126,138 @@ class RealWorld_Measure_Wrapper:
 					self.prefix_popps_to_catchments[ptoh] = {}
 				self.prefix_popps_to_catchments[ptoh][ug] = popp
 		
+		if _ms.enabled() and self.run_dir is not None:
+			self._store_write_measurement(filtered_advs, this_ug_to_popp)
+
 		self.check_update_deployment_upon_modify()
 		return routed_through_ingress, self.calls_to_update_deployment
+
+	# ------------------------------------------------------------------ #
+	# [onnet] measurement store (SCULPTOR_MEAS_STORE=1), see core/measurement_store.py
+	# ------------------------------------------------------------------ #
+	def _store_rows_for(self, store, popps, measured, source, t, include_deduced=None):
+		"""measured: {ug: winner} inferred from results for advertisement `popps`.
+		UGs answered by deduction are not measurements and are only stored on request
+		(SCULPTOR_MEAS_STORE_KEEP_DEDUCED=1): limit_potential_popps re-derives them."""
+		if include_deduced is None:
+			include_deduced = os.environ.get('SCULPTOR_MEAS_STORE_KEEP_DEDUCED', '0') == '1'
+		meta = getattr(self.ae, 'last_parse_meta', {})
+		ah = popps_to_hash(popps)
+		rows = []
+		for ug, winner in measured.items():
+			clients = self.ug_to_ip.get(ug, [])
+			metas = [meta[ah, c] for c in clients if (ah, c) in meta]
+			if metas:
+				worst = min(metas, key=lambda m: m[1])
+				rows.append((ug, winner, worst[0], worst[1], min(m[2] for m in metas), len(metas), len(clients)))
+			else:
+				rows.append((ug, winner, 'unknown', None, None, 0, len(clients)))
+		if include_deduced:
+			for ug, winner in self.prefix_popps_to_catchments.get(ah, {}).items():
+				if ug not in measured:
+					rows.append((ug, winner, 'deduced', None, None, 0, len(self.ug_to_ip.get(ug, []))))
+		return store.add_observations(popps, rows, t=t, source=source)
+
+	def _store_save_parser_state(self, store):
+		store.set_state('parser_state', {
+			'has_had_measurement': sorted(self.ae.has_had_measurement, key=str),
+			'has_had_bad_traceroute': sorted(self.ae.has_had_bad_traceroute, key=str),
+		})
+
+	def _store_write_measurement(self, filtered_advs, this_ug_to_popp):
+		store = _ms.Measurement_Store.for_run_dir(self.run_dir)
+		source = os.path.basename(getattr(self.ae, 'last_cache_fn', '') or '')
+		t = int(_now())
+		n = 0
+		for prefix_i, popps in filtered_advs:
+			n += self._store_rows_for(store, popps, this_ug_to_popp.get(tuple(sorted(popps)), {}), source, t)
+		store.add_events(self.calls_to_update_deployment, t=t, source=source)
+		self._store_save_parser_state(store)
+		if getattr(self.ae, 'last_cache_fn', None):
+			store.mark_source(self.ae.last_cache_fn, n)
+		store.close()
+
+	def reload_info_from_store(self, **kwargs):
+		"""reload_info() without replaying pickles: same return value, no testbed object needed
+		for run dirs that have a store. Run dirs that only have old-format pickles are replayed
+		ONCE through the legacy parser and a store is written next to them."""
+		self.calls_to_update_deployment = []
+		routed_through_ingress, actives = {}, {}
+		match_patterns = kwargs.get('match_file_patterns', ['tmp_ripe_results*.pkl'])
+		self.reload_stats = {'store_dirs': 0, 'replayed_dirs': 0, 'replayed_files': 0, 'obs': 0}
+		for rundir in self.past_rundirs:
+			if not _ms.Measurement_Store.exists_in(rundir):
+				these_runfiles = []
+				for match_pattern in match_patterns:
+					these_runfiles += sorted(glob.glob(os.path.join(rundir, match_pattern)))
+				if len(these_runfiles) == 0:
+					continue
+				self._store_build_from_pickles(rundir, these_runfiles)
+				self.reload_stats['replayed_dirs'] += 1
+				self.reload_stats['replayed_files'] += len(these_runfiles)
+				# the replay left this object's state built from that dir's files; nothing more to load,
+				# but return the same information in reload_info()'s format
+				store = _ms.Measurement_Store.for_run_dir(rundir, readonly=True)
+				rti, act = {}, {}
+				advs = store.advertisements()
+				uid_of = {}
+				for adv, ug, winner, method, conf in store.observations():
+					if method == 'deduced' or ug not in self.ug_perfs: continue
+					uid = uid_of.setdefault(adv, len(uid_of))
+					rti.setdefault(uid, {})[ug] = winner
+					act[uid] = tuple(advs[adv])
+				store.close()
+			else:
+				store = _ms.Measurement_Store.for_run_dir(rundir, readonly=True)
+				events = store.events()
+				if len(events) > 0:
+					self.check_update_calls_to_update_deployment(events)
+					self.check_update_deployment_upon_modify()
+				self._store_parser_state = store.get_state('parser_state', None)
+				rti, act = _ms.load_into_wrapper(store, self, min_confidence=kwargs.get('min_confidence',
+					_of.env_float('SCULPTOR_ONNET_MIN_EDGE_CONFIDENCE')))
+				self.reload_stats['store_dirs'] += 1
+				self.reload_stats['obs'] += store.n_obs()
+				store.close()
+			base = len(routed_through_ingress)
+			for uid in rti:
+				routed_through_ingress[base + uid] = rti[uid]
+				actives[base + uid] = act[uid]
+		return routed_through_ingress, actives, self.calls_to_update_deployment
+
+	def _store_build_from_pickles(self, rundir, runfiles):
+		"""One-off conversion of old-format pickles in `rundir` (needs the testbed object for
+		the IP->ASN table, like any replay). Leaves this wrapper updated as reload_info would."""
+		store = _ms.Measurement_Store.for_run_dir(rundir)
+		self.check_load_ae()
+		tmpfn = os.path.join(rundir, 'tmp_store_build_{}.txt'.format(os.getpid()))
+		for runfile in runfiles:
+			if store.has_source(runfile):
+				continue
+			try:
+				t = int(re.search(r'-(\d+)\.pkl', os.path.basename(runfile)).group(1))
+			except AttributeError:
+				t = int(os.path.getmtime(runfile))
+			n_calls_before = len(self.calls_to_update_deployment)
+			# same order as at measurement time (measure_advs): parser's deployment edits first
+			ae_calls = self.ae.load_all_info(runfile, tmpfn)
+			self.check_update_calls_to_update_deployment(ae_calls)
+			this_ug_to_popp = self.load_and_add_info(tmpfn)
+			self.check_update_deployment_upon_modify()
+			n = 0
+			for global_poppset, ret in this_ug_to_popp.items():
+				n += self._store_rows_for(store, list(global_poppset), ret, os.path.basename(runfile), t, include_deduced=False)
+			store.add_events(self.calls_to_update_deployment[n_calls_before:], t=t, source=os.path.basename(runfile))
+			store.mark_source(runfile, n)
+		calls = self.ae.check_info_consistent()
+		n_calls_before = len(self.calls_to_update_deployment)
+		self.check_update_calls_to_update_deployment(calls)
+		self.check_update_deployment_upon_modify()
+		store.add_events(self.calls_to_update_deployment[n_calls_before:], source='check_info_consistent')
+		self._store_save_parser_state(store)
+		store.close()
+		if os.path.exists(tmpfn):
+			os.remove(tmpfn)
 
 	def check_update_calls_to_update_deployment(self, calls_to_update_deployment):
 		for call in calls_to_update_deployment:
@@ -980,6 +1266,8 @@ class RealWorld_Measure_Wrapper:
 
 	def load_and_add_info(self, popp_lat_fn):
 		ret = {} ## output is global poppset -> ug -> popp
+		_min_edge_conf = _of.env_float('SCULPTOR_ONNET_MIN_EDGE_CONFIDENCE')
+		_meta = getattr(getattr(self, 'ae', None), 'last_parse_meta', {})
 		uid_to_popps = {}
 		pref_to_uid = {}
 		tmp_parse_by_ug = {}
@@ -1009,6 +1297,11 @@ class RealWorld_Measure_Wrapper:
 				try:
 					ug = self.ip_to_ug[client_dst]
 				except KeyError:
+					continue
+				if ug not in self.ug_perfs and not _of.legacy('deleted_ug_row'):
+					# [onnet r2 #25] the parser deleted this UG while parsing a LATER prefix of the
+					# same measurement, after writing this row; ip_to_ug is only refreshed afterwards.
+					# Was a KeyError on self.ug_perfs[ug] three lines below.
 					continue
 				uid = pref_to_uid[pref]
 				popps_this_experiment = uid_to_popps[uid]
@@ -1079,6 +1372,17 @@ class RealWorld_Measure_Wrapper:
 				##
 				winning_popp = self.infer_ingress(possible_popps, ug, rtt)
 				ret[global_popp_set][ug] = winning_popp
+				self.knowledge_version = getattr(self, 'knowledge_version', 0) + 1
+
+				if _min_edge_conf is not None:
+					# [onnet r2] SCULPTOR_ONNET_MIN_EDGE_CONFIDENCE: a low-confidence inference still
+					# answers THIS advertisement (exact-hit cache below) but adds no preference edges,
+					# so it cannot poison later deductions
+					_ah = popps_to_hash(global_popp_set)
+					_confs = [_meta[_ah, c][1] for c in self.ug_to_ip.get(ug, []) if (_ah, c) in _meta]
+					if len(_confs) > 0 and min(_confs) < _min_edge_conf:
+						self.low_confidence_rows.setdefault(_ah, set()).add(ug)
+						continue
 
 				# if is_interesting_ug(ug):
 				# 	print("{} {} {} {}".format(self.ug_to_ip[ug], len(global_popp_set), get_intersection(global_popp_set,self.ug_perfs[ug]), winning_popp))
@@ -1120,7 +1424,9 @@ class RealWorld_Measure_Wrapper:
 
 	def reload_info(self, **kwargs):
 		### Bootstrap information about priorities that we know from previous experiments / measurements
-		
+		if _ms.enabled() and not kwargs.get('force_legacy_replay', False):
+			return self.reload_info_from_store(**kwargs)
+
 		self.calls_to_update_deployment = []
 		uid = 0 
 		actives = {}
@@ -1130,16 +1436,28 @@ class RealWorld_Measure_Wrapper:
 
 		match_patterns = kwargs.get('match_file_patterns', ['tmp_ripe_results*.pkl'])
 
+		# [onnet r2 #14] the replay scratch file was 'tmp.txt' in the current directory, shared by
+		# every process replaying at the same time; use a private one and remove it afterwards
+		if _of.legacy('shared_tmp_txt'):
+			tmpfn = 'tmp.txt'
+		else:
+			_fd, tmpfn = _tempfile.mkstemp(prefix='sculptor_replay_', suffix='.txt')
+			os.close(_fd)
+		self.reload_stats = {'store_dirs': 0, 'replayed_dirs': 0, 'replayed_files': 0, 'obs': 0}
 		for rundir in self.past_rundirs:
-			self.check_load_ae()
 			for match_pattern in match_patterns:
 				these_runfiles = sorted(glob.glob(os.path.join(rundir, match_pattern)))
 				print("Loading information from {} runfiles in {}".format(len(these_runfiles), rundir))
+				if len(these_runfiles) > 0:
+					# [onnet r2] build the testbed object only when there is something to replay
+					self.check_load_ae()
+					self.reload_stats['replayed_dirs'] += 1
 				for runfile in these_runfiles:
-					all_calls_update_deployment = all_calls_update_deployment + self.ae.load_all_info(runfile, 'tmp.txt')
+					self.reload_stats['replayed_files'] += 1
+					all_calls_update_deployment = all_calls_update_deployment + self.ae.load_all_info(runfile, tmpfn)
 					called_ae = True
 
-					this_ug_to_popp = self.load_and_add_info('tmp.txt')
+					this_ug_to_popp = self.load_and_add_info(tmpfn)
 					for global_poppset, ret in this_ug_to_popp.items():
 						routed_through_ingress[uid] = ret
 						actives[uid] = global_poppset
@@ -1153,6 +1471,8 @@ class RealWorld_Measure_Wrapper:
 			self.check_update_calls_to_update_deployment(calls_to_update_deployment)
 			self.check_update_deployment_upon_modify()
 
+		if tmpfn != 'tmp.txt' and os.path.exists(tmpfn):
+			os.remove(tmpfn)
 
 		return routed_through_ingress, actives, self.calls_to_update_deployment
 
@@ -1175,9 +1495,17 @@ class RIPE_Atlas_Utilities:
 			probes_fn = 'active_probes_20240331.json'
 		elif self.deployment_of_interest == 'actual_third_prototype':
 			probes_fn = 'active_probes_20240426.json'
+		else:
+			# [onnet] was an UnboundLocalError two lines below (e.g. for actual_first_prototype)
+			raise ValueError("No RIPE Atlas probe snapshot is configured for deployment {!r}".format(self.deployment_of_interest))
 
 		### From here: https://ftp.ripe.net/ripe/atlas/probes/archive
-		for row in json.load(open(os.path.join(CACHE_DIR, probes_fn),'r'))['objects']:
+		# [onnet r2 #18] remove_probe() calls init_vars() once per removed probe; parse the snapshot once
+		if getattr(self, '_probe_rows_fn', None) != probes_fn or _of.legacy('probe_json_reread'):
+			self._probe_rows = json.load(open(os.path.join(CACHE_DIR, probes_fn),'r'))['objects']
+			self._probe_rows_fn = probes_fn
+			self.n_probe_json_loads = getattr(self, 'n_probe_json_loads', 0) + 1
+		for row in self._probe_rows:
 			if row['address_v4'] is None or row['status_name'] != "Connected": continue
 
 			probe_id = int(row['id'])

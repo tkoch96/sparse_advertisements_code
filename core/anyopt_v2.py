@@ -112,6 +112,11 @@ class Anyopt_v2_Adv_Solver(Optimal_Adv_Wrapper):
 			ok = np.isfinite(best)
 			return float(-np.sum(best[ok] * self.ug_vols[ok]) / np.sum(self.ug_vols[ok]))
 		def score(advs):
+			# [onnet r4] optional hook: learn the catchments of a whole list of candidates in one
+			# batch (ten per testbed round) before scoring them one by one. Absent by default.
+			_pf = getattr(self, '_prefetch_hook', None)
+			if _pf is not None:
+				_pf([threshold_a(a) for a in advs])
 			if not self.capacity_aware:
 				return [uncap_score(threshold_a(a)) for a in advs]
 			return [float(r) for r in self.get_ground_truth_latency_benefit_mp(advs, dep)]

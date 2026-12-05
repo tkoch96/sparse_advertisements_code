@@ -1,0 +1,166 @@
+{
+ "r3x_fill": {
+  "run": {
+   "error": null,
+   "iters": 152,
+   "n_ug": 972,
+   "n_ug_end": 972,
+   "n_popps": 224,
+   "n_prefixes": 12,
+   "solve_wall_s": 925.09,
+   "testbed_calls": 14,
+   "advs_per_call": [
+    20,
+    10,
+    20,
+    20,
+    20,
+    10,
+    10,
+    20,
+    10,
+    20,
+    10,
+    10,
+    20,
+    10
+   ],
+   "implicit_calls": 1,
+   "wrong_rows": 0,
+   "rows": 195333,
+   "objective_first_last": [
+    36.462603,
+    31.586994
+   ],
+   "invariants_ok": false,
+   "summary": {
+    "real_measurement_calls": 14,
+    "advertisements_measured": 210,
+    "adv_rounds": 21,
+    "atlas_traceroutes": 44708,
+    "pings": 44708,
+    "announce_cmds": 1265,
+    "testbed_hours": 78.555,
+    "hours_rfd_wait": 6.645,
+    "hours_propagation": 2.1,
+    "hours_pinger": 8.801,
+    "hours_atlas_wait": 0.0,
+    "hours_other": 60.756,
+    "hours_compute": 0.253,
+    "hours_by_category": {
+     "wrapper_pause": 0.0778,
+     "announce_cmd": 1.4056,
+     "settle": 1.75,
+     "propagation": 0.35,
+     "rfd_prefix_wait": 6.6454,
+     "rfd_as_wait": 0.0,
+     "atlas_create": 1.0972,
+     "atlas_wait": 0.0,
+     "atlas_fetch": 0.175,
+     "pinger": 8.6556,
+     "vpn_latency": 0.1458,
+     "withdraw": 0.0,
+     "credit_wait": 58.0,
+     "fault_retry": 0.0,
+     "compute": 0.2529
+    },
+    "calls_by_role": {
+     "driver": 14
+    },
+    "atlas_max_per_day": 14705,
+    "faults_fired": {
+     "atlas_daily_cap": 58
+    },
+    "unmeasured_advertisements": 0
+   }
+  },
+  "scenarios": {
+   "as run (2024 flow)": {
+    "total_hours": 78.555,
+    "adv_rounds": 21,
+    "advertisements_measured": 210,
+    "atlas_traceroutes": 44708,
+    "atlas_max_per_day": 14705,
+    "hours_by_category": {
+     "wrapper_pause": 0.0778,
+     "announce_cmd": 1.4056,
+     "settle": 1.75,
+     "propagation": 0.35,
+     "rfd_prefix_wait": 6.6454,
+     "rfd_as_wait": 0.0,
+     "atlas_create": 1.0972,
+     "atlas_wait": 0.0,
+     "atlas_fetch": 0.175,
+     "pinger": 8.6556,
+     "vpn_latency": 0.1458,
+     "withdraw": 0.0,
+     "credit_wait": 58.0,
+     "fault_retry": 0.0,
+     "compute": 0.2529
+    },
+    "unmeasured_advertisements": 0,
+    "never_measured": 0,
+    "faults_fired": {
+     "atlas_daily_cap": 58
+    },
+    "calls_replayed": 14
+   },
+   "25% of clients per request": {
+    "total_hours": 20.913,
+    "adv_rounds": 21,
+    "advertisements_measured": 210,
+    "atlas_traceroutes": 11838,
+    "atlas_max_per_day": 11838,
+    "hours_by_category": {
+     "wrapper_pause": 0.0778,
+     "announce_cmd": 1.4056,
+     "settle": 1.75,
+     "propagation": 0.35,
+     "rfd_prefix_wait": 7.809,
+     "rfd_as_wait": 0.0,
+     "atlas_create": 0.2917,
+     "atlas_wait": 0.0,
+     "atlas_fetch": 0.175,
+     "pinger": 8.6556,
+     "vpn_latency": 0.1458,
+     "withdraw": 0.0,
+     "credit_wait": 0.0,
+     "fault_retry": 0.0,
+     "compute": 0.2529
+    },
+    "unmeasured_advertisements": 0,
+    "never_measured": 0,
+    "faults_fired": {},
+    "calls_replayed": 14
+   },
+   "no cap, damping 60 min": {
+    "total_hours": 20.913,
+    "adv_rounds": 21,
+    "advertisements_measured": 210,
+    "atlas_traceroutes": 44708,
+    "atlas_max_per_day": 44708,
+    "hours_by_category": {
+     "wrapper_pause": 0.0778,
+     "announce_cmd": 1.4056,
+     "settle": 1.75,
+     "propagation": 0.35,
+     "rfd_prefix_wait": 7.809,
+     "rfd_as_wait": 0.0,
+     "atlas_create": 0.2917,
+     "atlas_wait": 0.0,
+     "atlas_fetch": 0.175,
+     "pinger": 8.6556,
+     "vpn_latency": 0.1458,
+     "withdraw": 0.0,
+     "credit_wait": 0.0,
+     "fault_retry": 0.0,
+     "compute": 0.2529
+    },
+    "unmeasured_advertisements": 0,
+    "never_measured": 0,
+    "faults_fired": {},
+    "calls_replayed": 14
+   }
+  }
+ }
+}

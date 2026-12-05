@@ -1,0 +1,109 @@
+{
+ "error": null,
+ "wall_s": 19.89,
+ "iters_requested": 30,
+ "n_ug": 60,
+ "n_popps": 12,
+ "n_prefixes": 4,
+ "path_measures": 3,
+ "driver_maxrss_mb": 430.4,
+ "timers": {
+  "Optimal_Adv_Wrapper.calculate_ground_truth_ingress": {
+   "calls": 58,
+   "wall_s": 10.507
+  },
+  "Optimal_Adv_Wrapper.check_update_calls_to_update_deployment": {
+   "calls": 21,
+   "wall_s": 10.295
+  },
+  "Optimal_Adv_Wrapper.check_update_deployment_upon_modify": {
+   "calls": 21,
+   "wall_s": 10.295
+  },
+  "Optimal_Adv_Wrapper.measure_ingresses": {
+   "calls": 3,
+   "wall_s": 3.426
+  },
+  "RealWorld_Measure_Wrapper.measure_advs": {
+   "calls": 18,
+   "wall_s": 0.222
+  },
+  "Optimal_Adv_Wrapper.compute_one_per_peering_solution": {
+   "calls": 24,
+   "wall_s": 0.151
+  },
+  "Advertisement_Experiments_Wrapper.conduct_measurements_to_prefix_popps_ripe": {
+   "calls": 3,
+   "wall_s": 0.15
+  },
+  "Optimal_Adv_Wrapper.update_deployment": {
+   "calls": 2,
+   "wall_s": 0.07
+  },
+  "Optimal_Adv_Wrapper.get_realworld_measure_wrapper": {
+   "calls": 3,
+   "wall_s": 0.066
+  },
+  "RealWorld_Measure_Wrapper.check_update_deployment_upon_modify": {
+   "calls": 21,
+   "wall_s": 0.034
+  },
+  "Advertisement_Experiments_Wrapper.parse_from_results_fn": {
+   "calls": 3,
+   "wall_s": 0.025
+  },
+  "Optimal_Adv_Wrapper.update_parent_tracker_workers": {
+   "calls": 7,
+   "wall_s": 0.025
+  },
+  "Optimal_Adv_Wrapper.enforce_measured_prefs": {
+   "calls": 6,
+   "wall_s": 0.018
+  },
+  "RealWorld_Measure_Wrapper.limit_potential_popps": {
+   "calls": 858,
+   "wall_s": 0.011
+  },
+  "RealWorld_Measure_Wrapper.load_and_add_info": {
+   "calls": 3,
+   "wall_s": 0.006
+  },
+  "RealWorld_Measure_Wrapper.reload_info": {
+   "calls": 3,
+   "wall_s": 0.001
+  },
+  "Advertisement_Experiments_Wrapper.init_ae": {
+   "calls": 1,
+   "wall_s": 0.0
+  }
+ },
+ "testbed": {
+  "real_measurement_calls": 3,
+  "advertisements_measured": 9,
+  "adv_rounds": 3,
+  "atlas_traceroutes": 286,
+  "pings": 286,
+  "testbed_hours": 1.722,
+  "hours_rfd_wait": 1.217,
+  "hours_propagation": 0.125,
+  "hours_pinger": 0.364,
+  "hours_atlas_wait": 0.0,
+  "hours_other": 0.017,
+  "calls_by_role": {
+   "driver": 3
+  }
+ },
+ "ledger_calls_by_role": {
+  "driver": 3
+ },
+ "wrapper_state": {
+  "catchment_rows": 536,
+  "catchment_wrong": 0,
+  "pref_edges": 607,
+  "pref_edges_wrong": 0
+ },
+ "parent_tracker": {
+  "parent_tracker_entries": 0,
+  "parent_tracker_wrong": 0
+ }
+}

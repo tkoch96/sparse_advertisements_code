@@ -22,6 +22,7 @@ clears the cache grows to multi-GB across the full eval pipeline.
 """
 import numpy as np, time, tqdm, multiprocessing
 from core import compact_dep as _compact_dep
+from core import onnet_flags as _of
 np.setbufsize(262144*8)
 np.set_printoptions(precision=5)
 from helpers.constants import *
@@ -46,7 +47,7 @@ _OPP_SOLN_MEMO = {}
 class Optimal_Adv_Wrapper:
 	### Wrapper class for all solutions to finding optimal advertisements
 	def __init__(self, deployment, lambduh=0, verbose=True, gamma=0, **kwargs):
-		self.solution_type = "None"
+		self.solution_type = kwargs.pop('_onnet_solution_type', "None")
 		self.verbose = verbose
 		self.ts_loop = time.time()
 		self.advertisement_cost = self.l1_norm
@@ -64,9 +65,17 @@ class Optimal_Adv_Wrapper:
 
 		self.calc_cache = Calc_Cache()
 
+		# [onnet r2] RELOAD_ONCE: the constructor's update_deployment() builds the measurement
+		# wrapper before the run dir is known (it then reloads the seed dirs with no run dir, and
+		# everything is reloaded again as soon as the run dir is set). Build it once, afterwards.
+		self._onnet_defer_rw = (_of.fast('RELOAD_ONCE') and not deployment.get('simulated', True))
 		self.update_deployment(deployment)	
 
 		self.set_save_run_dir(**kwargs)
+		if self._onnet_defer_rw:
+			self._onnet_defer_rw = False
+			if not hasattr(self, 'rw_measure_wrapper'):
+				self.get_realworld_measure_wrapper()
 
 		self.compute_one_per_peering_solution()
 
@@ -143,6 +152,16 @@ class Optimal_Adv_Wrapper:
 		except AttributeError:
 			# not initialized yet
 			pass
+		if not getattr(self, 'simulated', True) and not hasattr(self, 'worker_i') \
+				and len(getattr(self, 'parent_tracker', {})) > 0 and not _of.legacy('clear_caches_drops_shipped'):
+			# [onnet r2] real mode: the line above also emptied calc_cache['parents_on'], the copy
+			# of the learned preferences that is shipped to workers, while self.parent_tracker
+			# kept them. Preferences measured on the testbed are not a cache; put them back.
+			parents_on = self.calc_cache.all_caches['parents_on']
+			for (ug, beaten, routed), on in self.parent_tracker.items():
+				if on:
+					parents_on.setdefault(ug, {})[beaten, routed] = None
+			self.update_parent_tracker_workers()
 
 	def clear_new_measurement_caches(self):
 		self.calc_cache.clear_new_measurement_caches()
@@ -231,7 +250,9 @@ class Optimal_Adv_Wrapper:
 			'one_per_peering': 'None',
 		}
 		if self.solution_type != solution_type_to_need_load[solution_type]:
-			self.get_realworld_measure_wrapper(**kwargs)
+			if not _of.fast('RELOAD_ONCE'):
+				self.get_realworld_measure_wrapper(**kwargs)
+			# [onnet r2] else: the call above reloads for the OLD solution type and is discarded
 			self.solution_type = solution_type_to_need_load[solution_type]
 			self.get_realworld_measure_wrapper(**kwargs)
 
@@ -500,7 +521,10 @@ class Optimal_Adv_Wrapper:
 		if anycast_catchments is not None: ## We possibly don't know them
 			anycast_catchments = self.convert_rti_to_pseudo_ugs({0:anycast_catchments})[0]
 			from core.deployment_setup import get_link_capacities_actual_deployment
-			self.link_capacities_by_popp = get_link_capacities_actual_deployment(self.output_deployment(), anycast_catchments)
+			# [onnet r2] the two debugging PDFs this writes were drawn on every call (0.4-0.5 s each
+			# time, once per ground-truth call). Now only with SCULPTOR_ONNET_CAPACITY_FIGS=1.
+			self.link_capacities_by_popp = get_link_capacities_actual_deployment(self.output_deployment(), anycast_catchments,
+				verb=(os.environ.get('SCULPTOR_ONNET_CAPACITY_FIGS', '0') == '1'))
 
 	def _opp_solution_fingerprint(self):
 		"""Content key for the SCULPTOR_OPP_ONCE memo: every input that
@@ -612,6 +636,11 @@ class Optimal_Adv_Wrapper:
 		self.ugs = sorted(list(self.ug_perfs))
 		self.ug_perfs = {ug:self.ug_perfs[ug] for ug in self.ugs}
 		self.ug_to_vol = {ug:self.ug_to_vol[ug] for ug in self.ugs}
+		if getattr(self, 'ug_to_bulk_vol', None) is not None:
+			# [onnet] bulk volumes (added after 2024) were not pruned with the UGs: the next
+			# worker (re)start died in update_deployment with KeyError on a deleted UG
+			self.ug_to_bulk_vol = {ug:self.ug_to_bulk_vol[ug] for ug in self.ugs}
+			self.whole_deployment_ug_to_bulk_vol = self.ug_to_bulk_vol
 		self.n_ug = len(self.ugs)
 		self.ug_to_ind = {ug:i for i,ug in enumerate(self.ugs)}
 		self.ug_to_ip = {ug:self.ug_to_ip[ug] for ug in self.ugs}
@@ -633,7 +662,10 @@ class Optimal_Adv_Wrapper:
 			# print("Pre opt modify: {}".format(self.optimization_advertisement.shape))
 			pre_on = {}
 			for prefix_i in range(self.optimization_advertisement.shape[1]):
-				pre_on[prefix_i] = list(get_intersection([self.popps[poppi] for poppi in np.where(self.optimization_advertisement[:,prefix_i])[0]], new_popps))
+				# [onnet r2 #16] "on" must mean above the threshold: np.where(x) is "non-zero", which
+				# counted the freshly inserted 0.45 row as on and tripped the assert below
+				_on = (lambda col: np.where(col)[0]) if _of.legacy('np_ones_shape') else (lambda col: np.where(col > ADVERTISEMENT_THRESHOLD)[0])
+				pre_on[prefix_i] = list(get_intersection([self.popps[poppi] for poppi in _on(self.optimization_advertisement[:,prefix_i])], new_popps))
 			for remove_poppi in sorted(removed_popps_inds, reverse=True): ## have to go back to front so indices stay consistent
 				# print("Removing: {} ({}) ".format(remove_poppi, self.popps[remove_poppi]))
 				self.optimization_advertisement = np.concatenate([self.optimization_advertisement[0:remove_poppi,:], self.optimization_advertisement[remove_poppi+1:,:]], axis=0)
@@ -641,11 +673,11 @@ class Optimal_Adv_Wrapper:
 
 			for added_poppi in sorted(added_popps_inds): ## have to go front to back so indices stay consistent
 				# print("Adding: {} ({})".format(added_poppi, new_popps[added_poppi]))
-				self.optimization_advertisement = np.concatenate([self.optimization_advertisement[0:added_poppi,:], .45*np.ones(1,self.n_prefixes), self.optimization_advertisement[added_poppi:,:]], axis=0)
-				self.last_advertisement = np.concatenate([self.last_advertisement[0:added_poppi,:], .45*np.ones(1,self.n_prefixes), self.last_advertisement[added_poppi:,:]], axis=0)
+				self.optimization_advertisement = np.concatenate([self.optimization_advertisement[0:added_poppi,:], (.45*np.ones(1,self.n_prefixes) if _of.legacy('np_ones_shape') else .45*np.ones((1,self.n_prefixes))), self.optimization_advertisement[added_poppi:,:]], axis=0)
+				self.last_advertisement = np.concatenate([self.last_advertisement[0:added_poppi,:], (.45*np.ones(1,self.n_prefixes) if _of.legacy('np_ones_shape') else .45*np.ones((1,self.n_prefixes))), self.last_advertisement[added_poppi:,:]], axis=0)
 			post_on = {}
 			for prefix_i in range(self.optimization_advertisement.shape[1]):
-				post_on[prefix_i] = list([new_popps[poppi] for poppi in np.where(self.optimization_advertisement[:,prefix_i])[0]])
+				post_on[prefix_i] = list([new_popps[poppi] for poppi in _on(self.optimization_advertisement[:,prefix_i])])
 				this_pre_on = sorted(pre_on[prefix_i])
 				this_post_on = sorted(post_on[prefix_i])
 				amb = get_difference(this_pre_on, this_post_on)
@@ -786,7 +818,14 @@ class Optimal_Adv_Wrapper:
 		### Main thread
 		with open(os.path.join(LOG_DIR, 'main_thread_log-{}.txt'.format(self.dpsize)),'w') as f:
 			pass
-		self.parent_tracker = {}
+		if _of.legacy('parent_tracker_wipe'):
+			self.parent_tracker = {}
+		else:
+			# [onnet r2] this used to be `self.parent_tracker = {}`: every rebuild threw away the
+			# driver's learned preferences (they are saved in state-N.pkl and restored on hot start)
+			# while calc_cache['parents_on'] -- what workers are fed -- kept them, including entries
+			# for UGs/ingresses that no longer exist. Keep both, pruned to what still exists.
+			self._prune_parent_tracker()
 
 		self.compute_one_per_peering_solution()
 		
@@ -804,11 +843,50 @@ class Optimal_Adv_Wrapper:
 		self.all_lb_calls_results = []
 		self.deployment = self.output_deployment()
 
+	def _prune_parent_tracker(self):
+		def ok(ug, beaten, routed):
+			perfs = self.ug_perfs.get(ug) if hasattr(self.ug_perfs, 'get') else None
+			return perfs is not None and beaten in perfs and routed in perfs
+		self.parent_tracker = {k: v for k, v in getattr(self, 'parent_tracker', {}).items() if ok(*k)}
+		parents_on = self.calc_cache.all_caches['parents_on']
+		for ug in list(parents_on):
+			kept = {k: None for k in parents_on[ug] if ok(ug, k[0], k[1])}
+			if kept:
+				parents_on[ug] = kept
+			else:
+				del parents_on[ug]
+
+	def update_workers_after_edit(self):
+		"""[onnet r2] The deployment was edited by the measurement parser. Default: the original
+		restart_workers() (kill, sleep 5, start, sleep 5). SCULPTOR_ONNET_INPLACE_WORKER_UPDATE=1:
+		push the new deployment to the LIVE actors with the same 'update_deployment' full re-init the
+		solve loop's worker-refresh valve uses, then re-push iteration, training mode and the parent
+		tracker. No actor is killed."""
+		self.n_worker_updates_after_edit = getattr(self, 'n_worker_updates_after_edit', 0) + 1
+		wm = self.get_worker_manager()
+		if wm is None or not _of.fast('INPLACE_WORKER_UPDATE'):
+			if wm is not None:
+				self.n_worker_restarts = getattr(self, 'n_worker_restarts', 0) + 1
+			return self.restart_workers()
+		dep = self.output_deployment()
+		wm.update_worker_deployments(dep)
+		wm.sync_respawn_state(dep, self.get_init_kwa())
+		for _cmd in (('set_iter', getattr(self, 'iter', 0)), ('set_training_mode', getattr(self, '_in_training', True))):
+			try:
+				wm.send_receive_workers(pickle.dumps(_cmd))
+			except Exception:
+				import traceback; traceback.print_exc()
+		self.update_parent_tracker_workers()
+
 	def restart_workers(self):
 		try:
 			wm = self.get_worker_manager()
 		except AttributeError:
 			# No worker manager, no problem
+			return
+		if wm is None:
+			# [onnet] get_worker_manager() returns None (it no longer raises) before
+			# set_worker_manager(); was an AttributeError on None.deployment
 			return
 		wm.deployment = self.output_deployment()
 		wm.stop_workers()
@@ -1157,7 +1235,11 @@ class Optimal_Adv_Wrapper:
 				pass
 			self.parent_tracker = {}
 			if not self.simulated:
+				self.calc_cache.all_caches['parents_on'] = type(self.calc_cache.all_caches['parents_on'])() \
+					if not hasattr(self.calc_cache.all_caches['parents_on'], 'name') else self.calc_cache._fresh_caches()['parents_on']
 				try:
+					if _of.fast('RELOAD_ONCE'):
+						self._rw_kept = self.rw_measure_wrapper
 					del self.rw_measure_wrapper
 				except AttributeError:
 					pass
@@ -1623,11 +1705,39 @@ class Optimal_Adv_Wrapper:
 				args = call[1:]
 				getattr(self, call[0])(*args)
 			self.check_update_deployment_upon_modify()
-			self.restart_workers()
+			self.update_workers_after_edit()
+		elif os.environ.get('SCULPTOR_ONNET_SKIP_NOOP_MODIFY', '0') == '1':
+			# [onnet] round-1 switch, kept: never rebuild when nothing was edited. Unlike
+			# REBUILD_ON_CHANGE below it also skips the link-capacity refresh.
+			return
+		elif _of.fast('REBUILD_ON_CHANGE'):
+			# [onnet r2] nothing was edited. The only other input of the rebuild below that can
+			# have changed is the anycast catchment (link capacities are derived from it once it
+			# is known), so rebuild only when that changed.
+			if not self._anycast_catchments_changed():
+				return
 		self.check_update_deployment_upon_modify()
+
+	def _anycast_catchments_changed(self):
+		rw = self.rw_measure_wrapper
+		version = (id(rw), getattr(rw, 'knowledge_version', None))
+		if version[1] is not None and version == getattr(self, '_anycast_checked_version', None):
+			return False      # nothing new was learned since the last look
+		self._anycast_checked_version = version
+		catch = rw.get_catchments(self.popps, quiet=True)
+		sig = None if catch is None else tuple(sorted(catch.items()))
+		changed = (sig != getattr(self, '_anycast_catchment_sig', ('never',)))
+		self._anycast_catchment_sig = sig
+		return changed
+
+	def _rw_reload_key(self, srd, prds, dep):
+		return (srd, tuple(prds), len(dep['ugs']), len(dep['popps']),
+			hash(tuple(sorted((ug, tuple(sorted(dep['ug_perfs'][ug]))) for ug in dep['ugs']))),
+			hash(tuple(sorted((ug, tuple(dep['ug_to_ip'][ug])) for ug in dep['ugs']))))
 
 	def get_realworld_measure_wrapper(self, **kwargs):
 		if self.simulated: return
+		if getattr(self, '_onnet_defer_rw', False): return
 
 		## Useful to bootstrap from past runs, but could lead to false understandings of convergence time
 		if self.dpsize == 'actual_first_prototype':
@@ -1636,7 +1746,13 @@ class Optimal_Adv_Wrapper:
 			info_prds = list([os.path.join(d, self.solution_type) for d in ['1712535530-actual_second_prototype-sparse']])
 		elif self.dpsize == 'actual_third_prototype':
 			info_prds = list([os.path.join(d, self.solution_type) for d in ['1712535530-actual_second_prototype-sparse','1713752460-actual_second_prototype-sparse']])
-			
+		else:
+			# [onnet] any other non-simulated deployment (e.g. the fake-testbed one): no hardcoded
+			# seed runs. Was a NameError on info_prds.
+			info_prds = []
+		if os.environ.get('SCULPTOR_ONNET_SEED_RUNDIRS') is not None:
+			# [onnet] comma list of run dirs (relative to RUN_DIR) to bootstrap from, instead of the hardcoded ones
+			info_prds = [os.path.join(d, self.solution_type) for d in os.environ['SCULPTOR_ONNET_SEED_RUNDIRS'].split(',') if d]
 		base_save_run_dirs = list([os.path.join(RUN_DIR, prd) for prd in info_prds])
 
 		try:
@@ -1651,7 +1767,22 @@ class Optimal_Adv_Wrapper:
 		except AttributeError:
 			dep = self.output_deployment()
 		from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
-		self.rw_measure_wrapper = RealWorld_Measure_Wrapper(srd, dep, past_rundirs=prds)
+		_reuse = False
+		if _of.fast('RELOAD_ONCE') and not hasattr(self, 'worker_i'):
+			# [onnet r2] same run dirs and same deployment as the wrapper we already hold: keep it
+			# (it already contains everything a replay / store load would rebuild, plus what was
+			# measured since) instead of re-reading every past measurement.
+			_key = self._rw_reload_key(srd, prds, dep)
+			_old = getattr(self, '_rw_kept', None) or getattr(self, 'rw_measure_wrapper', None)
+			_reuse = (_old is not None and getattr(_old, '_reload_key', None) == _key and not kwargs)
+			self._rw_kept = None
+		if _reuse:
+			self.rw_measure_wrapper = _old
+			self.n_rw_reuses = getattr(self, 'n_rw_reuses', 0) + 1
+		else:
+			self.rw_measure_wrapper = RealWorld_Measure_Wrapper(srd, dep, past_rundirs=prds)
+			if _of.fast('RELOAD_ONCE') and not hasattr(self, 'worker_i'):
+				self.rw_measure_wrapper._reload_key = _key
 		try:
 			self.worker_i
 			return
@@ -1667,7 +1798,10 @@ class Optimal_Adv_Wrapper:
 				self.og_ugs_to_new_ugs[og_ug].append(ug)
 			except KeyError:
 				self.og_ugs_to_new_ugs[og_ug] = [ug]
-		routed_through_ingress, actives, calls_to_update_deployment = self.rw_measure_wrapper.reload_info(**kwargs)
+		if _reuse:
+			routed_through_ingress, actives, calls_to_update_deployment = self.rw_measure_wrapper.known_catchments()
+		else:
+			routed_through_ingress, actives, calls_to_update_deployment = self.rw_measure_wrapper.reload_info(**kwargs)
 		## Convert to using pseudo-UGs
 		converted_ret_routed_through_ingress = {}
 		for prefix_i,this_routed_through_ingress in routed_through_ingress.items():
@@ -1811,7 +1945,25 @@ class Optimal_Adv_Wrapper:
 					continue
 				cols_to_measure.append((prefix_i, this_actives))
 
+			_n_real_cols = a.shape[1]
+			_extra_cols = {}
+			if len(cols_to_measure) > 0 and _of.fast('FILL_ROUND') and not hasattr(self, 'worker_i'):
+				# [onnet r2] a testbed round carries up to 10 advertisements for the same damping
+				# wait. If this call goes to the testbed anyway, fill the unused prefix slots with
+				# the advertisements the optimiser is most likely to ask for next: the current
+				# columns with the entry closest to the on/off threshold flipped.
+				_extra_cols = self._speculative_columns(a, cols_to_measure)
+				cols_to_measure = cols_to_measure + [(k, v) for k, v in _extra_cols.items()]
+				for k, v in _extra_cols.items():
+					actives[k] = v
 			if len(cols_to_measure) > 0:
+				if os.environ.get('SCULPTOR_ONNET_WORKER_GUARD', '0') == '1' and hasattr(self, 'worker_i'):
+					# [onnet] opt-in guard: a Ray worker must never start a real measurement
+					_need = self.rw_measure_wrapper.check_need_measure(cols_to_measure)
+					if len(_need) > 0:
+						raise RuntimeError("worker {} would launch a real measurement of {} advertisement(s)".format(
+							self.worker_i, len(_need)))
+				_n_tb0 = getattr(self.rw_measure_wrapper, 'n_testbed_calls', 0)
 				### output is routed_through_ingress (prefix_i -> ug -> poppi)
 				ret_routed_through_ingress, calls_to_update_deployment = self.rw_measure_wrapper.measure_advs(cols_to_measure, **kwargs)
 				ret_routed_through_ingress = self.convert_rti_to_pseudo_ugs(ret_routed_through_ingress)
@@ -1821,9 +1973,72 @@ class Optimal_Adv_Wrapper:
 				for prefix_i, this_routed_through_ingress in ret_routed_through_ingress.items():
 					## Actives may have changed, recompute
 					actives[prefix_i] = get_intersection(actives[prefix_i], self.popps)
-					routed_through_ingress[prefix_i] = this_routed_through_ingress
+					# [onnet] the measurement layer can return (and keeps cached) UGs that the parser
+					# deleted during this very measurement, e.g. a UG answered by deduction for one
+					# prefix whose only client was dropped while parsing another. Downstream LP code
+					# indexes whole_deployment_ug_to_ind[ug] and died with KeyError.
+					routed_through_ingress[prefix_i] = {ug: popp for ug, popp in this_routed_through_ingress.items()
+						if ug in self.ug_perfs and popp in self.ug_perfs[ug]}
+				_went_to_testbed = getattr(self.rw_measure_wrapper, 'n_testbed_calls', 0) > _n_tb0
+				if len(calls_to_update_deployment) > 0 and not kwargs.get('dont_update_deployment', False) \
+						and not _of.legacy('stale_cache_rows'):
+					# [onnet r2 #22] the parser edited the deployment during this call: the trivial
+					# (one-ingress) columns above were filled in BEFORE it and may name deleted UGs
+					for prefix_i in list(routed_through_ingress):
+						routed_through_ingress[prefix_i] = {ug: popp for ug, popp in routed_through_ingress[prefix_i].items()
+							if ug in self.ug_perfs and popp in self.ug_perfs[ug]}
+				_enforce_now = (_went_to_testbed and _of.fast('ENFORCE_ON_MEASURE') and not hasattr(self, 'worker_i'))
+				if _enforce_now:
+					# [onnet r2] new facts were just measured: record them in the parent tracker and
+					# ship them to workers HERE. Otherwise that only happens when the caller is
+					# measure_ingresses(); ground-truth evaluations of an advertisement the solver
+					# chose not to measure also reach the testbed, and their results stayed in the
+					# measurement wrapper only.
+					_m = {k: routed_through_ingress[k] for k, _ in cols_to_measure if k in routed_through_ingress}
+					self.enforce_measured_prefs(_m, {k: actives[k] for k in _m})
+					self.n_enforce_on_measure = getattr(self, 'n_enforce_on_measure', 0) + 1
+				if len(_extra_cols) > 0:
+					# speculative columns: learn from them, do not return them
+					_x_rti = {k: routed_through_ingress.pop(k) for k in list(routed_through_ingress) if k >= _n_real_cols}
+					_x_act = {k: actives.pop(k) for k in list(actives) if k >= _n_real_cols}
+					if len(_x_rti) > 0 and not _enforce_now:
+						self.enforce_measured_prefs(_x_rti, _x_act)
+			for k in [k for k in actives if k >= _n_real_cols]:
+				del actives[k]
 
 		return routed_through_ingress, actives
+
+	def _speculative_columns(self, a, cols_to_measure, round_size=10):
+		need = self.rw_measure_wrapper.check_need_measure(cols_to_measure)
+		if len(need) == 0:
+			return {}       # nothing goes to the testbed: no free slots to fill
+		spare = (-len(need)) % round_size
+		cont = getattr(self, 'optimization_advertisement', None)
+		if spare == 0 or cont is None or np.shape(cont) != np.shape(a):
+			return {}
+		self.n_speculative_rounds = getattr(self, 'n_speculative_rounds', 0) + 1
+		have = set(tuple(sorted(popps)) for _, popps in cols_to_measure)
+		out = {}
+		dist = np.abs(np.asarray(cont, dtype=float) - ADVERTISEMENT_THRESHOLD)
+		order = np.dstack(np.unravel_index(np.argsort(dist, axis=None), dist.shape))[0]
+		for poppi, prefix_i in order[:20 * round_size]:
+			if len(out) >= spare:
+				break
+			col = a[:, prefix_i].copy()
+			col[poppi] = 1 - col[poppi]
+			if np.sum(col) < 2:
+				continue
+			popps = [self.popps[i] for i in np.where(col)[0]]
+			key = tuple(sorted(popps))
+			if key in have:
+				continue
+			have.add(key)
+			k = a.shape[1] + len(out)
+			if len(self.rw_measure_wrapper.check_need_measure([(k, popps)])) == 0:
+				continue
+			out[k] = popps
+		self.n_speculative_advs = getattr(self, 'n_speculative_advs', 0) + len(out)
+		return out
 
 	def convert_rti_to_pseudo_ugs(self, ret_routed_through_ingress):
 		## Convert to using pseudo-UGs
@@ -1842,11 +2057,21 @@ class Optimal_Adv_Wrapper:
 		### Saves information about which ingresses beat other ingresses for each user
 		### Sends this information to worker bees
 		ts = time.time()
+		_low_conf = None
+		if not self.simulated and hasattr(self, 'rw_measure_wrapper'):
+			_low_conf = getattr(self.rw_measure_wrapper, 'low_confidence_rows', None) or None
+		if _low_conf is not None:
+			from core.realworld_measure_wrapper import popps_to_hash as _pth
+			_adv_keys = {prefix_i: _pth(actives[prefix_i]) if len(actives[prefix_i]) else '' for prefix_i in routed_through_ingress}
 		for ui, ug in enumerate(self.ugs):
 			for prefix_i in routed_through_ingress:
 				routed_ingress = routed_through_ingress[prefix_i].get(ug)
 				if routed_ingress is None:
 					# no path, nothing learned
+					continue
+				elif _low_conf is not None and (ug[0], int(ug[1])) in _low_conf.get(_adv_keys[prefix_i], ()):
+					# [onnet r2] answered for this advertisement, but the inference was a
+					# low-confidence one: do not let it constrain future deductions
 					continue
 				else:
 					# observation indidates for this user group what the winning ingress was, 
@@ -1975,6 +2200,9 @@ class Optimal_Adv_Wrapper:
 		log_mem('mi_post_enforce_prefs')
 		self.measured[tuple(a.flatten())] = None
 		print("Leaving measure ingresses : {}s".format(time.time() - ts))
+		if os.environ.get('SCULPTOR_ONNET_CHECK_INVARIANTS', '0') != '0' and not self.simulated:
+			from core import onnet_invariants as _inv
+			_inv.runtime_check(self, 'measure_ingresses')
 			
 	def actual_nonconvex_objective(self, a, **kwargs):
 		# Don't approximate the L0 norm with anything

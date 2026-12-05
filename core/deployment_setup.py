@@ -1810,6 +1810,13 @@ def get_random_deployment(problem_size, **kwargs):
 		np.random.seed(_s)
 		import random as _random
 		_random.seed(_s)
+	if problem_size.startswith('shim-'):
+		# [onnet 2026-12-05] 'shim-actual-N' (Tom: "just a different setting"): the SAME emulated
+		# actual-N deployment, but SCULPTOR has to learn the routing preferences through the offline
+		# testbed stand-in (core/fake_testbed.py: advertisements -> traceroutes/pings -> real parser)
+		# instead of the lookup dict. No other dpsize reaches this branch.
+		from core import fake_testbed as _ft
+		return _ft.shim_deployment(load_actual_deployment(problem_size[len('shim-'):], **kwargs), problem_size)
 	if 'actual' in problem_size:
 		return load_actual_deployment(problem_size, **kwargs)
 	else:

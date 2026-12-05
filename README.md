@@ -127,6 +127,7 @@ root now holds only docs and config — no `.py` files.
 | `helpers/` | Constants and general utilities — logging, timing instrumentation, plot styling. |
 | `unit_tests/` | Fast pytest suites. `pytest` runs these by default (`testpaths`). |
 | `integration_tests/` | Standalone end-to-end checks that run the real pipeline as a subprocess. See `integration_tests/README.md`. |
+| `tests_onnet/` | Tests and helper scripts for the on-Internet path against the offline testbed stand-in (`pytest tests_onnet`). See `docs/onnet/PORT_NOTES.md`. |
 | `experiments/` | Campaign drivers — one subdirectory per investigation, plus `benchmarks/` and `ablation_study/`. |
 | `tools/` | Operational tooling and campaign manifests. |
 | `old_scripts/` | Retired code. Nothing here is imported by the running pipeline. |
@@ -143,6 +144,8 @@ anywhere.
 | `core/sparse_advertisements_v3.py` | SCULPTOR algorithm (SGD), `Sparse_Advertisement_Solver`, `compare_different_solutions` |
 | `core/painter.py` | PAINTER + unicast baselines |
 | `core/anyopt.py` | AnyOpt baseline |
+| `core/anyopt_v4.py` | AnyOpt baseline v4 (independent anycast clouds, shared measurement budget); opt-in via `SCULPTOR_ANYOPT_VERSION=4` |
+| `core/fake_testbed.py`, `core/testbed_backend.py`, `core/measurement_store.py`, `core/onnet_invariants.py`, `core/onnet_flags.py` | Offline stand-in for the PEERING / RIPE Atlas testbed, robust measurement rounds, measurement store, invariant checker, switches (see `docs/onnet/`) |
 | `core/optimal_adv_wrapper.py` | Base class `Optimal_Adv_Wrapper`: deployment loading, common LP helpers, `measure_ingresses` |
 | `core/path_distribution_computer.py` | Worker-side LP / latency_benefit logic (LP cache, solver shell via `gpshim`). Imported by `_ray.py` for actor body |
 | `core/path_distribution_computer.py` | Ray actor wrapper around the above |
@@ -283,6 +286,10 @@ in `os.environ` from a launcher.
 | `SCULPTOR_LOG_MEM` | `1` | Set to `0` to silence `[mem]` instrumentation |
 | `SCULPTOR_WORKER_INIT_STAGGER_SEC` | `0` | Offset between worker spawns (smooths per-actor RAM peaks during init) |
 | `SCULPTOR_WORKER_MEM_LOG_DIR` | `/tmp` | Per-worker mem log file directory (Linux only) |
+| `SCULPTOR_ANYOPT_VERSION` | `1` | AnyOpt baseline used by `solve_anyopt`: `1` = `core/anyopt.py`, `2` = `core/anyopt_v2.py`, `4` = `core/anyopt_v4.py` (independent anycast clouds under the shared measurement budget `P*(P-1)`; Tom's choice for the paper tables, 2026-12-05). Anything else falls back to v1 |
+| `SCULPTOR_ANYOPT_SEED` | `31415` | AnyOpt v4 only: RNG seed for the random site subsets and candidate sampling (the result is deterministic for a fixed seed) |
+| `SCULPTOR_ANYOPT_CLOUD_FRAC` | `0.10` | AnyOpt v4 only: fraction of sites in each non-anycast prefix's cloud (at least 2 sites) |
+| `SCULPTOR_FAKE_TESTBED`, `SCULPTOR_ONNET_*`, `SCULPTOR_MEAS_STORE` | unset / off | On-Internet (real-mode) path and its offline testbed stand-in; all off by default and none affects simulated runs. dpsize `shim-actual-N` selects the stand-in. See [docs/onnet/PORT_NOTES.md](docs/onnet/PORT_NOTES.md) |
 
 ### Port discipline
 

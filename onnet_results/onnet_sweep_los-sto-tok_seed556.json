@@ -1,0 +1,240 @@
+{
+ "deployment": "655 UGs x 91 popps",
+ "n_advs": 40,
+ "rows": {
+  "clean": {
+   "pairs": 23712,
+   "answered": 23712,
+   "wrong": 0,
+   "mismatch_pct": 0.0,
+   "unanswered_pct": 0.0,
+   "ugs_deleted": 0,
+   "wrong_pref_edges_pct": 0.0,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     7183,
+     0
+    ],
+    "only_popp_at_site": [
+     245,
+     0
+    ]
+   }
+  },
+  "star_hops_20pct": {
+   "pairs": 23712,
+   "answered": 23712,
+   "wrong": 50,
+   "mismatch_pct": 0.21,
+   "unanswered_pct": 0.0,
+   "ugs_deleted": 0,
+   "wrong_pref_edges_pct": 0.17,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     6289,
+     0
+    ],
+    "latency_guess": [
+     880,
+     9
+    ],
+    "only_popp_at_site": [
+     245,
+     0
+    ]
+   }
+  },
+  "missing_probes_10pct": {
+   "pairs": 23712,
+   "answered": 21145,
+   "wrong": 56,
+   "mismatch_pct": 0.26,
+   "unanswered_pct": 10.83,
+   "ugs_deleted": 71,
+   "wrong_pref_edges_pct": 0.23,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     5794,
+     0
+    ],
+    "latency_guess": [
+     590,
+     14
+    ],
+    "only_popp_at_site": [
+     219,
+     0
+    ]
+   }
+  },
+  "missing_pings_10pct": {
+   "pairs": 23712,
+   "answered": 20537,
+   "wrong": 0,
+   "mismatch_pct": 0.0,
+   "unanswered_pct": 13.39,
+   "ugs_deleted": 70,
+   "wrong_pref_edges_pct": 0.0,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     6099,
+     0
+    ],
+    "only_popp_at_site": [
+     189,
+     0
+    ]
+   }
+  },
+  "wrong_site_5pct": {
+   "pairs": 23712,
+   "answered": 23563,
+   "wrong": 1037,
+   "mismatch_pct": 4.4,
+   "unanswered_pct": 0.63,
+   "ugs_deleted": 0,
+   "wrong_pref_edges_pct": 2.76,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     6871,
+     60
+    ],
+    "latency_guess": [
+     104,
+     104
+    ],
+    "added_popp": [
+     11,
+     11
+    ],
+    "only_popp_at_site": [
+     224,
+     0
+    ],
+    "latency_guess_any_site": [
+     4,
+     0
+    ]
+   }
+  },
+  "leaky_peers_10pct": {
+   "pairs": 24051,
+   "answered": 22498,
+   "wrong": 335,
+   "mismatch_pct": 1.49,
+   "unanswered_pct": 6.46,
+   "ugs_deleted": 0,
+   "wrong_pref_edges_pct": 0.0,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     6509,
+     0
+    ],
+    "only_popp_at_site": [
+     209,
+     0
+    ]
+   }
+  },
+  "lat_noise_5ms": {
+   "pairs": 23712,
+   "answered": 23712,
+   "wrong": 0,
+   "mismatch_pct": 0.0,
+   "unanswered_pct": 0.0,
+   "ugs_deleted": 0,
+   "wrong_pref_edges_pct": 0.0,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     7183,
+     0
+    ],
+    "only_popp_at_site": [
+     245,
+     0
+    ]
+   }
+  },
+  "star_hops_20pct+lat_noise_5ms": {
+   "pairs": 23712,
+   "answered": 23712,
+   "wrong": 830,
+   "mismatch_pct": 3.5,
+   "unanswered_pct": 0.0,
+   "ugs_deleted": 0,
+   "wrong_pref_edges_pct": 2.63,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     6199,
+     0
+    ],
+    "latency_guess": [
+     868,
+     152
+    ],
+    "only_popp_at_site": [
+     243,
+     0
+    ]
+   }
+  },
+  "star_hops_20pct+transit_are_peers": {
+   "pairs": 23712,
+   "answered": 23712,
+   "wrong": 881,
+   "mismatch_pct": 3.72,
+   "unanswered_pct": 0.0,
+   "ugs_deleted": 0,
+   "wrong_pref_edges_pct": 5.0,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     6312,
+     13
+    ],
+    "added_popp": [
+     117,
+     117
+    ],
+    "latency_guess": [
+     757,
+     9
+    ],
+    "only_popp_at_site": [
+     243,
+     0
+    ]
+   }
+  },
+  "everything": {
+   "pairs": 24051,
+   "answered": 17752,
+   "wrong": 3020,
+   "mismatch_pct": 17.01,
+   "unanswered_pct": 26.19,
+   "ugs_deleted": 137,
+   "wrong_pref_edges_pct": 13.09,
+   "measured_rows_by_method(n,wrong)": {
+    "traceroute": [
+     3691,
+     50
+    ],
+    "added_popp": [
+     83,
+     83
+    ],
+    "latency_guess": [
+     1140,
+     490
+    ],
+    "latency_guess_any_site": [
+     64,
+     59
+    ],
+    "only_popp_at_site": [
+     128,
+     4
+    ]
+   }
+  }
+ }
+}

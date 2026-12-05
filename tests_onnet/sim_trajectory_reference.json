@@ -1,0 +1,98 @@
+{
+ "_about": "Trajectory hashes of SIMULATED solves recorded 2026-12-05 on the tree as it was BEFORE the on-net port (git HEAD 1fb82c6 + the uncommitted work of that day), with only the two-line SCULPTOR_ONNET_WORKER_SEED hook added so the workers are reproducible. tests_onnet/test_sim_trajectory.py re-runs them on the current tree. Hashes depend on numpy / python / platform; the test skips the comparison elsewhere. Case a5 was recorded on its second run: the first run of a new (dpsize, seed) builds and caches the deployment pickle and takes a different trajectory from every later run, which load the cache (true before the port as well).",
+ "cases": {
+  "g0": {
+   "dpsize": "actual-3",
+   "seed": 1,
+   "iters": 17,
+   "gamma": 0.0,
+   "n_ug": 520,
+   "n_popps": 58,
+   "n_prefixes": 11,
+   "n_advs": 11,
+   "n_objectives": 18,
+   "trajectory_sha1": "97c958c543fefd51192b30d36bf52066d8a286c8",
+   "final_adv_sha1": "cbec1e123968eceff5e60a3c19f7ae4e5e86513d",
+   "objective_first_last": [
+    29.605637245030813,
+    28.331911790119634
+   ],
+   "path_measures": 8,
+   "numpy": "2.4.5",
+   "python": "3.12.13",
+   "platform": "darwin",
+   "argv": [
+    "--dpsize",
+    "actual-3",
+    "--seed",
+    "1",
+    "--iters",
+    "15",
+    "--gamma",
+    "0"
+   ]
+  },
+  "g4": {
+   "dpsize": "actual-3",
+   "seed": 1,
+   "iters": 42,
+   "gamma": 4.0,
+   "n_ug": 520,
+   "n_popps": 58,
+   "n_prefixes": 11,
+   "n_advs": 39,
+   "n_objectives": 43,
+   "trajectory_sha1": "f4f2980518be70a810a5c2b37a7b02f79e89f510",
+   "final_adv_sha1": "a21c98c9a6329ce0a7b4155e9779fd9ff21cb961",
+   "objective_first_last": [
+    7.401409311257703,
+    7.048534071849314
+   ],
+   "path_measures": 5,
+   "numpy": "2.4.5",
+   "python": "3.12.13",
+   "platform": "darwin",
+   "argv": [
+    "--dpsize",
+    "actual-3",
+    "--seed",
+    "1",
+    "--iters",
+    "40",
+    "--gamma",
+    "4"
+   ]
+  },
+  "a5": {
+   "dpsize": "actual-5",
+   "seed": 2,
+   "iters": 32,
+   "gamma": 4.0,
+   "n_ug": 1179,
+   "n_popps": 139,
+   "n_prefixes": 18,
+   "n_advs": 20,
+   "n_objectives": 33,
+   "trajectory_sha1": "23342a52cfeff3c911f4fc12e578e28c005df357",
+   "final_adv_sha1": "440b1429e6a0cb7991370d7b921546d83f246858",
+   "objective_first_last": [
+    12.477490026327882,
+    11.795730097304421
+   ],
+   "path_measures": 14,
+   "numpy": "2.4.5",
+   "python": "3.12.13",
+   "platform": "darwin",
+   "argv": [
+    "--dpsize",
+    "actual-5",
+    "--seed",
+    "2",
+    "--iters",
+    "30",
+    "--gamma",
+    "4"
+   ]
+  }
+ }
+}

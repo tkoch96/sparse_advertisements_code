@@ -1,0 +1,24 @@
+r4_anyopt_1fix_chi-mex-new-osa-san cap not binding 69.573 54175
+r4_anyopt_1fix_chi-mex-new-osa-san cap not binding, damping 30 min 38.838 71301
+r4_anyopt_1fix_chi-mex-new-osa-san cap not binding, parallel settle+pinger, damping 15 min 17.894 80381
+r4_anyopt_1fix_chi-mex-new-osa-san 25% of clients per request 69.573 13907
+r4_anyopt_1fix_chi-mex-osa-san-seo cap not binding 74.776 55806
+r4_anyopt_1fix_chi-mex-osa-san-seo cap not binding, damping 30 min 45.833 74540
+r4_anyopt_1fix_chi-mex-osa-san-seo cap not binding, parallel settle+pinger, damping 15 min 19.259 97419
+r4_anyopt_1fix_chi-mex-osa-san-seo 25% of clients per request 74.776 14869
+r4_anyopt_1fix_dal-hon-lon-man-mum cap not binding 67.518 51747
+r4_anyopt_1fix_dal-hon-lon-man-mum cap not binding, damping 30 min 36.769 71007
+r4_anyopt_1fix_dal-hon-lon-man-mum cap not binding, parallel settle+pinger, damping 15 min 17.31 78718
+r4_anyopt_1fix_dal-hon-lon-man-mum 25% of clients per request 67.518 12419
+r4_anyopt_2_chi-mex-new-osa-san cap not binding 193.485 9973
+r4_anyopt_2_chi-mex-new-osa-san cap not binding, damping 30 min 99.525 15619
+r4_anyopt_2_chi-mex-new-osa-san cap not binding, parallel settle+pinger, damping 15 min 49.697 19713
+r4_anyopt_2_chi-mex-new-osa-san 25% of clients per request 193.485 2522
+r4_anyopt_2_chi-mex-osa-san-seo cap not binding 199.194 9673
+r4_anyopt_2_chi-mex-osa-san-seo cap not binding, damping 30 min 108.461 14644
+r4_anyopt_2_chi-mex-osa-san-seo cap not binding, parallel settle+pinger, damping 15 min 51.241 21741
+r4_anyopt_2_chi-mex-osa-san-seo 25% of clients per request 199.194 2571
+r4_anyopt_2_dal-hon-lon-man-mum cap not binding 214.207 11506
+r4_anyopt_2_dal-hon-lon-man-mum cap not binding, damping 30 min 109.863 15575
+r4_anyopt_2_dal-hon-lon-man-mum cap not binding, parallel settle+pinger, damping 15 min 54.94 23497
+r4_anyopt_2_dal-hon-lon-man-mum 25% of clients per request 214.207 2704

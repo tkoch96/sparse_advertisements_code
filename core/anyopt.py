@@ -55,6 +55,10 @@ class Anyopt_Adv_Solver(Optimal_Adv_Wrapper):
 
 		dep = self.output_deployment()
 		dep['link_capacities'] = {popp:10000 for popp in dep['popps']}
+		# [onnet r4] optional batching hook, see core/anyopt_v2.py; absent by default
+		_pf = getattr(self, '_prefetch_hook', None)
+		if _pf is not None:
+			_pf(all_advs)
 		all_rets = self.get_ground_truth_latency_benefit_mp(all_advs, dep)
 		for random_adv,this_adv_obj in zip(all_advs, all_rets):
 			if best_adv is None:
@@ -84,10 +88,20 @@ class Anyopt_Adv_Solver(Optimal_Adv_Wrapper):
 			# passes. Compare against the same quantity instead.
 			best_obj = self.measured_objective(best_adv, use_resilience=False,
 				mode='best')
+		_predrawn = None
+		if _pf is not None:
+			# the per-peer tests are independent of each other: draw their prefixes up front (same
+			# RNG order as the loop below would use) so all of them can be learned in batches
+			_predrawn = [1+np.random.randint(self.n_prefixes-1) for _ in non_transit_popps]
+			_cands = []
+			for _popp, _pref in zip(non_transit_popps, _predrawn):
+				_c = best_adv.copy(); _c[self.popp_to_ind[_popp], _pref] = 1
+				_cands.append(_c)
+			_pf(_cands)
 		for popp_i, popp in tqdm.tqdm(enumerate(non_transit_popps),
 			desc="Anyopt assessing peers"):
 			popp = non_transit_popps[popp_i]
-			popp_pref = 1+np.random.randint(self.n_prefixes-1)
+			popp_pref = _predrawn[popp_i] if _predrawn is not None else 1+np.random.randint(self.n_prefixes-1)
 			popps_to_prefs[popp] = popp_pref
 			# In practice we could parallelize this across prefixes
 			# but for now it's easier to implement this way (code reuse)

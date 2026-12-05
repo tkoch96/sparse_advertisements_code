@@ -1,0 +1,46 @@
+{
+ "deployment": "655 UGs x 91 popps",
+ "steps": 150,
+ "store_enabled": true,
+ "measure_phase_wall_s": 6.81,
+ "requests": {
+  "asked": 158,
+  "trivial": 0,
+  "exact_hit": 4,
+  "deduced": 29,
+  "measured": 125
+ },
+ "testbed": {
+  "real_measurement_calls": 125,
+  "advertisements_measured": 125,
+  "adv_rounds": 125,
+  "atlas_traceroutes": 7934,
+  "pings": 7934,
+  "testbed_hours": 93.511,
+  "hours_rfd_wait": 73.758,
+  "hours_propagation": 3.125,
+  "hours_pinger": 15.725,
+  "hours_atlas_wait": 0.208,
+  "hours_other": 0.694,
+  "calls_by_role": {
+   "driver": 125
+  }
+ },
+ "state_correctness": {
+  "catchment_rows": 81569,
+  "catchment_wrong": 0,
+  "pref_edges": 23752,
+  "pref_edges_wrong": 0
+ },
+ "n_pickles": 125,
+ "pickle_mb": 9.79,
+ "legacy_reload_s": 1.29,
+ "legacy_s": 0.6692,
+ "store_s": 0.0544,
+ "speedup": 12.3,
+ "parent_edges_equal": true,
+ "n_parent_edges": 23752,
+ "store_bytes": 1810432,
+ "pickle_bytes": 9785139,
+ "maxrss_mb": 107.7
+}
