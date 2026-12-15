@@ -1,0 +1,5 @@
+#!/bin/sh
+# registers a "pending" marker under the pid the fake keeps after exec, so `killall tcpdump`
+# can wait until the fake has installed its signal handler
+mkdir -p "$DRYRUN_STATE/tcpdump" && : > "$DRYRUN_STATE/tcpdump/$$.pending"
+exec "$DRYRUN_PY" -B "$DRYRUN_HOME/fake_tools.py" tcpdump "$@"

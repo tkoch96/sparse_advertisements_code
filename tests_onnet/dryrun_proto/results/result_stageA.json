@@ -1,0 +1,340 @@
+{
+ "steps": [
+  {
+   "step": "A1 config: point the hardcoded directories at the sandbox",
+   "ok": true,
+   "info": {
+    "BASE_DIRECTORY_in_code": "/home/ubuntu/sparse_advertisements_code/peering_measurements",
+    "CAREFUL": false
+   }
+  },
+  {
+   "step": "A2 import peering_measurements.advertisement_experiments (runs delete_table_rules() at import)",
+   "ok": true,
+   "info": {
+    "commands_at_import": [
+     "ip route show table 201",
+     "ip route show table 202",
+     "ip route show table 203",
+     "ip route show table 204",
+     "ip route show table 205",
+     "ip route show table 206",
+     "ip rule show"
+    ],
+    "stubbed": [
+     "geoip2",
+     "geoip2.database",
+     "netifaces",
+     "pyasn",
+     "pytricia",
+     "radix",
+     "ripe",
+     "ripe.atlas",
+     "ripe.atlas.cousteau"
+    ]
+   }
+  },
+  {
+   "step": "A3 Advertisement_Experiments('vultr','null', quickinit=False): full 2024 constructor",
+   "ok": true,
+   "info": {
+    "n_pops": 32,
+    "n_popps": 9526,
+    "prefixes": [
+     "184.164.238.0/24",
+     "184.164.239.0/24",
+     "184.164.240.0/24",
+     "184.164.241.0/24",
+     "184.164.242.0/24",
+     "184.164.243.0/24",
+     "184.164.246.0/24",
+     "184.164.247.0/24",
+     "184.164.234.0/24",
+     "184.164.235.0/24"
+    ],
+    "PEERING_CMD": "/private/tmp/claude-501/-Users-tomkoch-Documents/32890e68-c754-4f2e-95d1-6a60f39abe06/scratchpad/dryrun_A/pm_base/client/peering",
+    "files_written": [
+     "cache/customer_cone_cache.pkl",
+     "cache/vultr_peer_to_org.csv",
+     "cache/vultr_provider_popps.csv",
+     "data/20230801.as-rel.txt",
+     "data/microsoft_siblings_20220606.json",
+     "data/routeviews-rv2-20240101-1200.pfx2as.gz",
+     "data/vultr_peer_macs.csv",
+     "data/vultr_peers_inferred.csv"
+    ]
+   }
+  },
+  {
+   "step": "A4 community strings: every announce command the code can build, checked by the client's own rules",
+   "ok": true,
+   "info": {
+    "commands_built": 347,
+    "rejected_by_client_validation": 21,
+    "rejected_values": {
+     "vtrmelbourne": [
+      "65600,0"
+     ],
+     "vtrmexico": [
+      "64600,270119"
+     ],
+     "vtrsydney": [
+      "65600,0"
+     ]
+    },
+    "rejection_reasons": {
+     "error [-c ASN": 23
+    },
+    "builder_exceptions": {
+     "ValueError: must be nonzero number of peers": 91
+    },
+    "communities_median": 8,
+    "communities_max": 717,
+    "worst_case": {
+     "n": 717,
+     "pop": "vtrfrankfurt",
+     "n_peers": 882
+    },
+    "over_20_communities": 50,
+    "over_5_communities": 298
+   }
+  },
+  {
+   "step": "A5 announce / withdraw one advertisement through advertise_to_popps",
+   "ok": true,
+   "info": {
+    "announced_after_announce": {
+     "184.164.238.0/24": [
+      "vtratlanta",
+      "vtrnewyork"
+     ]
+    },
+    "rfd_tracking_csv": [
+     "184.164.238.0/24,1800000000",
+     "184.164.240.0/24,0",
+     "184.164.234.0/24,0",
+     "184.164.239.0/24,0",
+     "184.164.243.0/24,0",
+     "184.164.235.0/24,0",
+     "184.164.247.0/24,0",
+     "184.164.246.0/24,0",
+     "184.164.242.0/24,0",
+     "184.164.241.0/24,0"
+    ],
+    "withdrawn_clean": true,
+    "commands": [
+     "peering bgp adv vtrnewyork",
+     "peering prefix announce -m vtrnewyork -l 20473,6000,137409 -l 20473,6000,199524 -c 64600,7922 -c 64600,3491 -c 64600,2914 -c 64600,3257 -c 64600,174 -",
+     "peering bgp adv vtratlanta",
+     "peering prefix announce -m vtratlanta -c 64600,3257 -c 64600,1299 -c 64600,3356 -c 64600,174 -c 20473,6601 -c 64699,13335 -c 64699,16509 184.164.238.0",
+     "peering prefix withdraw -m vtratlanta 184.164.238.0/24",
+     "peering prefix withdraw -m vtrnewyork 184.164.238.0/24"
+    ],
+    "client_errors": [],
+    "client_warnings": [],
+    "virtual_sleep_s_by_call_site": {
+     "deployment_measure_wrapper.py:550": 30.0
+    }
+   }
+  },
+  {
+   "step": "A6 one full measurement round: conduct_measurements_to_prefix_popps_ripe (3 advertisements)",
+   "ok": true,
+   "info": {
+    "withdrawn_clean": true,
+    "external_commands": {
+     "peering bgp adv": 6,
+     "peering prefix announce": 6,
+     "scamper": 1,
+     "ip rule add": 6,
+     "ip route add": 6,
+     "ip route flush": 12,
+     "tcpdump": 96,
+     "pinger": 180,
+     "killall": 3,
+     "ip route del": 6,
+     "ip rule del": 6,
+     "peering prefix withdraw": 6
+    },
+    "n_advs": 3,
+    "prober_calls": [
+     "create",
+     "active",
+     "fetch"
+    ],
+    "clients_with_ping_result": [
+     40,
+     40,
+     40
+    ],
+    "sites_seen_per_adv": [
+     [
+      "vtratlanta",
+      "vtrnewyork"
+     ],
+     [
+      "vtrmiami"
+     ],
+     [
+      "vtratlanta",
+      "vtrmiami",
+      "vtrnewyork"
+     ]
+    ],
+    "announced_sites_per_adv": [
+     [
+      "vtratlanta",
+      "vtrnewyork"
+     ],
+     [
+      "vtrmiami"
+     ],
+     [
+      "vtratlanta",
+      "vtrmiami",
+      "vtrnewyork"
+     ]
+    ],
+    "virtual_hours": 0.94,
+    "virtual_sleep_s_by_call_site": {
+     "deployment_measure_wrapper.py:320": 2680.0,
+     "deployment_measure_wrapper.py:550": 90.0,
+     "deployment_measure_wrapper.py:1291": 60.0,
+     "pinger_wrapper.py:136": 15.0,
+     "pinger_wrapper.py:154": 540.0,
+     "pinger_wrapper.py:158": 15.0
+    },
+    "client_errors": [],
+    "client_warnings": [],
+    "leftover_ip_state": {
+     "rules": [],
+     "routes": []
+    },
+    "output_csv_rows": 123,
+    "files_in_cwd": [
+     "tmp.warts"
+    ],
+    "warnings_printed": []
+   }
+  },
+  {
+   "step": "A7a failure drill: the PEERING client rejects an announce (exit status 1)",
+   "ok": true,
+   "info": {
+    "python_raised": false,
+    "prefix_actually_announced": false,
+    "rfd_tracker_says_announced_at": "1800010630",
+    "verdict": "silent: subprocess.call ignores the exit status, the RFD tracker is stamped, the round would go on to measure an unannounced prefix"
+   }
+  },
+  {
+   "step": "A7b failure drill: an exception between announce and withdraw (Atlas create raises)",
+   "ok": true,
+   "info": {
+    "raised": "RuntimeError('injected: RIPE Atlas create raised')",
+    "prefixes_left_announced": {
+     "184.164.235.0/24": [
+      "vtratlanta",
+      "vtrnewyork"
+     ],
+     "184.164.247.0/24": [
+      "vtrmiami"
+     ]
+    },
+    "verdict": "prefixes stay announced: there is no try/finally around the round (deployment_measure_wrapper.py:1255-1390)",
+    "cleaned_up_by_explicit_withdraw": true
+   }
+  },
+  {
+   "step": "A7c a tunnel that is down still counts as a site",
+   "ok": true,
+   "info": {
+    "vtrmiami_tunnel": "down",
+    "vtrmiami_in_pops": true,
+    "verdict": "deployment_measure_wrapper.py:28-39 reads the mux name and tap from `openvpn status` and never looks at up/down"
+   }
+  }
+ ],
+ "breakages": [
+  {
+   "kind": "config",
+   "what": "peering_measurements/config.py:2 hardcodes BASE_DIRECTORY='/home/ubuntu/sparse_advertisements_code/peering_measurements'; CACHE_DIR, DATA_DIR, TMP_DIR and the PEERING client path (deployment_measure_wrapper.py:12) hang off it",
+   "stand_in": "module attributes overridden in memory before the other modules import them"
+  },
+  {
+   "kind": "config",
+   "what": "pinger_wrapper.py:8 hardcodes the pinger as `sudo /home/ubuntu/pinger/target/release/pinger`",
+   "stand_in": "fake sudo dispatches on the basename"
+  },
+  {
+   "kind": "import",
+   "what": "module `geoip2` not installed in venv312 (imported at peering_measurements/helpers.py:3)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `geoip2.database` not installed in venv312 (imported at peering_measurements/helpers.py:3)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `pytricia` not installed in venv312 (imported at peering_measurements/generic_measurement_utils.py:1)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `ripe` not installed in venv312 (imported at peering_measurements/generic_measurement_utils.py:2)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `ripe.atlas` not installed in venv312 (imported at peering_measurements/generic_measurement_utils.py:2)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `ripe.atlas.cousteau` not installed in venv312 (imported at peering_measurements/generic_measurement_utils.py:2)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `pyasn` not installed in venv312 (imported at peering_measurements/vasilis_traceroute.py:4)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `radix` not installed in venv312 (imported at peering_measurements/vasilis_traceroute.py:5)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "bare `from helpers import *` at peering_measurements/vasilis_traceroute.py:9 (resolves only when the peering_measurements directory itself is on sys.path; in the SCULPTOR repo it silently binds to SCULPTOR's helpers package instead)",
+   "stand_in": "sys.modules['helpers'] = peering_measurements.helpers"
+  },
+  {
+   "kind": "import",
+   "what": "module `netifaces` not installed in venv312 (imported at peering_measurements/pinger_wrapper.py:2)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "data",
+   "what": "file `data/microsoft_siblings_20220606.json` (under the testbed data/cache directory) is not on this Mac",
+   "stand_in": "synthetic placeholder"
+  },
+  {
+   "kind": "data",
+   "what": "file `data/20230801.as-rel.txt` (under the testbed data/cache directory) is not on this Mac",
+   "stand_in": "synthetic placeholder"
+  },
+  {
+   "kind": "data",
+   "what": "file `data/routeviews-rv2-20240101-1200.pfx2as.gz` (under the testbed data/cache directory) is not on this Mac",
+   "stand_in": "synthetic placeholder"
+  }
+ ],
+ "network_attempts": [],
+ "notes": [],
+ "peering_measurements_untouched": true,
+ "blocked_commands": [],
+ "stray_processes": "0"
+}

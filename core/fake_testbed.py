@@ -70,6 +70,7 @@ DEFAULT_CONFIG = {
 	'parallel_settle': False,     # one 30 s convergence wait per round instead of one per advertisement
 	'parallel_pinger': False,     # ping all sites of a round in one pass instead of one pass per site index
 	'partial_frac': 0.4, 'malformed_frac': 0.5, 'late_delay_s': 1800,
+	'ledger': 'full',             # [onnet seam] 'light': small ledger records (see conduct_measurements_to_prefix_popps_ripe)
 }
 
 
@@ -958,7 +959,10 @@ class Fake_Advertisement_Experiments:
 				out = self._legacy(prefix_popps, every_client_of_interest, atlas_probes, popp_lat_fn, **kwargs)
 		finally:
 			truth = []
-			for popps, clients in zip(prefix_popps, every_client_of_interest):
+			# [onnet seam] config 'ledger': 'light' keeps one small record per call (no per-client truth,
+			# no advertisement / client lists): the full record is megabytes per advertisement at 10 sites
+			_light = w.cfg.get('ledger') == 'light'
+			for popps, clients in ([] if _light else zip(prefix_popps, every_client_of_interest)):
 				popps_t = [tuple(p) for p in popps]
 				ah = popps_to_hash(popps_t)
 				for client in sorted(clients):
@@ -968,8 +972,8 @@ class Fake_Advertisement_Experiments:
 			w.log({'role': role, 'pid': os.getpid(), 'n_adv': len(prefix_popps), 't_virtual_start': t_start,
 				't_virtual_end': clock.time(), 'truth': truth,
 				'status': None if self.last_round_status is None else [s['ok'] for s in self.last_round_status],
-				'advs': [[list(p) for p in popps] for popps in prefix_popps],
-				'clients': [sorted(c) for c in every_client_of_interest],
+				'advs': [len(popps) for popps in prefix_popps] if _light else [[list(p) for p in popps] for popps in prefix_popps],
+				'clients': [len(c) for c in every_client_of_interest] if _light else [sorted(c) for c in every_client_of_interest],
 				'context': dict(w.context), 'seconds': dict(clock.state['seconds']),
 				'n_traceroutes_total': clock.state['n_traceroutes']})
 			clock.save()

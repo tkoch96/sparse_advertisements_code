@@ -2876,11 +2876,17 @@ class _LocalPathDistributionComputer(Path_Distribution_Computer):
 				worker_i, self.MC_NUM,
 				os.environ.get('SCULPTOR_MC_NUM')), flush=True)
 
-		if os.environ.get('SCULPTOR_ONNET_WORKER_SEED') is not None:
+		# [onnet seam] the seed also arrives in init_kwargs (get_init_kwa adds 'worker_seed' when the
+		# driver has SCULPTOR_ONNET_WORKER_SEED): a Ray worker does not see environment changes the
+		# driver made after ray.init(). Same value either way; the key is absent when the seed is off.
+		_wseed = init_kwargs.pop('worker_seed', None)
+		if _wseed is None and os.environ.get('SCULPTOR_ONNET_WORKER_SEED') is not None:
+			_wseed = int(os.environ['SCULPTOR_ONNET_WORKER_SEED'])
+		if _wseed is not None:
 			# [onnet r2] opt-in, for before/after comparisons only: the workers' Monte-Carlo
 			# draws use the global numpy RNG, which is otherwise unseeded, so two identical
 			# runs take different trajectories.
-			np.random.seed(int(os.environ['SCULPTOR_ONNET_WORKER_SEED']) + 1000 * int(worker_i))
+			np.random.seed(int(_wseed) + 1000 * int(worker_i))
 
 		# Construct the optimization wrapper directly with the deployment
 		# and init kwargs supplied by Worker_Manager (no ZMQ handshake).

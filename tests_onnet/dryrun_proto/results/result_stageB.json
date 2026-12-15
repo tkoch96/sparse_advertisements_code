@@ -1,0 +1,158 @@
+{
+ "steps": [
+  {
+   "step": "B1 import core.realworld_measure_wrapper in LIVE mode (SCULPTOR_FAKE_TESTBED unset)",
+   "ok": true,
+   "info": {
+    "FAKE_TESTBED": false,
+    "Advertisement_Experiments_from": "peering_measurements.advertisement_experiments",
+    "stubbed": [
+     "geoip2",
+     "geoip2.database",
+     "netifaces",
+     "pyasn",
+     "pytricia",
+     "radix",
+     "ripe",
+     "ripe.atlas",
+     "ripe.atlas.cousteau"
+    ]
+   }
+  },
+  {
+   "step": "B2 RealWorld_Measure_Wrapper.measure_advs: 3 advertisements, live code path end to end",
+   "ok": true,
+   "info": {
+    "withdrawn_clean": true,
+    "external_commands": {
+     "peering openvpn status": 4,
+     "peering bgp adv": 6,
+     "peering prefix announce": 6,
+     "scamper": 1,
+     "ip rule add": 6,
+     "ip route add": 6,
+     "ip route flush": 12,
+     "tcpdump": 96,
+     "pinger": 180,
+     "killall": 3,
+     "ip route del": 6,
+     "ip rule del": 6,
+     "peering prefix withdraw": 6
+    },
+    "answers": {
+     "0": 12,
+     "1": 11,
+     "2": 13
+    },
+    "ugs": 24,
+    "deployment_edits": 16,
+    "rows_scored": 36,
+    "rows_wrong_site": 0,
+    "virtual_hours": 0.21,
+    "virtual_sleep_s_by_call_site": {
+     "realworld_measure_wrapper.py:354": 20.0,
+     "deployment_measure_wrapper.py:550": 90.0,
+     "deployment_measure_wrapper.py:1291": 60.0,
+     "pinger_wrapper.py:136": 15.0,
+     "pinger_wrapper.py:154": 540.0,
+     "pinger_wrapper.py:158": 15.0
+    },
+    "client_errors": [],
+    "client_warnings": [],
+    "leftover_ip_state": {
+     "rules": [],
+     "routes": []
+    },
+    "files_left_in_run_dir": [
+     "measure-output-1800000000.csv",
+     "tmp_ripe_results-1800000000.pkl"
+    ],
+    "files_written_in_sculptor_cwd": [
+     "cache/active_probes_20240331.json",
+     "data/vultr_ingress_latencies_by_dst.csv",
+     "tmp.warts"
+    ],
+    "ugs_left": 12
+   }
+  }
+ ],
+ "breakages": [
+  {
+   "kind": "import",
+   "what": "module `geoip2` not installed in venv312 (imported at peering_measurements/helpers.py:3)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `geoip2.database` not installed in venv312 (imported at peering_measurements/helpers.py:3)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `pytricia` not installed in venv312 (imported at peering_measurements/generic_measurement_utils.py:1)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `ripe` not installed in venv312 (imported at peering_measurements/generic_measurement_utils.py:2)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `ripe.atlas` not installed in venv312 (imported at peering_measurements/generic_measurement_utils.py:2)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `ripe.atlas.cousteau` not installed in venv312 (imported at peering_measurements/generic_measurement_utils.py:2)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `pyasn` not installed in venv312 (imported at peering_measurements/vasilis_traceroute.py:4)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `radix` not installed in venv312 (imported at peering_measurements/vasilis_traceroute.py:5)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "module `netifaces` not installed in venv312 (imported at peering_measurements/pinger_wrapper.py:2)",
+   "stand_in": "stub module"
+  },
+  {
+   "kind": "import",
+   "what": "package `Resilient_Advertisement` (Ilgar's RIPE Atlas wrapper, start_measurement.Ilgar_Prober) is not on this Mac (core/realworld_measure_wrapper.py:45)",
+   "stand_in": "stub package whose Ilgar_Prober is this prototype's StubProber"
+  },
+  {
+   "kind": "data",
+   "what": "file `cache/active_probes_20240331.json` (under the testbed data/cache directory) is not on this Mac",
+   "stand_in": "synthetic placeholder"
+  },
+  {
+   "kind": "data",
+   "what": "file `data/microsoft_siblings_20220606.json` (under the testbed data/cache directory) is not on this Mac",
+   "stand_in": "synthetic placeholder"
+  },
+  {
+   "kind": "data",
+   "what": "file `data/20230801.as-rel.txt` (under the testbed data/cache directory) is not on this Mac",
+   "stand_in": "synthetic placeholder"
+  },
+  {
+   "kind": "data",
+   "what": "file `data/routeviews-rv2-20240101-1200.pfx2as.gz` (under the testbed data/cache directory) is not on this Mac",
+   "stand_in": "synthetic placeholder"
+  }
+ ],
+ "network_attempts": [],
+ "notes": [
+  "stage B wraps Deployment_Measure_Wrapper.advertise_to_popps in memory only to tell the stub prober which ingresses a prefix carries"
+ ],
+ "peering_measurements_untouched": true,
+ "blocked_commands": [],
+ "stray_processes": "0"
+}

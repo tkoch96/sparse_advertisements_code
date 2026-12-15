@@ -23,6 +23,7 @@ clears the cache grows to multi-GB across the full eval pipeline.
 import numpy as np, time, tqdm, multiprocessing
 from core import compact_dep as _compact_dep
 from core import onnet_flags as _of
+from core import learn_preferences as _lp   # [onnet seam]
 np.setbufsize(262144*8)
 np.set_printoptions(precision=5)
 from helpers.constants import *
@@ -196,6 +197,10 @@ class Optimal_Adv_Wrapper:
 		# one node or many.
 		kwa['mc_num'] = int(os.environ.get('SCULPTOR_MC_NUM', DEFAULT_MC_NUM))
 		kwa['generic_objective'] = self.generic_objective.obj
+		if os.environ.get('SCULPTOR_ONNET_WORKER_SEED') is not None:
+			# [onnet seam] same channel as mc_num: Ray workers are started before a driver can change
+			# its environment, so the reproducibility seed rides in init_kwa (key absent when unset)
+			kwa['worker_seed'] = int(os.environ['SCULPTOR_ONNET_WORKER_SEED'])
 		return kwa
 
 	def adv_rep_to_adv(self, adv_rep):
@@ -387,6 +392,13 @@ class Optimal_Adv_Wrapper:
 					answer.pop(k, None)
 			return answer
 
+		if len(advs) > 0 and getattr(self, '_seam', None) is not None:
+			# [onnet seam] workers never measure: the driver learns every advertisement it is about to
+			# ship (cached columns cost nothing), workers read the shared column store
+			for fields in advs:
+				self._seam.request(self, threshold_a(fields[1]))
+				if len(fields) == 5:
+					self._seam.request(self, threshold_a(fields[2]))
 		if len(advs) > 0:
 			max_n_in_flight = 350
 			n_advs = len(advs)
@@ -399,6 +411,11 @@ class Optimal_Adv_Wrapper:
 					msgs.append(msg)
 				from_workers = self.worker_manager.send_receive_messages_workers(msgs)
 				for worker_i, ret in from_workers.items():
+					if isinstance(ret, str) and ret.startswith('ERROR'):
+						# [onnet seam] a worker's exception arrives as "ERROR\n<traceback>"; it used to
+						# die here as "not enough values to unpack". Say what the worker said (this is
+						# how a worker that was asked for an unlearned advertisement surfaces).
+						raise RuntimeError("worker {} failed on '{}':\n{}".format(worker_i, worker_cmd, ret[:4000]))
 					for tr in ret:
 						adv_i, answer = tr
 						answer = _maybe_strip(answer)
@@ -450,6 +467,8 @@ class Optimal_Adv_Wrapper:
 				self.whole_deployment_ug_to_vol = save_map
 				self.link_capacities_arr = save_caps
 			return all_rets
+		if getattr(self, '_seam', None) is not None:
+			self._seam.request(self, threshold_a(adv))   # [onnet seam] driver learns, workers read
 		n_w = self.get_n_workers()
 		chunks = split_seq(indexed, n_w)
 		msgs = []
@@ -952,6 +971,10 @@ class Optimal_Adv_Wrapper:
 		if self.simulated:
 			deployment['ingress_priorities'] = self.ground_truth_ingress_priorities
 			deployment['whole_deployment_ingress_priorities'] = self.whole_deployment_ground_truth_ingress_priorities
+			if getattr(self, '_seam', None) is not None:
+				# [onnet seam] the backend travels with the deployment (workers, sub-solvers, pickles)
+				deployment['measurement_backend'] = self.measurement_backend
+				deployment['seam_dir'] = self.seam_dir
 
 		if copykeys is not None:
 			if copykeys == 'all':
@@ -1032,6 +1055,24 @@ class Optimal_Adv_Wrapper:
 		# to every worker as one plasma-shared numpy buffer.
 		self._incoming_dep = deployment
 		self.simulated = deployment.get('simulated', True)
+		# [onnet seam] measurement_backend in {emulator, shim, live}. A seam object exists only for the
+		# shim (answers come from the testbed stand-in) and for emulator runs that asked for seam
+		# accounting; with no seam object every line below is the pre-seam code path.
+		self._seam = None
+		self.measurement_backend = 'emulator'
+		self.seam_dir = None
+		if self.simulated:
+			self._seam = _lp.get_learner(deployment, is_worker=hasattr(self, 'worker_i'))
+			if self._seam is not None:
+				self.measurement_backend = self._seam.backend
+				self.seam_dir = self._seam.seam_dir
+		else:
+			# the 2024 real-mode path: only reachable on purpose
+			if not (_lp.legacy_real_path() or os.environ.get('SCULPTOR_FAKE_TESTBED', '0') == '1'):
+				raise _lp.Live_Backend_Not_Available("deployment {!r} is a real-mode (simulated=False) one: measurement backend "
+					"'live' is not available (the PEERING / RIPE Atlas adapter is not written). Set {}=1 to run the "
+					"old 2024 real-mode code path on purpose.".format(deployment.get('dpsize'), _lp.LEGACY_ENV))
+			self.measurement_backend = 'legacy_real'
 		# `port` is vestigial: nothing binds it under Ray
 		# (path_distribution_computer sets self.port = 0 outright). It used to
 		# print a warning and sleep(5) when unset, which was a 5-second tax for
@@ -1177,7 +1218,13 @@ class Optimal_Adv_Wrapper:
 		except AttributeError:
 			pass
 
-		if self.simulated:
+		if self.simulated and self.measurement_backend == 'shim':
+			# [onnet seam] the shim learns routing through the testbed: the lookup structures over the
+			# true priorities are deliberately NOT built, so nothing can read them by accident
+			# (core/frozen_prefix.py falls back to calculate_ground_truth_ingress when they are absent)
+			for _k in ('ingress_priority_inds', 'popp_by_ug_indicator_dict', 'popp_by_ug_indicator', '_fp_ind_dense'):
+				self.__dict__.pop(_k, None)
+		elif self.simulated:
 			_compact = isinstance(self.whole_deployment_ug_perfs, _compact_dep.LazyDD)
 			if _compact:
 				_pk = _compact_dep.Packer()
@@ -1863,6 +1910,11 @@ class Optimal_Adv_Wrapper:
 		a = threshold_a(a)
 
 		if self.simulated:
+			if self._seam is not None:
+				# [onnet seam] the one call that differs between backends: make sure every non-trivial
+				# column is known (exact-hit cache; only un-cached columns reach the backend, in one
+				# call). The emulator backend only accounts here; its answers come from the loop below.
+				self._seam.request(self, a)
 			### Somewhat efficient implementation using matrix logic
 			for prefix_i in range(a.shape[1]):
 				cache_rep = tuple(np.where(a[:,prefix_i])[0].flatten())
@@ -1891,6 +1943,10 @@ class Optimal_Adv_Wrapper:
 							this_routed_through_ingress[ug] = popp_active
 						except KeyError:
 							pass
+				elif self._seam is not None and self._seam.backend != 'emulator':
+					# [onnet seam] learned through the measurement backend (same {ug: ingress} shape,
+					# same user-group order as the loop below)
+					this_routed_through_ingress = self._seam.column(self, active_inds, ugs)
 				else:
 					for ug in ugs:
 						ui = self.whole_deployment_ug_to_ind[ug]
@@ -2185,12 +2241,14 @@ class Optimal_Adv_Wrapper:
 
 		self.path_measures += 1
 		cnucts = time.time()
-		self.calculate_user_choice(a, get_ug_catchments=True, **kwargs)
+		with _lp.tag('training_measurement'):   # [onnet seam] accounting only
+			self.calculate_user_choice(a, get_ug_catchments=True, **kwargs)
 		print("cnuc took {}s".format(time.time()-cnucts))
 		log_mem('mi_post_calc_user_choice')
 		a = threshold_a(a)
 		rtits = time.time()
-		routed_through_ingress, actives = self.calculate_ground_truth_ingress(a, verb=True, **kwargs)
+		with _lp.tag('training_measurement'):   # [onnet seam] accounting only
+			routed_through_ingress, actives = self.calculate_ground_truth_ingress(a, verb=True, **kwargs)
 		print("rti took {}s".format(time.time() - rtits))
 		log_mem('mi_post_gt_ingress')
 

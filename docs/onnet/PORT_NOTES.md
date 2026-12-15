@@ -172,3 +172,97 @@ Tom: make the new AnyOpt the default and the only `anyopt.py`.
 - Tests: `tests_onnet/test_anyopt.py` (budget, clouds, determinism, no worse than anycast, single implementation),
   `tests_onnet/test_anyopt_shim.py` (through the fake testbed). Existing fast unit tests unchanged
   (312 passed, 1 failed, 12 errors, 7 skipped, the same as before).
+
+## 2026-12-15: the measurement seam (`measurement_backend` = emulator | shim | live)
+
+Code comments are tagged `[onnet seam]`. New module `core/learn_preferences.py`; hooks in
+`core/optimal_adv_wrapper.py`, `core/deployment_setup.py`, `core/sparse_advertisements_v3.py`,
+`core/path_distribution_computer.py`, `core/fake_testbed.py`, `evaluations/wrapper_eval.py`,
+`evaluations/eval_all_solution_types.py`, `evaluations/generate_paper_table.py`.
+
+**What changed in behaviour.** `shim-actual-N` (or `SCULPTOR_MEASUREMENT_BACKEND=shim` with any `actual-N`) now
+builds the *emulated* deployment, leaves it emulated (`simulated=True`, the emulated code path everywhere) and
+stamps `deployment['measurement_backend']` / `['seam_dir']`. Only `calculate_ground_truth_ingress` differs: every
+advertised ingress set with two or more ingresses is looked up in an exact-hit cache; missing ones are measured in
+one call through `RealWorld_Measure_Wrapper.measure_advs` on the fake testbed (real parser, virtual clock). Under
+the shim the wrapper does not build `popp_by_ug_indicator(_dict)` / `ingress_priority_inds`, so nothing can read
+the true priorities by accident. The 2026-12-05 behaviour (`shim-actual-N` = a real-mode deployment on the 2024
+code path) is kept behind `SCULPTOR_ONNET_LEGACY_REAL_PATH=1` (`tests_onnet/run_shim_dpsize.py` sets it). `live`
+resolves and raises `Live_Backend_Not_Available` when a solver object is built. A real-mode (`simulated=False`)
+deployment now raises the same error unless `SCULPTOR_ONNET_LEGACY_REAL_PATH=1` or `SCULPTOR_FAKE_TESTBED=1`.
+
+**Processes.** The process that created the seam directory owns it and is the only one that measures; it appends
+each learned column to `<seam_dir>/routing.bin`. Any other process (Ray worker, forked strategy subprocess) is a
+reader: it re-reads that file on a miss and raises `Worker_Learn_Miss` (shim) if the column is still unknown.
+`solve_lp_with_failure_catch_mp` and `solve_lp_volscen_mp` learn the advertisements they ship before dispatch.
+With a seam the non-SCULPTOR strategies run in the driver process (no forked strategy subprocesses).
+
+**Environment variables (all unset = pre-seam emulator behaviour).**
+
+| variable | meaning |
+|---|---|
+| `SCULPTOR_MEASUREMENT_BACKEND` | `emulator` / `shim` / `live`. Unset: from the dpsize (`shim-*` -> shim, `actual_*_prototype` -> live, else emulator). A stamped deployment wins over both. |
+| `SCULPTOR_ONNET_LEGACY_REAL_PATH=1` | `shim-actual-N` builds the old real-mode deployment; real-mode deployments are allowed. |
+| `SCULPTOR_SEAM_EMULATOR=1` | attach the seam to emulator runs for accounting only (answers still come from the original loop). |
+| `SCULPTOR_SEAM_DIR` | where the seam lives (default `runs/_seam/<dpsize>-<pid>`); `accounting.json` is written there. |
+| `SCULPTOR_SEAM_REPORT` | extra path for the accounting JSON. |
+| `SCULPTOR_TRUE_OBJ_CADENCE` | Q1. `1`/unset-on-emulator: true objective every iteration; `k`: every k-th iteration; `gate`: only on iterations where the probe gate grounded the advertisement. Default `gate` for shim. Applies to both backends. |
+| `SCULPTOR_FAILURE_EVAL_TOPK` | Q3. `k` or `popps:k,pops:j`: evaluate only the k failure scenarios whose failed ingress / site carries the most traffic. Unset: all. Both backends. |
+| `SCULPTOR_SEAM_SEED` | Q4. Worker Monte-Carlo seed (also sent in `init_kwa['worker_seed']`) and `PYTHONHASHSEED=0` for child processes. Default 7 for shim, off for emulator; `off` disables. |
+| `SCULPTOR_SEAM_KEEP_RAW=1` | keep the raw result pickles / CSVs of each measurement (deleted after parsing otherwise). |
+| `SCULPTOR_SEAM_VERBOSE=1` | do not silence the measurement layer's prints. |
+| fake-testbed config key `ledger: light` | small ledger records (default for the seam). |
+
+Seam defaults on top of the fake-testbed config (override in `SCULPTOR_FAKE_TESTBED_CONFIG`):
+`durations.max_credit_waits = 30` (wait for the next day when the 15k/day Atlas cap is reached instead of giving
+the advertisement up after two hours) and `virtual_time_limit_days = 3650`.
+
+**Accounting.** Every request is attributed to (who, tag): `setup_capacities`, `training_measurement`,
+`true_objective_logging`, `training_other`, `strategy_scoring`, `evaluation`, `failure_evaluation`. Per row: calls,
+advertisements requested, cache hits, answered by deduction, measured on the testbed, testbed calls, virtual
+hours; plus catchment rows checked / wrong / completed by assumption. Printed by `compare_different_solutions`
+and at the end of `evaluate_all_metrics`, stored in the metrics pickle under `seam_accounting`.
+
+**Verified on 2026-12-15 (all without Ray; see "not run" below).**
+
+- `tests_onnet -m "not integration"`: 79 passed, 4 failed. The 4 failures are
+  `test_anyopt_shim.py`, whose driver script exits with "REFUSING TO RUN: under 4 GB free" (the Mac had
+  2.6-3.7 GB free all day); they are not seam failures and could not be checked. New: `tests_onnet/test_seam.py`
+  (9 tests: backend resolution, knobs unset = no seam and no new deployment keys, live raises, shim answers ==
+  emulator answers with 0 wrong rows and exact cache accounting, emulator accounting counts the same requests,
+  a second process reads the store and raises on an unlearned column without measuring, imperfect testbed is
+  scored, knob parsing).
+- 10 sites, seed 31415 (2076 user groups, 260 ingresses, 24 prefixes), `tests_onnet/run_seam_baselines.py`:
+  anycast, one_per_pop, one_per_peering, PAINTER and AnyOpt give the same advertisements, objectives and mean
+  latencies to the last printed digit in the emulator and the clean shim; 670 distinct advertisements, 390
+  measured + 280 deduced, 1,254,688 catchment rows checked, 0 wrong; 260 virtual testbed hours (AnyOpt 223 h,
+  PAINTER 36 h); request / hit counts identical row by row. Tables: `figures/onnet_seam/baselines10_side_by_side.md`.
+- Two runs only draw the same deployment from the same seed when `PYTHONHASHSEED` is fixed in the environment
+  of the process that builds it (the build iterates over sets). Without it the 3-site emulator and shim runs
+  differed in every number although no catchment was wrong.
+- Imperfect testbed: with 2% lost probes 1004 of 1.25M rows are wrong (0.08%); PAINTER / AnyOpt / one_per_pop
+  move by under 1%, but anycast's mean latency goes from 52 ms to 854 ms because capacities are 1.1x the true
+  anycast load and a few misattributed user groups overload a link (congestion penalty). With the mix
+  (5% lost probes, 5% lost pings, 5% star hops, 1% flapping, 2 ms noise) 15% of rows are wrong.
+
+**Known limits.**
+
+- The emulated deployment cannot lose a user group. When the testbed gives no usable answer for one (lost probe,
+  client deleted by the parser after a flap) the row is completed with the lowest-latency advertised ingress and
+  counted. That assumption was wrong for most completed rows in the imperfect-mix run; it needs a better rule
+  (re-probe, or drop the user group from the deployment) before imperfect-testbed percentages mean much.
+- Link capacities are still the as-built ones (from the true anycast catchment); the anycast advertisement is
+  measured and charged under `setup_capacities` but capacities are not re-derived from it.
+- Failure-aware training objectives (frozen_prefix, joint_priority and the others that call
+  `calculate_ground_truth_ingress` on an advertisement with a failed ingress inside the worker LP:
+  `core/frozen_prefix.py`, `core/hard_objectives.py`, `core/solve_lp_assignment.py:1119`) are not prefetched by
+  the driver. Under the shim a worker would raise `Worker_Learn_Miss`. By code reading only, not run.
+
+**Not run (needs Ray; not started with under 4 GB free disk).** The integration tests including
+`test_sim_trajectory.py` (the emulator bit-identity gate), any SCULPTOR training through the seam, the
+shim == emulator trajectory test, the worker path under real Ray actors, the paper-table pipeline in either
+backend, failure evaluation and the top-k sampling, the true-objective cadence sweep.
+
+**Undo.** `logs/onnet_seam/pre_seam_20261215.md5` holds the md5s of the touched files before this change (the
+tracked ones had no uncommitted edits, so `git checkout` of the files listed at the top restores them); remove
+`core/learn_preferences.py`, `tests_onnet/test_seam.py`, `tests_onnet/run_seam_baselines.py`.

@@ -25,6 +25,9 @@ if shutil.disk_usage(ROOT).free / 2**30 < 6.0:
 	sys.exit('REFUSING TO RUN: under 6 GB free')
 assert args.dpsize.startswith('shim-')
 os.environ.pop('SCULPTOR_FAKE_TESTBED', None)
+# [onnet seam] this script exercises the 2024 real-mode path on purpose; since 2026-12-15 'shim-actual-N'
+# selects the seam (emulated code path + learn_preferences) unless this is set
+os.environ['SCULPTOR_ONNET_LEGACY_REAL_PATH'] = '1'
 run_dir = os.path.join(ROOT, 'runs', args.name); tb_dir = run_dir + '_tb'
 for d in (run_dir, tb_dir):
 	if os.path.isdir(d):

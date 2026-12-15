@@ -1810,17 +1810,23 @@ def get_random_deployment(problem_size, **kwargs):
 		np.random.seed(_s)
 		import random as _random
 		_random.seed(_s)
-	if problem_size.startswith('shim-'):
-		# [onnet 2026-12-05] 'shim-actual-N' (Tom: "just a different setting"): the SAME emulated
-		# actual-N deployment, but SCULPTOR has to learn the routing preferences through the offline
-		# testbed stand-in (core/fake_testbed.py: advertisements -> traceroutes/pings -> real parser)
-		# instead of the lookup dict. No other dpsize reaches this branch.
+	# [onnet seam 2026-12-15] the measurement backend is "just a different setting" of the SAME emulated
+	# deployment: 'shim-actual-N' (or SCULPTOR_MEASUREMENT_BACKEND=shim) builds the emulated actual-N
+	# deployment, leaves it emulated (simulated=True, same code path everywhere) and stamps
+	# deployment['measurement_backend'] so that only the ground-truth routing lookup goes through the
+	# offline testbed stand-in (core/learn_preferences.py). Plain emulator runs get the deployment back
+	# untouched. SCULPTOR_ONNET_LEGACY_REAL_PATH=1 restores the 2026-12-05 behaviour: 'shim-actual-N'
+	# is converted to a real-mode (simulated=False) deployment and runs the 2024 real-mode code.
+	from core import learn_preferences as _lp
+	_inner, _shim_dpsize = _lp.split_dpsize(problem_size)
+	if _shim_dpsize and _lp.legacy_real_path():
 		from core import fake_testbed as _ft
-		return _ft.shim_deployment(load_actual_deployment(problem_size[len('shim-'):], **kwargs), problem_size)
-	if 'actual' in problem_size:
-		return load_actual_deployment(problem_size, **kwargs)
+		return _ft.shim_deployment(load_actual_deployment(_inner, **kwargs), problem_size)
+	if 'actual' in _inner:
+		deployment = load_actual_deployment(_inner, **kwargs)
 	else:
-		return get_random_deployment_by_size(problem_size, **kwargs)
+		deployment = get_random_deployment_by_size(_inner, **kwargs)
+	return _lp.stamp_deployment(deployment, problem_size, shim_dpsize=_shim_dpsize)
 
 def get_random_deployment_by_size(problem_size, **kwargs):
 	#### Extensions / todos: 

@@ -44,6 +44,7 @@ if _REPO_ROOT not in _sys.path:
 
 import matplotlib.pyplot as plt, copy, time, numpy as np, itertools, pickle, warnings, tqdm, glob
 import core.gpshim as gp  # gurobipy-subset facade; SCULPTOR_LP_BACKEND=gurobi(default)|highs
+from core import learn_preferences as _lp   # [onnet seam]
 from subprocess import call, check_output
 import concurrent.futures
 import multiprocessing as _mp
@@ -496,6 +497,8 @@ class Sparse_Advertisement_Wrapper(Optimal_Adv_Wrapper):
 		# one node or many.
 		kwa['mc_num'] = int(os.environ.get('SCULPTOR_MC_NUM', DEFAULT_MC_NUM))
 		kwa['generic_objective'] = self.generic_objective.obj
+		if os.environ.get('SCULPTOR_ONNET_WORKER_SEED') is not None:
+			kwa['worker_seed'] = int(os.environ['SCULPTOR_ONNET_WORKER_SEED'])   # [onnet seam] see Optimal_Adv_Wrapper.get_init_kwa
 		return kwa
 
 	def reset_metrics(self):
@@ -831,7 +834,8 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 		# SCULPTOR_ANYOPT_VERSION / SCULPTOR_ANYOPT_FIX no longer exist.
 		self.anyopt = Anyopt_Adv_Solver(deployment, **self.get_init_kwa())
 		self.anyopt.set_worker_manager(self.get_worker_manager())
-		self.anyopt.solve()
+		with _lp.tag('training_measurement'):   # [onnet seam] AnyOpt's experiments are its measurements
+			self.anyopt.solve()
 
 		anyopt_adv = self.anyopt.advs
 		anyopt_obj = self.measured_objective(anyopt_adv)
@@ -913,7 +917,8 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 		self.painter = Painter_Adv_Solver(deployment, **self.get_init_kwa())
 		self.painter.set_worker_manager(self.get_worker_manager())
 
-		self.painter.painter_v5(cd=5000)
+		with _lp.tag('training_other'):   # [onnet seam] measure_ingresses inside tags itself as a measurement
+			self.painter.painter_v5(cd=5000)
 		painter_adv = self.painter.painter_advs_to_sparse_advs(self.painter.advs)
 		print('doing painter')
 		painter_obj = self.painter.measured_objective(painter_adv)
@@ -989,6 +994,9 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 		# kwargs for serial behavior (e.g. for debugging).
 		parallel_enabled = (
 			self.simulated  # subprocess path is only validated for simulated mode
+			# [onnet seam] with a seam there is ONE learner (one testbed, one accounting): forked
+			# strategy subprocesses could not measure, so the baselines run in this process
+			and getattr(self, '_seam', None) is None
 			and not _os.environ.get('SCULPTOR_DISABLE_PARALLEL_STRATEGIES')
 			and not kwargs.get('disable_parallel_strategies', False)
 		)
@@ -1120,8 +1128,9 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 				if verbose:
 					print("\n---solving {} (main process)---\n".format(solution_type))
 				try:
-					solve_fns[solution_type](**kwargs)
-					_record(solution_type, self.solutions[solution_type])
+					with _lp.tag('strategy_scoring', who=solution_type):   # [onnet seam] accounting only
+						solve_fns[solution_type](**kwargs)
+						_record(solution_type, self.solutions[solution_type])
 				except Exception:
 					import traceback
 					traceback.print_exc()
@@ -1162,6 +1171,9 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 		# drop a marker file in the run dir so a sweep / downstream eval can
 		# tell that this dpsize's comparison data is incomplete.
 		metrics['failed_strategies'] = list(self._failed_strategies)
+		if getattr(self, '_seam', None) is not None:
+			# [onnet seam] who asked the measurement backend for what, so far
+			metrics['seam_accounting'] = self._seam.write_report()
 		if self._failed_strategies:
 			banner = "!" * 72
 			print("\n{0}\n[INCOMPLETE] {1} strategy/strategies failed after recovery: {2}\n"
@@ -2502,6 +2514,11 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 
 
 	def stop_tracker(self, advertisement, skip_measuring=False):
+		# [onnet seam] accounting only: the true-objective computations below (plan L1/L2)
+		with _lp.tag('true_objective_logging'):
+			return self._stop_tracker(advertisement, skip_measuring=skip_measuring)
+
+	def _stop_tracker(self, advertisement, skip_measuring=False):
 		# --- Timing Setup ---
 		print(f"\n--- TIMING START Iteration {self.iter} ---")
 		perf_t = time.time()
@@ -2653,6 +2670,8 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 		# call, but not while a run is in flight.
 		kwa['mc_num'] = int(os.environ.get('SCULPTOR_MC_NUM', DEFAULT_MC_NUM))
 		kwa['generic_objective'] = self.generic_objective.obj
+		if os.environ.get('SCULPTOR_ONNET_WORKER_SEED') is not None:
+			kwa['worker_seed'] = int(os.environ['SCULPTOR_ONNET_WORKER_SEED'])   # [onnet seam] see Optimal_Adv_Wrapper.get_init_kwa
 		return kwa
 
 	def output_small_stats(self):
@@ -2903,12 +2922,13 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 		self.stop = False
 
 		# Add to metrics / init vars
-		self.current_objective = self.measured_objective(self.optimization_advertisement, save_ug_ingress_decisions=True)
-		_log_mem('iov_post_measured_objective')
-		self.current_latency_benefit = self.get_ground_truth_latency_benefit(self.optimization_advertisement, verb=True, save_ug_ingress_decisions=True)
-		_log_mem('iov_post_gt_latency_benefit')
-		self.current_resilience_benefit = self.get_ground_truth_resilience_benefit(self.optimization_advertisement, store_metrics=True)
-		_log_mem('iov_post_gt_resilience_benefit')
+		with _lp.tag('true_objective_logging'):   # [onnet seam] accounting only
+			self.current_objective = self.measured_objective(self.optimization_advertisement, save_ug_ingress_decisions=True)
+			_log_mem('iov_post_measured_objective')
+			self.current_latency_benefit = self.get_ground_truth_latency_benefit(self.optimization_advertisement, verb=True, save_ug_ingress_decisions=True)
+			_log_mem('iov_post_gt_latency_benefit')
+			self.current_resilience_benefit = self.get_ground_truth_resilience_benefit(self.optimization_advertisement, store_metrics=True)
+			_log_mem('iov_post_gt_resilience_benefit')
 
 		# Both flushes here are the COLD-START fan-outs measured at 24-28
 		# min for dpsize>=20 -- the startup_rb flag lets SCULPTOR_STARTUP_RB
@@ -2926,7 +2946,8 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 
 		self.metrics['pseudo_objectives'].append(self.current_pseudo_objective)
 		self.metrics['actual_nonconvex_objective'].append(self.current_objective)
-		self.metrics['effective_objectives'].append(self.measured_objective(threshold_a(self.optimization_advertisement)))
+		with _lp.tag('true_objective_logging'):   # [onnet seam] accounting only
+			self.metrics['effective_objectives'].append(self.measured_objective(threshold_a(self.optimization_advertisement)))
 		self.metrics['advertisements'].append(copy.copy(self.optimization_advertisement))
 
 		if _memo_on and _memo_fn is not None:
@@ -2959,6 +2980,11 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 		wm.send_receive_workers(pickle.dumps(('set_training_mode', self._in_training)))
 
 	def solve(self, **kwargs):
+		# [onnet seam] accounting only: who is asking the measurement backend
+		with _lp.tag('training_other', who=('sparse' if _lp.current()[0] == '-' else None)):
+			return self._solve(**kwargs)
+
+	def _solve(self, **kwargs):
 		## Orchestrator only: each phase below is a named sub-step so
 		## variants (e.g. the ablation fork) can override individual
 		## capabilities. Pure code motion from the original inline body.
@@ -3611,7 +3637,25 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 		"""Stopping-condition update via stop_tracker."""
 		if self.simulated:
 			## Check stopping conditions
-			self.stop_tracker(self.optimization_advertisement)
+			# [onnet seam] Q1 (SCULPTOR_TRUE_OBJ_CADENCE, both backends): how often the TRUE objective
+			# of the current advertisement is computed. Unset on the emulator = every iteration, as
+			# before. Otherwise only every k-th iteration, or ('gate') only on iterations where the
+			# probe gate grounded the current advertisement; in between, stop_tracker repeats the last
+			# measured values and the resilience-gradient sampling keeps the last measured catchments
+			# (the skip_measuring path the 2024 real mode already used).
+			_cad = _lp.true_objective_cadence(getattr(self, 'measurement_backend', 'emulator'))
+			if _cad is None:
+				self.stop_tracker(self.optimization_advertisement)
+			else:
+				_pm = int(getattr(self, 'path_measures', 0))
+				if _cad == 'gate':
+					_due = _pm != getattr(self, '_seam_pm_at_last_stop', None)
+				else:
+					_due = (self.iter % _cad == 0)
+				self._seam_pm_at_last_stop = _pm
+				if _due:
+					self._seam_true_obj_iters = getattr(self, '_seam_true_obj_iters', []) + [int(self.iter)]
+				self.stop_tracker(self.optimization_advertisement, skip_measuring=not _due)
 		else:
 			## Check stopping conditions if we measured this round, to avoid excessive measurements
 			# [onnet] the probe-gated loop only calls _solve_post_step_measure on probe iterations, so

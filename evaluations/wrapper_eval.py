@@ -214,6 +214,11 @@ def assess_failure_resilience_one_per_peering(sas, adv, which='popps'):
 	return ret
 
 def precompute_one_per_peering_failure_lps(sas, which='popps', **kwargs):
+	from core import learn_preferences as _lp   # [onnet seam] accounting only
+	with _lp.tag('failure_evaluation', who='one_per_peering_ref'):
+		return _precompute_one_per_peering_failure_lps(sas, which=which, **kwargs)
+
+def _precompute_one_per_peering_failure_lps(sas, which='popps', **kwargs):
 	"""LP-solve every failure scenario under a one-per-peering advertisement.
 
 	The result depends ONLY on (which, failed_popp_or_pop), not on the
@@ -317,6 +322,12 @@ def _all_users_bucket_tuples(sas, ug_vols, ug_inds, old_lats, this_soln, best_la
 	return out
 
 def assess_failure_resilience(sas, adv, which='popps', opp_ref_results=None, **kwargs):
+	# [onnet seam] accounting only: routing lookups below are failure evaluation
+	from core import learn_preferences as _lp
+	with _lp.tag('failure_evaluation'):
+		return _assess_failure_resilience(sas, adv, which=which, opp_ref_results=opp_ref_results, **kwargs)
+
+def _assess_failure_resilience(sas, adv, which='popps', opp_ref_results=None, **kwargs):
 	ret = {redirection_mode: {'congestion_delta': [], 'latency_delta_optimal': [], 'latency_delta_before': [], 'latency_delta_specific': []}
 		for redirection_mode in ['sticky', 'mutable']}
 	if which == 'popps':
@@ -354,6 +365,20 @@ def assess_failure_resilience(sas, adv, which='popps', opp_ref_results=None, **k
 					iteri_to_ugs[iteri[0]].append((ug,v))
 				except KeyError:
 					iteri_to_ugs[iteri[0]] = [(ug,v)]
+
+	# [onnet seam] Q3 (SCULPTOR_FAILURE_EVAL_TOPK, both backends; unset = every scenario, as before):
+	# evaluate only the k failure scenarios whose failed ingress / site carries the most traffic
+	# under THIS advertisement. On the Internet every failure scenario of every strategy is a new
+	# advertisement to measure; failing the elements that carry traffic first is where a failure
+	# can hurt. Ties keep the deployment's order (stable sort), so both backends pick the same set.
+	from core import learn_preferences as _lp
+	_topk = _lp.failure_eval_topk(which)
+	if _topk and _topk < len(iterover):
+		_carried = {iteri: sum(fracv * sas.ug_to_vol[ug] for ug, fracv in iteri_to_ugs.get(iteri, [])) for iteri in iterover}
+		_keep = set(sorted(iterover, key=lambda iteri: -_carried[iteri])[:_topk])
+		iterover = [iteri for iteri in iterover if iteri in _keep]
+		print("[seam] failure evaluation ({}): top {} of {} scenarios by carried volume ({:.1f}% of the traffic)".format(
+			which, len(iterover), len(_carried), 100.0 * sum(_carried[i] for i in iterover) / max(sum(_carried.values()), 1e-12)), flush=True)
 
 	# Per-scenario strategy-specific call_args. With opp_ref_results, we
 	# emit ONE call per scenario (the failed-strategy adv). The legacy

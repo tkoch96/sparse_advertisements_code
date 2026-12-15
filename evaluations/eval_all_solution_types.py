@@ -494,7 +494,9 @@ def evaluate_all_metrics(dpsize, port, save_run_dir=None, **kwargs):
 				except:
 					print("No solution for {}".format(solution))
 					continue
-				pre_lats_by_ug = sas.solve_lp_with_failure_catch(adv)['lats_by_ug']
+				from core import learn_preferences as _lp   # [onnet seam] accounting only
+				with _lp.tag('evaluation', who=solution):
+					pre_lats_by_ug = sas.solve_lp_with_failure_catch(adv)['lats_by_ug']
 
 				metrics['adv'][random_iter][solution] = adv
 				metrics['latencies'][random_iter][solution] = pre_lats_by_ug
@@ -629,7 +631,16 @@ def evaluate_all_metrics(dpsize, port, save_run_dir=None, **kwargs):
 	# SIM_INDS_TO_PLOT and kwargs respectively), so they are not passed here.
 	hooks = objective_hooks.for_objective(objective)
 	print('[eval] objective={} -> {}'.format(objective, hooks.__name__))
-	metrics = hooks.run(ctx) or metrics
+	from core import learn_preferences as _lp   # [onnet seam] accounting only
+	with _lp.tag('evaluation', who='eval'):
+		metrics = hooks.run(ctx) or metrics
+	try:
+		_seam_reps = [r for r in _lp.write_all_reports() if r]
+		if _seam_reps:
+			metrics['seam_accounting'] = _seam_reps
+	except Exception:
+		import traceback
+		traceback.print_exc()
 	# Persist what the hook scored. The latency suite checkpoints
 	# internally, but the thin objective modules (mlu, site-cost,
 	# frac-beyond) only mutate ctx.metrics in memory -- without this dump

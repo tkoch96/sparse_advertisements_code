@@ -424,6 +424,18 @@ COLUMNS = [(obj, '{}|{}'.format(g, lab), d, fn)
 
 def normalize_dpsize(raw):
     r = str(raw).strip()
+    if r.startswith('shim-'):
+        # [onnet seam] '--dpsize shim-actual-N': the SAME deployment / pickle naming as actual-N,
+        # with the routing lookup learned through the offline testbed stand-in. The backend reaches
+        # the per-objective cells through the environment; give the run its own --run_id so it does
+        # not resume an emulator run's pickles.
+        r = r[len('shim-'):]
+        os.environ.setdefault('SCULPTOR_MEASUREMENT_BACKEND', 'shim')
+        # the deployment build iterates over sets: the per-objective cells only draw the same
+        # deployment as an emulator run of the same seed when the hash seed is fixed (export
+        # PYTHONHASHSEED=0 for the emulator run you compare against as well)
+        os.environ.setdefault('PYTHONHASHSEED', '0')
+        print('  [seam] measurement backend = {}'.format(os.environ['SCULPTOR_MEASUREMENT_BACKEND']))
     if r.startswith('actual-'):
         r = r[len('actual-'):]
     return r      # '3'/'32' (driver maps to testing_feature-actual-N) or 'small'
