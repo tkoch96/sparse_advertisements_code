@@ -1,0 +1,8 @@
+{
+ "error": {
+  "detail": "Method \"GET\" not allowed.",
+  "status": 405,
+  "title": "Method Not Allowed",
+  "code": 104
+ }
+}

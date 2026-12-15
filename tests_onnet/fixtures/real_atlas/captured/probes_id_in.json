@@ -1,0 +1,177 @@
+{
+ "count": 2,
+ "next": null,
+ "previous": null,
+ "results": [
+  {
+   "address_v4": "45.138.229.91",
+   "address_v6": "2a10:3781:e22:1:220:4aff:fec8:23d7",
+   "asn_v4": 206238,
+   "asn_v6": 206238,
+   "country_code": "NL",
+   "description": "Robert #1 100/10 Freedom.nl",
+   "firmware_version": 4800,
+   "first_connected": 1288367583,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     4.9275,
+     52.3475
+    ]
+   },
+   "id": 1,
+   "is_anchor": false,
+   "is_public": true,
+   "last_connected": 1797367489,
+   "prefix_v4": "45.138.228.0/22",
+   "prefix_v6": "2a10:3780::/29",
+   "status": {
+    "id": 1,
+    "name": "Connected",
+    "since": "2026-12-09T15:31:24Z"
+   },
+   "status_since": 1796830284,
+   "tags": [
+    {
+     "name": "Home",
+     "slug": "home"
+    },
+    {
+     "name": "NAT",
+     "slug": "nat"
+    },
+    {
+     "name": "Native IPv6",
+     "slug": "native-ipv6"
+    },
+    {
+     "name": "IPv6",
+     "slug": "ipv6"
+    },
+    {
+     "name": "system: V1",
+     "slug": "system-v1"
+    },
+    {
+     "name": "system: Resolves A Correctly",
+     "slug": "system-resolves-a-correctly"
+    },
+    {
+     "name": "system: Resolves AAAA Correctly",
+     "slug": "system-resolves-aaaa-correctly"
+    },
+    {
+     "name": "system: IPv4 Works",
+     "slug": "system-ipv4-works"
+    },
+    {
+     "name": "system: IPv6 Works",
+     "slug": "system-ipv6-works"
+    },
+    {
+     "name": "system: IPv4 Capable",
+     "slug": "system-ipv4-capable"
+    },
+    {
+     "name": "system: IPv6 Capable",
+     "slug": "system-ipv6-capable"
+    },
+    {
+     "name": "system: IPv4 RFC1918",
+     "slug": "system-ipv4-rfc1918"
+    },
+    {
+     "name": "system: IPv6 Stable 30d",
+     "slug": "system-ipv6-stable-30d"
+    },
+    {
+     "name": "system: IPv6 Stable 1d",
+     "slug": "system-ipv6-stable-1d"
+    },
+    {
+     "name": "system: IPv4 Stable 30d",
+     "slug": "system-ipv4-stable-30d"
+    },
+    {
+     "name": "system: IPv4 Stable 90d",
+     "slug": "system-ipv4-stable-90d"
+    },
+    {
+     "name": "system: IPv6 Stable 90d",
+     "slug": "system-ipv6-stable-90d"
+    },
+    {
+     "name": "system: IPv4 Stable 1d",
+     "slug": "system-ipv4-stable-1d"
+    },
+    {
+     "name": "freedom nl",
+     "slug": "freedom-nl"
+    }
+   ],
+   "total_uptime": 494171984,
+   "type": "Probe"
+  },
+  {
+   "address_v4": "193.0.19.107",
+   "address_v6": "2001:67c:2e8:11::c100:136b",
+   "asn_v4": 3333,
+   "asn_v6": 3333,
+   "country_code": "NL",
+   "description": "AA nl-ams-as3333",
+   "firmware_version": 4900,
+   "first_connected": 1355243616,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     4.8975,
+     52.3775
+    ]
+   },
+   "id": 6001,
+   "is_anchor": true,
+   "is_public": true,
+   "last_connected": 1531465514,
+   "prefix_v4": "193.0.18.0/23",
+   "prefix_v6": "2001:67c:2e8::/48",
+   "status": {
+    "id": 4,
+    "name": "Written Off",
+    "since": "2018-07-13T07:05:14Z"
+   },
+   "status_since": 1531465514,
+   "tags": [
+    {
+     "name": "Datacentre",
+     "slug": "datacentre"
+    },
+    {
+     "name": "Core",
+     "slug": "core"
+    },
+    {
+     "name": "No NAT",
+     "slug": "no-nat"
+    },
+    {
+     "name": "Native IPv6",
+     "slug": "native-ipv6"
+    },
+    {
+     "name": "system: Anchor",
+     "slug": "system-anchor"
+    },
+    {
+     "name": "system: IPv4 Capable",
+     "slug": "system-ipv4-capable"
+    },
+    {
+     "name": "system: IPv6 Capable",
+     "slug": "system-ipv6-capable"
+    }
+   ],
+   "total_uptime": 196305934,
+   "type": "Probe"
+  }
+ ]
+}

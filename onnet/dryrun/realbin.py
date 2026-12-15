@@ -12,6 +12,7 @@ Command line (used by the launcher and by the shims):
     realbin.py rootcall <dir> scamper ...  client of rootd
     realbin.py mirror   <dir> <sandbox> prefix announce|withdraw ...   what the real client does to lo / ip rule
     realbin.py responder <dir> <sandbox>   "the Internet + the muxes" on the far end of every tap
+    realbin.py patch-pinger <copy of the pinger source>   adds -p/--payload to a COPY (never ~/pinger)
 
 Python API (used by tests_onnet/dryrun_realbin.py): install(), start_responder(), Recorder.
 
@@ -310,7 +311,7 @@ class Responder:
 		self.heap, self.heap_cv, self.seq = [], threading.Condition(), 0
 		self.cache, self.cache_key = {}, None
 		self.stop = False
-		self.count = {'arp': 0, 'echo_requests_on_mux_taps': 0, 'echo_requests_on_wan': 0, 'replies_sent': 0, 'no_route': 0,
+		self.count = {'arp': 0, 'echo_requests_on_mux_taps': 0, 'echo_requests_on_wan': 0, 'replies_sent': 0, 'no_route': 0, 'echo_requests_with_payload': 0,
 			'ipv6_frames': 0, 'other_ipv4': {}, 'other_ethertypes': {}}
 		self.log = open(os.path.join(d, 'responder.jsonl'), 'a')
 
@@ -420,6 +421,9 @@ class Responder:
 			sched, recs = [], []
 			for t_mono, t_wall, dev, src, dst, ident, seq, payload in batch:
 				rec = {'t': round(t_wall, 6), 'in': dev, 'src': src, 'dst': dst, 'id': ident, 'seq': seq}
+				if payload:
+					self.count['echo_requests_with_payload'] += 1
+					rec['pl'] = payload[:160].decode('latin-1')
 				if dev == WAN:
 					self.count['echo_requests_on_wan'] += 1
 					rtt = vpn_rtt_ms(self.sandbox, dst)
@@ -665,6 +669,69 @@ def read_responder(d):
 	return [json.loads(l) for l in open(fn)] if os.path.exists(fn) else []
 
 
+# ------------------------------------------------------------------------------------------ the pinger's missing payload
+_PINGER_MAIN_EDITS = [
+	("    let mut sequence_number = 1;\n    {", "    let mut sequence_number = 1;\n    let mut payload = \"\".to_string();\n    {"),
+	("        ap.parse_args_or_exit();",
+		"        ap.refer(&mut payload)\n            .add_option(&[\"-p\", \"--payload\"],\n                        Store,\n"
+		"                        \"Text appended to every Echo Request as payload (e.g. a URL that describes the measurement)\");\n"
+		"        ap.parse_args_or_exit();"),
+	("    let icmp4header = net::ICMP4Header::echo_request(identifier, sequence_number).to_byte_array();\n"
+		"    let icmp6header = net::ICMP6Header::echo_request(identifier, sequence_number).to_byte_array();",
+		"    if payload.len() > 1024 {\n        eprintln!(\"payload longer than 1024 bytes\");\n        std::process::exit(2);\n    }\n"
+		"    let icmp4header = net::echo_request_bytes(8, identifier, sequence_number, payload.as_bytes());\n"
+		"    let icmp6header = net::echo_request_bytes(128, identifier, sequence_number, payload.as_bytes());"),
+]
+_PINGER_NET_ANCHOR = "pub fn new_icmpv4_socket() -> Result<i32> {"
+_PINGER_NET_FN = """/// Echo Request of `icmp_type` (8 = ICMPv4, 128 = ICMPv6) followed by `payload`. The checksum
+/// covers header and payload (the kernel recomputes it for ICMPv6).
+pub fn echo_request_bytes(icmp_type: u8, identifier: u16, sequence_number: u16, payload: &[u8]) -> Vec<u8> {
+    let mut b: Vec<u8> = vec![icmp_type, 0, 0, 0,
+                              (identifier >> 8) as u8, (identifier & 0xFF) as u8,
+                              (sequence_number >> 8) as u8, (sequence_number & 0xFF) as u8];
+    b.extend_from_slice(payload);
+    let mut sum: u32 = 0;
+    let mut i = 0;
+    while i < b.len() {
+        let lo = if i + 1 < b.len() { b[i + 1] as u32 } else { 0 };
+        sum += ((b[i] as u32) << 8) | lo;
+        i += 2;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    let c = !(sum as u16);
+    b[2] = (c >> 8) as u8;
+    b[3] = (c & 0xFF) as u8;
+    b
+}
+
+"""
+
+
+def patch_pinger(src_dir):
+	"""Add `-p/--payload TEXT` to a COPY of the pinger source (github Woutifier/pinger, as in ~/pinger):
+	the text is appended to every Echo Request and covered by the ICMP checksum. Build the copy with
+	`cargo build --release --offline` (docs/onnet/REALBIN.md)."""
+	src_dir = os.path.realpath(src_dir)
+	if src_dir == os.path.realpath(os.path.expanduser('~/pinger')):
+		raise SystemExit("patch-pinger: REFUSING to change ~/pinger; patch a copy")
+	m, n = os.path.join(src_dir, 'src', 'main.rs'), os.path.join(src_dir, 'src', 'net', 'mod.rs')
+	s, t = open(m).read(), open(n).read()
+	if '--payload' in s:
+		print("patch-pinger: already patched"); return 0
+	for a, b in _PINGER_MAIN_EDITS:
+		if s.count(a) != 1:
+			raise SystemExit("patch-pinger: {} is not the pinger source this patch was written for".format(m))
+		s = s.replace(a, b)
+	if t.count(_PINGER_NET_ANCHOR) != 1:
+		raise SystemExit("patch-pinger: {} is not the pinger source this patch was written for".format(n))
+	t = t.replace(_PINGER_NET_ANCHOR, _PINGER_NET_FN + _PINGER_NET_ANCHOR)
+	open(m, 'w').write(s); open(n, 'w').write(t)
+	print("patch-pinger: patched {} and {}".format(m, n))
+	return 0
+
+
 def main(argv):
 	if len(argv) < 2:
 		sys.stderr.write(__doc__); return 2
@@ -679,6 +746,8 @@ def main(argv):
 		return rootcall(d, argv[2], argv[3:])
 	if cmd == 'mirror':
 		return mirror(d, argv[2], argv[3:])
+	if cmd == 'patch-pinger':
+		return patch_pinger(d)
 	if cmd == 'responder':
 		return Responder(d, argv[2], float(argv[3]) if len(argv) > 3 else 1.0).run()
 	sys.stderr.write("unknown command {}\n".format(cmd)); return 2

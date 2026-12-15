@@ -1,0 +1,16 @@
+{
+ "error": {
+  "detail": "There was a problem with your request",
+  "status": 400,
+  "title": "Bad Request",
+  "code": 102,
+  "errors": [
+   {
+    "source": {
+     "pointer": "/probes/0/value"
+    },
+    "detail": "You are not permitted to request more than 1000 probes per measurement"
+   }
+  ]
+ }
+}

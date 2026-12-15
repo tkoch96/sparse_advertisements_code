@@ -245,9 +245,10 @@ def _isolated(args, timeout=1500):
 
 
 def _result(r, tag):
-	line = [l for l in r.stdout.split("\n") if l.startswith(tag)]
+	# the line may follow a `bird> ` prompt that the fake client prints without a newline, as birdc does
+	line = [l.split(tag, 1)[1] for l in r.stdout.split("\n") if tag + '{' in l]
 	assert line, (r.stdout[-1500:], r.stderr[-1500:])
-	return json.loads(line[-1][len(tag):])
+	return json.loads(line[-1])
 
 
 @pytest.mark.integration

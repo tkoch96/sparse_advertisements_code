@@ -1,0 +1,304 @@
+[
+ {
+  "file": "error_401_credits.json",
+  "url": "https://atlas.ripe.net/api/v2/credits/",
+  "status": 401,
+  "headers": {
+   "Content-Type": "application/json",
+   "WWW-Authenticate": "Key",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "error_401_measurements_my.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/my/?status=2&page_size=500",
+  "status": 401,
+  "headers": {
+   "Content-Type": "application/json",
+   "WWW-Authenticate": "Key",
+   "Allow": "GET, POST, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "error_404_measurement.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/2147483000/",
+  "status": 404,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, PATCH, DELETE, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "error_404_measurement_latest.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/2147483000/latest/",
+  "status": 404,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "error_400_measurement_id.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/999999999999/",
+  "status": 400,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, PATCH, DELETE, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "error_400_invalid_status.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/?status=99&page_size=1",
+  "status": 400,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, POST, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "error_404_invalid_page.json",
+  "url": "https://atlas.ripe.net/api/v2/probes/?page_size=3&page=99999999",
+  "status": 404,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "error_405.json",
+  "url": "https://atlas.ripe.net/api/v2/schema/",
+  "status": 405,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "measurement_oneoff_icmp_packets3.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/253634624/",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, PATCH, DELETE, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "measurement_oneoff_icmp_packets2.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/253754762/",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, PATCH, DELETE, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "measurement_builtin_5001.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/5001/",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, PATCH, DELETE, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "measurements_list_stopped.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&af=4&status=4&page_size=3&sort=-id",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, POST, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "measurements_list_specified.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&status=0&page_size=3&sort=-id",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, POST, OPTIONS"
+  },
+  "trimmed": "first of 3 results kept"
+ },
+ {
+  "file": "measurements_list_ongoing.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&status=2&page_size=3&sort=-id",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, POST, OPTIONS"
+  },
+  "trimmed": "first of 3 results kept"
+ },
+ {
+  "file": "measurements_list_no_suitable_probes.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&status=6&page_size=3&sort=-id",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, POST, OPTIONS"
+  },
+  "trimmed": "first of 3 results kept"
+ },
+ {
+  "file": "measurements_list_failed.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&status=7&page_size=3&sort=-id",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, POST, OPTIONS"
+  },
+  "trimmed": "first of 3 results kept"
+ },
+ {
+  "file": "measurements_list_forced_to_stop.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&status=5&page_size=3&sort=-id",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, POST, OPTIONS"
+  },
+  "trimmed": "first of 3 results kept"
+ },
+ {
+  "file": "measurements_list_status_names.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&status=Ongoing,Scheduled&page_size=1&fields=id,status",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, POST, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "results_oneoff_icmp_packets2.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/253754762/results/",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": "5 of 24 result objects kept (probes [6402, 6741, 6438, 7450, 6669]); objects unmodified"
+ },
+ {
+  "file": "latest_oneoff_icmp_packets2.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/253754762/latest",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": "same probes as the results capture; NOTE fetched WITHOUT trailing slash, as cousteau does: 200, no redirect; body is a JSON list (identical to results/ for a one-off)"
+ },
+ {
+  "file": "results_oneoff_not_reached.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/253634624/results/",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": "2 of 188 result objects (one destination not reached: 5 silent hops then hop 255; one old firmware without mver). The measurement scheduled 193 probes and has 188 results."
+ },
+ {
+  "file": "results_probe_not_in_measurement.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/253634624/results/?probe_ids=1",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "results_irregular_builtin_5001.json",
+  "url": "https://atlas.ripe.net/api/v2/measurements/5001/results/?start=1797350400&stop=1797350640",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": "7 of 1936 result objects, chosen to cover ['dup', 'err', 'hop255', 'hop_error', 'icmpext', 'late']; objects unmodified"
+ },
+ {
+  "file": "probe_1.json",
+  "url": "https://atlas.ripe.net/api/v2/probes/1/",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "probes_page1.json",
+  "url": "https://atlas.ripe.net/api/v2/probes/?page_size=3",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "probes_page2.json",
+  "url": "https://atlas.ripe.net/api/v2/probes/?page_size=3&page=2",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": "first of 3 results kept"
+ },
+ {
+  "file": "probes_id_in.json",
+  "url": "https://atlas.ripe.net/api/v2/probes/?id__in=1,6001,999999999&page_size=2",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": ""
+ },
+ {
+  "file": "probes_page_size_501.json",
+  "url": "https://atlas.ripe.net/api/v2/probes/?page_size=501&fields=id",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": "2 of 500 results kept: page_size above 500 is clamped to 500 silently"
+ },
+ {
+  "file": "probes_page_size_default.json",
+  "url": "https://atlas.ripe.net/api/v2/probes/?fields=id",
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Allow": "GET, HEAD, OPTIONS"
+  },
+  "trimmed": "2 of 100 results kept: default page size of /probes/"
+ },
+ {
+  "file": "stats_200_public_oneoff_traceroutes.json",
+  "url": [
+   "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&af=4&status=4&page_size=100&sort=-id",
+   "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&af=4&status=4&page_size=100&sort=-id&page=40"
+  ],
+  "status": 200,
+  "headers": {},
+  "trimmed": "DERIVED: a tabulation of two genuine list pages (not kept, 120 kB each)"
+ }
+]

@@ -222,10 +222,12 @@ def build(sandbox, world_dir, base_cfg=None, overrides=None):
 	at.update({'api_key_env': 'SCULPTOR_DRYRUN_UNUSED_KEY_ENV', 'api_key_file': key_fn, 'server': 'PENDING'})
 	atlas_meta = {'key_sha256': hashlib.sha256(test_key.encode()).hexdigest(), 'tls_cert': os.path.join(tls, 'cert.pem'),
 		'tls_key': os.path.join(tls, 'key.pem'), 'start_balance': 50000000, 'credits_per_result': int(at['credits_per_traceroute']),
-		'daily_credit_limit': 1000000000, 'daily_result_cap': int(dur['atlas_daily_cap']), 'done_s': float(dur['atlas_done_s']),
+		'daily_credit_limit': 1000000, 'max_same_target': 25, 'daily_result_cap': int(dur['atlas_daily_cap']), 'done_s': float(dur['atlas_done_s']),
 		'max_probes_per_measurement': 1000, 'max_concurrent': 100, 'result_delay_s': 0}
 	atlas_meta.update(overrides.get('atlas') or {})
 	pr = dict(base_cfg['probing']); pr.update(overrides.get('probing') or {})
+	if not pr.get('info_url'):
+		pr['info_url'] = 'https://example.org/sculptor-dry-run'      # the fake pinger accepts --payload
 	limits = {'max_communities': int(pe['max_communities']), 'large_communities_allowed': bool(pe['large_communities_allowed']),
 		'min_reannounce_s': int(pe.get('min_reannounce_s', 600)), 'pinger_rate_pps': int(pr['pinger_rate_pps'])}
 	limits.update(overrides.get('limits') or {})

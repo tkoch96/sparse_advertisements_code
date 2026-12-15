@@ -40,6 +40,16 @@ def sites_wanted(cfg):
 	return list(cfg['peering']['muxes'])
 
 
+def _n_probes(cfg):
+	"""Connected probes in the configured snapshot (an upper bound on probes per advertisement)."""
+	try:
+		d = json.load(open(cfg['deployment']['probe_snapshot']))
+		objs = d['objects'] if isinstance(d, dict) else d
+		return sum(1 for o in objs if o.get('status_name', 'Connected') == 'Connected' and o.get('address_v4'))
+	except Exception:
+		return 0
+
+
 def established_sessions(out):
 	"""Names of the BGP protocols in state up/Established in `peering bgp status` output."""
 	return set(m.group(1) for m in (re.match(r'(\S+)\s+BGP\s+\S+\s+up\s+\S+(?: \S+)?\s+Established', row) for row in _wa.birdc_lines(out)) if m)
@@ -169,7 +179,16 @@ def run(cfg, skip=()):
 		bal = int(cr.get('current_balance', 0))
 		spent = cr.get('past_day_credits_spent')
 		ok = bal >= at['min_credit_balance']
-		return ok, 'key accepted by {}; balance {:,} credits (need {:,}); spent in the past day: {}'.format(at['server'], bal, at['min_credit_balance'], spent)
+		# what one advertisement costs: one one-off traceroute (2 packets = 40 credits) per probe
+		n_probes = _n_probes(cfg)
+		per_adv = n_probes * int(at['credits_per_traceroute'])
+		day_cap = cr.get('max_daily_credits')
+		extra = ''
+		if n_probes:
+			extra = '; {:,} probes -> {:,} credits per advertisement, {:,} advertisements affordable'.format(n_probes, per_adv, bal // max(per_adv, 1))
+			if day_cap:
+				extra += ', {:,} per day under the daily spending limit of {:,}'.format(int((float(day_cap) - float(spent or 0)) // max(per_adv, 1)), int(float(day_cap)))
+		return ok, 'key accepted by {}; balance {:,} credits (need {:,}); spent in the past day: {}{}'.format(at['server'], bal, at['min_credit_balance'], spent, extra)
 	_check(rows, 'RIPE Atlas key valid and credits sufficient', c_atlas)
 
 	def c_snapshot():
@@ -179,6 +198,19 @@ def run(cfg, skip=()):
 		age = (time.time() - os.path.getmtime(fn)) / 86400.0
 		return True, '{} ({:.0f} days old)'.format(fn, age)
 	_check(rows, 'RIPE Atlas probe snapshot present', c_snapshot)
+
+	def c_probe_id():
+		pr = cfg['probing']
+		if not pr.get('info_url'):
+			return False, 'probing.info_url is empty: PEERING requires probes to carry a link to a page describing the measurement'
+		try:
+			out = subprocess.run([p['pinger_bin'], '--help'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20).stdout.decode()
+		except Exception as e:
+			return False, 'cannot run {} --help: {}'.format(p['pinger_bin'], e)
+		if '--payload' not in out:
+			return False, '{} has no --payload option: build the patched pinger (docs/onnet/REALBIN.md)'.format(p['pinger_bin'])
+		return True, 'payload {}; rate cap {} pps per process, {} pps in total'.format(pr['info_url'], pr['pinger_rate_pps'], pr['pinger_max_total_pps'])
+	_check(rows, 'probes identify the experiment; rate cap set', c_probe_id)
 
 	def c_disk():
 		free = shutil.disk_usage(p['state_dir']).free / 1e9

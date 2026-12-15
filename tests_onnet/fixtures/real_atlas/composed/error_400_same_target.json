@@ -1,0 +1,16 @@
+{
+ "error": {
+  "detail": "There was a problem with your request",
+  "status": 400,
+  "title": "Bad Request",
+  "code": 102,
+  "errors": [
+   {
+    "source": {
+     "pointer": ""
+    },
+    "detail": "We do not allow more than 25 concurrent measurements to the same target: 184.164.238.1"
+   }
+  ]
+ }
+}

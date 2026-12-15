@@ -1,0 +1,76 @@
+{
+ "count": 62721,
+ "next": "https://atlas.ripe.net/api/v2/probes/?page=3&page_size=3",
+ "previous": "https://atlas.ripe.net/api/v2/probes/?page_size=3",
+ "results": [
+  {
+   "address_v4": "83.163.50.165",
+   "address_v6": "2001:980:57a4:1:220:4aff:fec8:244a",
+   "asn_v4": 3265,
+   "asn_v6": 3265,
+   "country_code": "NL",
+   "description": "",
+   "firmware_version": 4790,
+   "first_connected": 1288599477,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     4.8875,
+     52.3695
+    ]
+   },
+   "id": 4,
+   "is_anchor": false,
+   "is_public": true,
+   "last_connected": 1568319241,
+   "prefix_v4": "83.160.0.0/14",
+   "prefix_v6": "2001:980::/32",
+   "status": {
+    "id": 4,
+    "name": "Written Off",
+    "since": "2019-09-12T20:14:01Z"
+   },
+   "status_since": 1568319241,
+   "tags": [
+    {
+     "name": "DSL",
+     "slug": "dsl"
+    },
+    {
+     "name": "Home",
+     "slug": "home"
+    },
+    {
+     "name": "system: V1",
+     "slug": "system-v1"
+    },
+    {
+     "name": "iwantbcp38compliancetesting",
+     "slug": "iwantbcp38compliancetesting"
+    },
+    {
+     "name": "system: IPv4 Capable",
+     "slug": "system-ipv4-capable"
+    },
+    {
+     "name": "system: IPv6 Capable",
+     "slug": "system-ipv6-capable"
+    },
+    {
+     "name": "system: IPv4 RFC1918",
+     "slug": "system-ipv4-rfc1918"
+    },
+    {
+     "name": "system: Firewall problem suspected",
+     "slug": "system-firewall-problem-suspected"
+    },
+    {
+     "name": "campaign:measurehatespeech",
+     "slug": "campaignmeasurehatespeech"
+    }
+   ],
+   "total_uptime": 248928764,
+   "type": "Probe"
+  }
+ ]
+}

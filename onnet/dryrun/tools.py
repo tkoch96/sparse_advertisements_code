@@ -865,11 +865,11 @@ def _ts(x):
 
 
 def tool_pinger(argv):
-	opts = {'-s': '', '-r': '0', '-i': '1337', '-n': '1'}
-	alias = {'--source-address': '-s', '--rate-limit': '-r', '--identifier': '-i', '--sequence-number': '-n'}
+	opts = {'-s': '', '-r': '0', '-i': '1337', '-n': '1', '-p': ''}
+	alias = {'--source-address': '-s', '--rate-limit': '-r', '--identifier': '-i', '--sequence-number': '-n', '--payload': '-p'}
 	if '-h' in argv or '--help' in argv:
 		print("pinger\n\nUSAGE:\n    pinger [OPTIONS]\n\nOPTIONS:\n    -i, --identifier <IDENTIFIER>\n    -n, --sequence-number <SEQUENCE_NUMBER>\n"
-			"    -r, --rate-limit <RATE_LIMIT>\n    -s, --source-address <SOURCE_ADDRESS>")
+			"    -p, --payload <PAYLOAD>\n    -r, --rate-limit <RATE_LIMIT>\n    -s, --source-address <SOURCE_ADDRESS>")
 		return 0
 	i = 0
 	while i < len(argv):

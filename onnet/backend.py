@@ -344,8 +344,13 @@ def _make_classes():
 					except sm.AtlasError as e:
 						raise _tb.TestbedError(str(e))
 					if not ok:
-						if getattr(prober, 'last_error_is_credits', False):
-							raise _tb.OutOfCredits(str(prober.last_error)[:300])
+						kind = getattr(prober, 'last_error_kind', None)
+						# credits, the daily spending limit, the concurrent-measurement quota and HTTP 429
+						# all pass with time: the round waits (bounded) and tries again
+						if getattr(prober, 'last_error_is_credits', False) or kind in ('credits', 'daily_limit', 'concurrent', 'rate_limit'):
+							raise _tb.OutOfCredits("[{}] {}".format(kind or 'credits', str(prober.last_error)[:300]))
+						if kind == 'auth':
+							raise _tb.TestbedRefused("Atlas does not accept the API key: {}".format(str(prober.last_error)[:300]))
 						raise _tb.TestbedError("Atlas refused the measurement: {}".format(str(prober.last_error)[:300]))
 					hit = self._chunks[key] = (info[0]['id'], self.now(), info[0]['start_time'])
 					self.n['traceroutes'] += len(chunk)

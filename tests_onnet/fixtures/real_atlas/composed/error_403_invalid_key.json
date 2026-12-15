@@ -1,0 +1,8 @@
+{
+ "error": {
+  "detail": "The provided API key does not exist",
+  "status": 403,
+  "title": "Forbidden",
+  "code": 104
+ }
+}

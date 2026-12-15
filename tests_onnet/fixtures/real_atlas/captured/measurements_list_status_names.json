@@ -1,0 +1,16 @@
+{
+ "count": 12173,
+ "next": "https://atlas.ripe.net/api/v2/measurements/?fields=id%2Cstatus&page=2&page_size=1&status=Ongoing%2CScheduled&type=traceroute",
+ "previous": null,
+ "results": [
+  {
+   "id": 5001,
+   "status": {
+    "name": "Ongoing",
+    "id": 2,
+    "when": null
+   },
+   "type": "traceroute"
+  }
+ ]
+}

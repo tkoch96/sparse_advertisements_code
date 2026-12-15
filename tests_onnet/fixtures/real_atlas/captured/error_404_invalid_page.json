@@ -1,0 +1,8 @@
+{
+ "error": {
+  "detail": "Invalid page.",
+  "status": 404,
+  "title": "Not Found",
+  "code": 104
+ }
+}

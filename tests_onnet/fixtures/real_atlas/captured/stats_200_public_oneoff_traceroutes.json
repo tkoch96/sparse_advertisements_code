@@ -1,0 +1,58 @@
+{
+ "source": [
+  "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&af=4&status=4&page_size=100&sort=-id",
+  "https://atlas.ripe.net/api/v2/measurements/?type=traceroute&is_oneoff=true&af=4&status=4&page_size=100&sort=-id&page=40"
+ ],
+ "n_measurements": 200,
+ "credits_per_result_by_protocol_packets_size": [
+  {
+   "protocol": "ICMP",
+   "packets": 1,
+   "size": 48,
+   "credits_per_result": 20,
+   "n": 6
+  },
+  {
+   "protocol": "ICMP",
+   "packets": 2,
+   "size": 48,
+   "credits_per_result": 40,
+   "n": 7
+  },
+  {
+   "protocol": "ICMP",
+   "packets": 3,
+   "size": 48,
+   "credits_per_result": 60,
+   "n": 180
+  },
+  {
+   "protocol": "TCP",
+   "packets": 1,
+   "size": 0,
+   "credits_per_result": 20,
+   "n": 2
+  },
+  {
+   "protocol": "TCP",
+   "packets": 5,
+   "size": 48,
+   "credits_per_result": 100,
+   "n": 5
+  }
+ ],
+ "stop_minus_start_s": {
+  "min": 304,
+  "median": 335.0,
+  "max": 360
+ },
+ "probes_requested_is_0": 199,
+ "results_of_253634624": {
+  "probes_scheduled": 193,
+  "results": 188,
+  "timestamp_minus_start_time_s": [
+   58,
+   103
+  ]
+ }
+}

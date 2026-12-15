@@ -1,0 +1,15 @@
+{
+ "count": 62721,
+ "next": "https://atlas.ripe.net/api/v2/probes/?fields=id&page=2",
+ "previous": null,
+ "results": [
+  {
+   "id": 1,
+   "type": "Probe"
+  },
+  {
+   "id": 2,
+   "type": "Probe"
+  }
+ ]
+}

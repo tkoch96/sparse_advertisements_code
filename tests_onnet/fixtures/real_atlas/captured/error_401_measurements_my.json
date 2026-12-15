@@ -1,0 +1,8 @@
+{
+ "error": {
+  "detail": "Authentication credentials were not provided.",
+  "status": 401,
+  "title": "Unauthorized",
+  "code": 104
+ }
+}

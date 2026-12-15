@@ -1,0 +1,16 @@
+{
+ "error": {
+  "detail": "There was a problem with your request",
+  "status": 400,
+  "title": "Bad Request",
+  "code": 102,
+  "errors": [
+   {
+    "source": {
+     "pointer": ""
+    },
+    "detail": "Measurement ID should be an integer between 1 and 2147483647"
+   }
+  ]
+ }
+}

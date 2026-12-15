@@ -1,0 +1,172 @@
+{
+ "source": "https://atlas.ripe.net/api/v2/openapi-v3/?format=json (OpenAPI 3.0.3, RIPE Atlas API Reference version 2.6.0)",
+ "Account": {
+  "required": [
+   "calculation_time",
+   "credit_checked",
+   "current_balance",
+   "estimated_daily_balance",
+   "estimated_daily_expenditure",
+   "estimated_daily_income",
+   "estimated_runout_seconds",
+   "expense_items",
+   "income_items",
+   "last_date_credited",
+   "last_date_debited",
+   "max_daily_credits",
+   "past_day_credits_spent",
+   "past_day_measurement_results",
+   "transactions"
+  ],
+  "properties": {
+   "current_balance": {
+    "type": "integer"
+   },
+   "credit_checked": {
+    "type": "boolean"
+   },
+   "max_daily_credits": {
+    "type": "integer"
+   },
+   "estimated_daily_income": {
+    "type": "integer"
+   },
+   "estimated_daily_expenditure": {
+    "type": "integer"
+   },
+   "estimated_daily_balance": {
+    "type": "integer"
+   },
+   "calculation_time": {
+    "type": "string",
+    "format": "date-time"
+   },
+   "estimated_runout_seconds": {
+    "type": "integer"
+   },
+   "past_day_measurement_results": {
+    "type": "integer"
+   },
+   "past_day_credits_spent": {
+    "type": "integer"
+   },
+   "last_date_debited": {
+    "type": "string",
+    "format": "date-time"
+   },
+   "last_date_credited": {
+    "type": "string",
+    "format": "date-time"
+   },
+   "income_items": {
+    "type": "string",
+    "format": "url"
+   },
+   "expense_items": {
+    "type": "string",
+    "format": "url"
+   },
+   "transactions": {
+    "type": "string",
+    "format": "url"
+   }
+  }
+ },
+ "CreateResponse": {
+  "type": "object",
+  "properties": {
+   "measurements": {
+    "type": "array",
+    "items": {
+     "type": "integer"
+    },
+    "description": "IDs of the created measurements."
+   }
+  },
+  "required": [
+   "measurements"
+  ]
+ },
+ "MeasurementStatus": {
+  "type": "object",
+  "properties": {
+   "id": {
+    "type": "integer",
+    "description": "Numeric ID of this status (0: Specified, 1: Scheduled, 2: Ongoing, 4: Stopped, 5: Forced to stop, 6: No suitable probes, 7: Failed, 8: Archived)"
+   },
+   "name": {
+    "type": "string",
+    "nullable": true,
+    "readOnly": true,
+    "description": "Human-readable description of this status"
+   },
+   "when": {
+    "type": "string",
+    "format": "date-time",
+    "description": "When the measurement entered this status (not available for every status)"
+   }
+  },
+  "required": [
+   "id",
+   "name",
+   "when"
+  ]
+ },
+ "measurements_my_status_param": [
+  {
+   "name": "page",
+   "in": "query",
+   "description": "Filter on page number. The maximum number of results is 10000, beyond which you must use 'after='",
+   "schema": {
+    "type": "integer"
+   }
+  },
+  {
+   "name": "page_size",
+   "in": "query",
+   "description": "Set the number of measurements returned on one page. Maximum size is 500, default is 50.",
+   "schema": {
+    "type": "integer"
+   }
+  },
+  {
+   "name": "status",
+   "schema": {
+    "type": "string",
+    "format": "comma-separated status names or IDs"
+   },
+   "in": "query",
+   "description": "filter on the status of the measurement.  Multiple statuses are specified as comma-separated values.  (0: Specified, 1: Scheduled, 2: Ongoing, 4: Stopped, 5: Forced to stop, 6: No suitable probes, 7: Failed, 8: Archived)"
+  }
+ ],
+ "latest_params": [
+  "anchors_only",
+  "format",
+  "lookback_days",
+  "msm",
+  "probe_ids",
+  "public_only",
+  "versions"
+ ],
+ "results_params": [
+  "anchors_only",
+  "format",
+  "msm",
+  "probe_ids",
+  "public_only",
+  "start",
+  "stop"
+ ],
+ "securitySchemes": {
+  "api-key": {
+   "type": "apiKey",
+   "in": "authorization",
+   "name": "Key"
+  },
+  "session": {
+   "type": "apiKey",
+   "in": "cookie",
+   "name": "atlasess"
+  }
+ }
+}

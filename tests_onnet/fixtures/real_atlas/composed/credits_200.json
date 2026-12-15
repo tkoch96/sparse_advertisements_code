@@ -1,0 +1,17 @@
+{
+ "current_balance": 1234567,
+ "credit_checked": true,
+ "max_daily_credits": 1000000,
+ "estimated_daily_income": 21600,
+ "estimated_daily_expenditure": 0,
+ "estimated_daily_balance": 21600,
+ "calculation_time": "2026-12-15T20:00:00Z",
+ "estimated_runout_seconds": null,
+ "past_day_measurement_results": 0,
+ "past_day_credits_spent": 0,
+ "last_date_debited": "2026-12-14T00:00:00Z",
+ "last_date_credited": "2026-12-15T00:00:00Z",
+ "income_items": "https://atlas.ripe.net/api/v2/credits/income-items/",
+ "expense_items": "https://atlas.ripe.net/api/v2/credits/expense-items/",
+ "transactions": "https://atlas.ripe.net/api/v2/credits/transactions/"
+}

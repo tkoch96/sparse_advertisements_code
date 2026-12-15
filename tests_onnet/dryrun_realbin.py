@@ -1,7 +1,8 @@
 """One measurement round of the dry run with the REAL pinger, tcpdump, scamper and the REAL clock.
 
   onnet/dryrun/realbin_ns.sh --dir /scratch/rb/ns  python tests_onnet/dryrun_realbin.py --out /scratch/rb \
-        [--n-sites 3] [--max-ugs 60] [--n-adv 3] [--pinger-rounds 3] [--rate 200] [--latency-scale 1.0] [--legacy-round]
+        [--n-sites 3] [--max-ugs 60] [--n-adv 3] [--pinger-rounds 3] [--rate 200] [--max-total-pps N]
+        [--probe-url URL] [--latency-scale 1.0] [--legacy-round]
 
 It runs tests_onnet/dryrun_round.py unchanged (same deployment, same sandbox, same fake PEERING
 client, same fake RIPE Atlas, same virtual clock for the hour-scale waits) with four differences,
@@ -19,7 +20,12 @@ all made from here and from onnet/dryrun/realbin.py:
 Then it compares what Pinger_Wrapper.run() returned with what the responder did, probe by probe,
 and prints REALBIN_RESULT + JSON. Exit status 0 only if every answered probe was attributed to the
 right site, at least 99 % of the probes the world answered were seen, the round ended without an
-error and every namespace check passed.
+error, the wrapper reported no problem, the probing rate stayed within the cap, every probe carried
+the configured payload (--probe-url, needs the pinger with --payload) and every namespace check passed.
+
+After the round three small measurements of the real programs are made in the same namespace: how
+long tcpdump takes until it captures, what `killall tcpdump` leaves unwritten at the moment it
+returns, and whether scamper's pings can carry the payload (`ping -B`).
 """
 import os, sys, json, time, argparse, runpy
 ap = argparse.ArgumentParser()
@@ -30,6 +36,8 @@ ap.add_argument('--n-adv', type=int, default=3)
 ap.add_argument('--seed', type=int, default=31415)
 ap.add_argument('--pinger-rounds', type=int, default=3)
 ap.add_argument('--rate', type=int, default=200, help='probing.pinger_rate_pps of the derived configuration')
+ap.add_argument('--max-total-pps', type=int, default=None, help='PEERING_PINGER_MAX_TOTAL_PPS (default: = --rate)')
+ap.add_argument('--probe-url', default='', help='PEERING_PROBE_INFO_URL: payload of every probe (pinger with --payload only)')
 ap.add_argument('--latency-scale', type=float, default=1.0, help='reply delay = world latency x this')
 ap.add_argument('--legacy-round', action='store_true')
 ap.add_argument('--overrides', default='{}')
@@ -40,6 +48,12 @@ if os.environ.get('PYTHONHASHSEED') is None:
 	os.execve(sys.executable, [sys.executable, '-W', 'ignore'] + sys.argv, dict(os.environ, PYTHONHASHSEED='0'))
 import time as _real_time
 t_all = _real_time.time()
+# options of peering_measurements/config.py that onnet/config.py does not map yet: straight into the environment
+os.environ['PEERING_PROBE_INFO_URL'] = args.probe_url
+if args.max_total_pps is not None:
+	os.environ['PEERING_PINGER_MAX_TOTAL_PPS'] = str(args.max_total_pps)
+else:
+	os.environ.pop('PEERING_PINGER_MAX_TOTAL_PPS', None)
 from onnet.dryrun import realbin as rb
 D = rb.state_dir()                                   # refuses outside realbin_ns.sh
 from onnet.dryrun import sandbox as sb_mod
@@ -49,7 +63,30 @@ OUT = os.path.abspath(args.out)
 ROUND = os.path.join(OUT, 'round')
 if os.path.commonpath([D, ROUND]) == ROUND:
 	sys.exit("the launcher's --dir must not be inside {} (dryrun_round.py deletes it)".format(ROUND))
-ST = {'responder': None, 'sandbox': None, 'calls': [], 'vpn': [], 'hooked': False}
+ST = {'responder': None, 'sandbox': None, 'calls': [], 'vpn': [], 'hooked': False, 'killall': []}
+
+
+def _sizes(pwm, pops):
+	out = {}
+	for pop in pops:
+		try:
+			out[pop] = os.path.getsize(pwm.pop_to_outfn(pop))
+		except OSError:
+			out[pop] = -1
+	return out
+
+
+def _n_tcpdump():
+	"""tcpdump processes in this PID namespace (only processes of this run are visible) that have not exited."""
+	n = 0
+	for p in os.listdir('/proc'):
+		if p.isdigit():
+			try:
+				st = open('/proc/{}/stat'.format(p)).read()
+				n += st[st.index('(') + 1:st.rindex(')')] == 'tcpdump' and st[st.rindex(')') + 2] != 'Z'
+			except (OSError, ValueError):
+				pass
+	return n
 
 # ---- 1. isolation and tool checks of the real-binary box instead of the empty-namespace ones
 sb_mod.assert_isolated = rb.assert_isolated
@@ -87,12 +124,31 @@ def _hook():
 	ST['hooked'] = True
 	pwm.time = _real_time
 	orig = pwm.Pinger_Wrapper.run
+	orig_call = pwm.call
+
+	def call(cmd, *a, **k):
+		# what is in the capture files at the moment `sudo killall tcpdump` returns
+		if isinstance(cmd, str) and 'killall tcpdump' in cmd and ST.get('pops'):
+			before = _sizes(pwm, ST['pops'])
+			t0 = _real_time.time()
+			rc = orig_call(cmd, *a, **k)
+			ST['killall'].append({'bytes_before': before, 'bytes_when_killall_returned': _sizes(pwm, ST['pops']),
+				'tcpdump_alive_when_killall_returned': _n_tcpdump(), 'killall_s': round(_real_time.time() - t0, 4)})
+			return rc
+		return orig_call(cmd, *a, **k)
+	pwm.call = call
 
 	def run(self, srcs, taps, dsts_sets, **kw):
 		call = {'t0': _real_time.time(), 'srcs': list(srcs), 'taps': list(taps), 'dsts': [list(x) for x in dsts_sets],
-			'n_rounds': int(self.n_rounds), 'rate': int(self.rate_limit), 'pops': list(self.pops)}
+			'n_rounds': int(self.n_rounds), 'rate': int(self.rate_limit), 'pops': list(self.pops),
+			'rate_per_process': int(self.per_process_rate(len(srcs))), 'max_total_pps': int(self.max_total_pps)}
+		ST['pops'] = list(self.pops)
+		n_k = len(ST['killall'])
 		ret = orig(self, srcs, taps, dsts_sets, **kw)
 		call['t1'] = _real_time.time()
+		call['problems'] = list(self.problems)
+		call['killall'] = ST['killall'][n_k:]
+		call['tcpdump_stderr'] = {pop: pwm._tail(pwm.pop_to_errfn(pop), 400) for pop in self.pops}
 		got = {}
 		for src in ret:
 			for dst, ms in ret[src].items():
@@ -154,6 +210,54 @@ except BaseException as e:
 	import traceback
 	traceback.print_exc()
 	round_exc = '{}: {}'.format(type(e).__name__, str(e)[:400])
+
+# ---- 3b. three direct measurements of the real programs (same namespace, through the same shims)
+import subprocess, re as _re
+EXTRA = {}
+try:
+	SHIM = os.path.join(D, 'shim')
+	taps = sorted(d for d in rb.net(D)['devices'] if d != rb.WAN)
+	ups, downs = [], []
+	for k in range(5):
+		fn = os.path.join(D, 'startup_probe.txt')
+		t0 = _real_time.time()
+		p = subprocess.Popen([os.path.join(SHIM, 'tcpdump'), '-i', taps[k % len(taps)], '-n', 'icmp'], stdout=open(fn, 'w'), stderr=subprocess.PIPE)
+		line = b''
+		while b'listening on' not in line:
+			line = p.stderr.readline()
+			if not line:
+				break
+		ups.append(round((_real_time.time() - t0) * 1000.0, 1))
+		t0 = _real_time.time()
+		p.terminate(); p.wait(20)
+		downs.append(round((_real_time.time() - t0) * 1000.0, 1))
+	EXTRA['tcpdump_ms_from_start_to_listening'] = ups           # includes the shim's namespace check (two `ip` calls)
+	EXTRA['tcpdump_ms_from_sigterm_to_exit'] = downs
+	EXTRA['tcpdump_version'] = (subprocess.run(['/usr/bin/tcpdump', '--version'], capture_output=True, text=True).stdout.split("\n") + [None])[0]
+	# how the real pinger fails: a source address that is not configured, an option it does not know
+	fake_pinger = os.path.join(ST['sandbox'], 'pinger', 'target', 'release', 'pinger')
+	r1 = subprocess.run([os.path.join(SHIM, 'sudo'), fake_pinger, '-s', '184.164.250.1', '-r', '10', '-i', '1'], input='192.0.2.99\n', capture_output=True, text=True)
+	r2 = subprocess.run([os.path.join(SHIM, 'sudo'), fake_pinger, '--no-such-option', 'x'], input='', capture_output=True, text=True)
+	EXTRA['pinger_exit_status'] = {'source_address_not_configured': r1.returncode, 'its_stderr': " ".join(r1.stderr.split())[:200],
+		'unknown_option': r2.returncode, 'its_stderr_': " ".join(r2.stderr.split())[:120]}
+	if ST['vpn'] and ST['vpn'][0]['ips']:
+		ip = ST['vpn'][0]['ips'][0]
+		url = args.probe_url or 'https://example.org/realbin-scamper-payload'
+		wfn = os.path.join(D, 'payload_probe.warts')
+		t0 = _real_time.time()
+		r = subprocess.run([os.path.join(SHIM, 'scamper'), '-O', 'warts', '-c', 'ping -c 2 -B {}'.format(url.encode().hex()), '-p', '100',
+			'-M', 'realbin', '-o', wfn, '-i', ip], capture_output=True, text=True, cwd=D)
+		js = subprocess.run([os.path.join(SHIM, 'sc_warts2json'), wfn], capture_output=True, text=True).stdout
+		objs = [json.loads(l) for l in js.split("\n") if l.strip()]
+		pings = [o for o in objs if o.get('type') == 'ping']
+		EXTRA['scamper_payload'] = {'rc': r.returncode, 'stderr': r.stderr[-200:], 'url': url, 't0': t0, 'dst': ip,
+			'responses': sum(len(o.get('responses', [])) for o in pings),
+			'warts_json_keys': sorted(pings[0].keys()) if pings else None,
+			'response_keys': sorted(pings[0]['responses'][0].keys()) if pings and pings[0].get('responses') else None}
+except Exception as e:
+	import traceback
+	traceback.print_exc()
+	EXTRA['error'] = '{}: {}'.format(type(e).__name__, str(e)[:300])
 _real_time.sleep(1.5)                                # replies still on their way are of no interest; let the log settle
 if ST['responder'] is not None:
 	rb.stop_responder(ST['responder'])
@@ -172,7 +276,10 @@ pings = sorted((r for r in recs if r['k'] == 'ping'), key=lambda r: r['t'])
 ts = np.array([r['t'] for r in pings])
 P = {'calls': len(ST['calls']), 'probes_asked': 0, 'requests_at_responder': 0, 'requests_on_wrong_tap': 0, 'requests_seen_by_tcpdump': 0,
 	'answered_by_world': 0, 'replies_seen': 0, 'reply_site_right': 0, 'reply_site_wrong': 0, 'rtt_measured': 0, 'phantom_replies': 0,
-	'no_route_in_world': 0, 'duplicate_requests': 0, 'calls_with_capture_still_growing_after_parse': 0, 'replies_missed_by_early_parse': 0}
+	'no_route_in_world': 0, 'duplicate_requests': 0, 'calls_with_capture_still_growing_after_parse': 0, 'replies_missed_by_early_parse': 0,
+	'requests_with_configured_payload': 0, 'wrapper_problems': [], 'calls_where_killall_returned_before_capture_was_written': 0,
+	'bytes_unwritten_when_killall_returned': 0, 'tcpdump_alive_when_killall_returned': 0, 'tcpdump_packets_dropped_by_kernel': 0,
+	'capture_bytes': 0, 'capture_bytes_written_only_when_killed': 0}
 rtt_err, late, rates, peak_pps, wrong_examples = [], [], [], [], []
 for c in ST['calls']:
 	lo, hi = np.searchsorted(ts, c['t0']), np.searchsorted(ts, c['t_done'])
@@ -191,6 +298,17 @@ for c in ST['calls']:
 	for g in grp.values():
 		if len(g) >= 20:
 			rates.append((len(g) - 1) / max(1e-9, max(g) - min(g)))
+	P['wrapper_problems'] += c['problems']
+	for kk in c['killall']:
+		unwritten = sum(max(0, c['bytes_at_return'][pop] - kk['bytes_when_killall_returned'].get(pop, 0)) for pop in c['bytes_at_return'])
+		P['bytes_unwritten_when_killall_returned'] += unwritten
+		P['calls_where_killall_returned_before_capture_was_written'] += unwritten > 0
+		P['tcpdump_alive_when_killall_returned'] += kk['tcpdump_alive_when_killall_returned']
+		P['capture_bytes'] += sum(max(0, x) for x in c['bytes_at_return'].values())
+		P['capture_bytes_written_only_when_killed'] += sum(max(0, c['bytes_at_return'][pop] - max(0, kk['bytes_before'].get(pop, 0))) for pop in c['bytes_at_return'])
+	for pop, txt in c['tcpdump_stderr'].items():
+		m = _re.search(r"(\d+) packets dropped by kernel", txt)
+		P['tcpdump_packets_dropped_by_kernel'] += int(m.group(1)) if m else 0
 	if c['bytes_1s_later'] != c['bytes_at_return'] or c['ends_1s_later'] != c['ends_at_return']:
 		P['calls_with_capture_still_growing_after_parse'] += 1
 		P['replies_missed_by_early_parse'] += c['ends_1s_later'] - c['ends_at_return']
@@ -207,6 +325,8 @@ for c in ST['calls']:
 						P['phantom_replies'] += 1
 					continue
 				P['requests_at_responder'] += 1
+				if args.probe_url and r.get('pl') == args.probe_url:
+					P['requests_with_configured_payload'] += 1
 				if r['in'] != tap:
 					P['requests_on_wrong_tap'] += 1
 				if r.get('out') is None:
@@ -245,6 +365,10 @@ P['responder_lateness_ms'] = dist(late)              # how late the responder it
 P['pinger_pps_per_process'] = dist(rates)
 P['peak_pps_all_processes'] = max(peak_pps) if peak_pps else None
 P['config_rate_pps'] = sorted(set(c['rate'] for c in ST['calls']))
+P['max_total_pps'] = sorted(set(c['max_total_pps'] for c in ST['calls']))
+P['rate_flag_by_prefixes'] = {str(n): sorted(set(c['rate_per_process'] for c in ST['calls'] if len(c['srcs']) == n)) for n in sorted(set(len(c['srcs']) for c in ST['calls']))}
+P['probe_url'] = args.probe_url
+P['tcpdump_stderr_example'] = next((t for c in ST['calls'] for t in c['tcpdump_stderr'].values() if t), None)
 P['rounds_per_call'] = sorted(set(c['n_rounds'] for c in ST['calls']))
 P['targets_per_call'] = sorted(set(sum(len(x) for x in c['dsts']) for c in ST['calls']))
 P['distinct_targets'] = len(set(d for c in ST['calls'] for ds in c['dsts'] for d in ds))
@@ -269,6 +393,9 @@ for r in recs:
 		wan_other[r['dst']] = wan_other.get(r['dst'], 0) + 1
 V['echo_requests_on_wan_to_other_addresses'] = wan_other      # would have left by the VM's default route
 V['rtt_error_ms'] = dist(verr)                       # min scamper RTT minus the configured mux RTT
+sp = EXTRA.get('scamper_payload')
+if sp:
+	sp['requests_with_payload_at_responder'] = sum(1 for r in recs if r['k'] == 'vpn' and r['dst'] == sp['dst'] and r['t'] >= sp['t0'] and r.get('pl') == sp['url'])
 
 ns = rb.read_ns_log(D)
 jr = {}
@@ -291,7 +418,7 @@ except Exception:
 summ = json.load(open(os.path.join(D, 'responder_summary.json'))) if os.path.exists(os.path.join(D, 'responder_summary.json')) else {}
 N = {'checks': len(ns), 'all_ok': bool(ns) and all(x['verdict'] == 'OK' for x in ns), 'devices': sorted(set(d for x in ns for d in x['devices'])),
 	'routes_to_8_8_8_8': sorted(set(x['route'] for x in ns)), 'by_tag': {t: sum(1 for x in ns if x['tag'] == t) for t in sorted(set(x['tag'] for x in ns))}}
-res = {'pinger': P, 'vpn': V, 'namespace': N, 'responder': summ, 'real_programs_run': dict(sorted(jr.items())), 'pinger_rate_flags': sorted(pinger_r),
+res = {'pinger': P, 'vpn': V, 'real_program_checks': EXTRA, 'namespace': N, 'responder': summ, 'real_programs_run': dict(sorted(jr.items())), 'pinger_rate_flags': sorted(pinger_r),
 	'pinger_sha256': os.environ.get('SCULPTOR_REALBIN_PINGER_SHA256'),
 	'round': {'error': rr.get('error', round_exc or 'no result.json'), 'exit': round_exit, 'kind': rr.get('round'), 'status': rr.get('status'),
 		'catchment_rows': rr.get('catchment_rows'), 'n_ugs': rr.get('n_ugs'), 'n_advertisements': rr.get('n_advertisements'),
@@ -301,7 +428,11 @@ res = {'pinger': P, 'vpn': V, 'namespace': N, 'responder': summ, 'real_programs_
 	'latency_scale': args.latency_scale, 'wall_s': round(_real_time.time() - t_all, 1), 'state_dir': D}
 ok = (res['round']['error'] is None and round_exc is None and N['all_ok'] and P['replies_seen'] > 0 and P['reply_site_wrong'] == 0
 	and P['phantom_replies'] == 0 and (P['fraction_answered'] or 0) >= 0.99 and P['requests_on_wrong_tap'] == 0
-	and not wan_other and not summ.get('other_ipv4') and V['answered'] == V['addresses'] > 0)
+	and not wan_other and not summ.get('other_ipv4') and V['answered'] == V['addresses'] > 0
+	and not P['wrapper_problems'] and P['tcpdump_packets_dropped_by_kernel'] == 0
+	and (not P['max_total_pps'] or max(P['max_total_pps']) == 0 or (P['peak_pps_all_processes'] or 0) <= 1.1 * max(P['max_total_pps']))
+	and (not args.probe_url or P['requests_with_configured_payload'] == P['requests_at_responder'] > 0)
+	and 'error' not in EXTRA)
 res['ok'] = bool(ok)
 json.dump(res, open(os.path.join(OUT, 'realbin_result.json'), 'w'), indent=1, default=str)
 print('REALBIN_RESULT ' + json.dumps(res, default=str))

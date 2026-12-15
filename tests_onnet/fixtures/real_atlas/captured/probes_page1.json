@@ -1,0 +1,246 @@
+{
+ "count": 62721,
+ "next": "https://atlas.ripe.net/api/v2/probes/?page=2&page_size=3",
+ "previous": null,
+ "results": [
+  {
+   "address_v4": "45.138.229.91",
+   "address_v6": "2a10:3781:e22:1:220:4aff:fec8:23d7",
+   "asn_v4": 206238,
+   "asn_v6": 206238,
+   "country_code": "NL",
+   "description": "Robert #1 100/10 Freedom.nl",
+   "firmware_version": 4800,
+   "first_connected": 1288367583,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     4.9275,
+     52.3475
+    ]
+   },
+   "id": 1,
+   "is_anchor": false,
+   "is_public": true,
+   "last_connected": 1797367463,
+   "prefix_v4": "45.138.228.0/22",
+   "prefix_v6": "2a10:3780::/29",
+   "status": {
+    "id": 1,
+    "name": "Connected",
+    "since": "2026-12-09T15:31:24Z"
+   },
+   "status_since": 1796830284,
+   "tags": [
+    {
+     "name": "Home",
+     "slug": "home"
+    },
+    {
+     "name": "NAT",
+     "slug": "nat"
+    },
+    {
+     "name": "Native IPv6",
+     "slug": "native-ipv6"
+    },
+    {
+     "name": "IPv6",
+     "slug": "ipv6"
+    },
+    {
+     "name": "system: V1",
+     "slug": "system-v1"
+    },
+    {
+     "name": "system: Resolves A Correctly",
+     "slug": "system-resolves-a-correctly"
+    },
+    {
+     "name": "system: Resolves AAAA Correctly",
+     "slug": "system-resolves-aaaa-correctly"
+    },
+    {
+     "name": "system: IPv4 Works",
+     "slug": "system-ipv4-works"
+    },
+    {
+     "name": "system: IPv6 Works",
+     "slug": "system-ipv6-works"
+    },
+    {
+     "name": "system: IPv4 Capable",
+     "slug": "system-ipv4-capable"
+    },
+    {
+     "name": "system: IPv6 Capable",
+     "slug": "system-ipv6-capable"
+    },
+    {
+     "name": "system: IPv4 RFC1918",
+     "slug": "system-ipv4-rfc1918"
+    },
+    {
+     "name": "system: IPv6 Stable 30d",
+     "slug": "system-ipv6-stable-30d"
+    },
+    {
+     "name": "system: IPv6 Stable 1d",
+     "slug": "system-ipv6-stable-1d"
+    },
+    {
+     "name": "system: IPv4 Stable 30d",
+     "slug": "system-ipv4-stable-30d"
+    },
+    {
+     "name": "system: IPv4 Stable 90d",
+     "slug": "system-ipv4-stable-90d"
+    },
+    {
+     "name": "system: IPv6 Stable 90d",
+     "slug": "system-ipv6-stable-90d"
+    },
+    {
+     "name": "system: IPv4 Stable 1d",
+     "slug": "system-ipv4-stable-1d"
+    },
+    {
+     "name": "freedom nl",
+     "slug": "freedom-nl"
+    }
+   ],
+   "total_uptime": 494171958,
+   "type": "Probe"
+  },
+  {
+   "address_v4": "77.161.59.107",
+   "address_v6": "2a02:a44e:5fef:1:220:4aff:fec8:249c",
+   "asn_v4": 1136,
+   "asn_v6": 1136,
+   "country_code": "NL",
+   "description": "",
+   "firmware_version": 4790,
+   "first_connected": 1288384975,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     4.8875,
+     52.3685
+    ]
+   },
+   "id": 2,
+   "is_anchor": false,
+   "is_public": true,
+   "last_connected": 1640571508,
+   "prefix_v4": "77.160.0.0/13",
+   "prefix_v6": "2a02:a400::/25",
+   "status": {
+    "id": 4,
+    "name": "Written Off",
+    "since": "2021-12-27T02:18:28Z"
+   },
+   "status_since": 1640571508,
+   "tags": [
+    {
+     "name": "DSL",
+     "slug": "dsl"
+    },
+    {
+     "name": "Home",
+     "slug": "home"
+    },
+    {
+     "name": "system: V1",
+     "slug": "system-v1"
+    },
+    {
+     "name": "system: IPv4 Capable",
+     "slug": "system-ipv4-capable"
+    },
+    {
+     "name": "system: IPv6 Capable",
+     "slug": "system-ipv6-capable"
+    },
+    {
+     "name": "system: IPv4 RFC1918",
+     "slug": "system-ipv4-rfc1918"
+    },
+    {
+     "name": "system: No controller connection",
+     "slug": "system-no-controller-connection"
+    }
+   ],
+   "total_uptime": 347389948,
+   "type": "Probe"
+  },
+  {
+   "address_v4": "77.174.76.85",
+   "address_v6": null,
+   "asn_v4": 1136,
+   "asn_v6": null,
+   "country_code": "NL",
+   "description": "",
+   "firmware_version": 4800,
+   "first_connected": 1288372715,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     4.8875,
+     52.3685
+    ]
+   },
+   "id": 3,
+   "is_anchor": false,
+   "is_public": true,
+   "last_connected": 1797367463,
+   "prefix_v4": "77.174.0.0/16",
+   "prefix_v6": null,
+   "status": {
+    "id": 1,
+    "name": "Connected",
+    "since": "2026-12-14T01:48:44Z"
+   },
+   "status_since": 1797212924,
+   "tags": [
+    {
+     "name": "Home",
+     "slug": "home"
+    },
+    {
+     "name": "NAT",
+     "slug": "nat"
+    },
+    {
+     "name": "system: V1",
+     "slug": "system-v1"
+    },
+    {
+     "name": "system: Resolves A Correctly",
+     "slug": "system-resolves-a-correctly"
+    },
+    {
+     "name": "system: Resolves AAAA Correctly",
+     "slug": "system-resolves-aaaa-correctly"
+    },
+    {
+     "name": "system: IPv4 Works",
+     "slug": "system-ipv4-works"
+    },
+    {
+     "name": "system: IPv4 Capable",
+     "slug": "system-ipv4-capable"
+    },
+    {
+     "name": "system: IPv4 RFC1918",
+     "slug": "system-ipv4-rfc1918"
+    },
+    {
+     "name": "system: IPv4 Stable 1d",
+     "slug": "system-ipv4-stable-1d"
+    }
+   ],
+   "total_uptime": 474877639,
+   "type": "Probe"
+  }
+ ]
+}

@@ -1,0 +1,65 @@
+{
+ "count": 10,
+ "next": "https://atlas.ripe.net/api/v2/measurements/?is_oneoff=true&page=2&page_size=3&sort=-id&status=5&type=traceroute",
+ "previous": null,
+ "results": [
+  {
+   "af": 4,
+   "auto_topup": false,
+   "auto_topup_prb_days_off": 7,
+   "auto_topup_prb_similarity": 0.5,
+   "creation_time": 1784018681,
+   "credits_per_result": 60,
+   "description": "Quick traceroute to vpn.berrasio.com",
+   "destination_option_size": null,
+   "dont_fragment": null,
+   "duplicate_timeout": 10,
+   "estimated_results_per_day": 100,
+   "first_hop": 1,
+   "gap_limit": null,
+   "group": "https://atlas.ripe.net/api/v2/measurements/groups/189925430/",
+   "group_id": 189925430,
+   "hop_by_hop_option_size": null,
+   "id": 189925430,
+   "in_wifi_group": false,
+   "interval": 900,
+   "is_all_scheduled": false,
+   "is_oneoff": true,
+   "is_public": true,
+   "max_hops": 32,
+   "packets": 3,
+   "paris": 16,
+   "participant_count": 100,
+   "port": 80,
+   "probes_requested": 100,
+   "probes_scheduled": 100,
+   "protocol": "ICMP",
+   "resolve_on_probe": false,
+   "resolved_ips": [
+    "151.30.242.233"
+   ],
+   "response_timeout": 4000,
+   "result": "https://atlas.ripe.net/api/v2/measurements/189925430/results/",
+   "size": 48,
+   "spread": null,
+   "start_time": 1784018680,
+   "status": {
+    "name": "Forced to Stop",
+    "id": 5,
+    "when": null
+   },
+   "stop_time": null,
+   "tags": [
+    "system-quick"
+   ],
+   "target": "vpn.berrasio.com",
+   "target_asn": 1267,
+   "target_ip": "151.30.242.233",
+   "target_prefix": "151.30.0.0/16",
+   "target_update_hours": 0,
+   "target_update_last": null,
+   "traffic_class": null,
+   "type": "traceroute"
+  }
+ ]
+}

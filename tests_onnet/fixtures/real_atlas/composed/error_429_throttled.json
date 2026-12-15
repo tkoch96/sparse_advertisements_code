@@ -1,0 +1,8 @@
+{
+ "error": {
+  "detail": "Request was throttled. Expected available in 60 seconds.",
+  "status": 429,
+  "title": "Too Many Requests",
+  "code": 104
+ }
+}

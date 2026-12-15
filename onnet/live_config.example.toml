@@ -37,6 +37,11 @@ cmd_timeout_s       = 120
 [probing]
 pinger_rate_pps = 1000
 pinger_rounds   = 30
+pinger_max_total_pps = 1000   # all pinger processes of one call together (one process per prefix)
+info_url        = ""          # payload of every probe: a page that describes the measurement (PEERING acceptable use);
+                              # needs a pinger built with --payload (docs/onnet/REALBIN.md); preflight FAILS while empty
+blocklist       = ""          # do-not-probe list, one address or CIDR per line; "" = <state_dir>/data/probe_blocklist.txt
+scamper_monitor = ""          # scamper -M <contact>
 
 [atlas]
 api_key_env  = "RIPE_ATLAS_API_KEY"    # name of the environment variable that holds the key

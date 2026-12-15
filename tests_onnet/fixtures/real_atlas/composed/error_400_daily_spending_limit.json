@@ -1,0 +1,16 @@
+{
+ "error": {
+  "detail": "There was a problem with your request",
+  "status": 400,
+  "title": "Bad Request",
+  "code": 102,
+  "errors": [
+   {
+    "source": {
+     "pointer": ""
+    },
+    "detail": "Executing this measurement request would violate your maximum daily spending limit of 1000000.0 credits. Please stop some of your currently running measurements and try again."
+   }
+  ]
+ }
+}
