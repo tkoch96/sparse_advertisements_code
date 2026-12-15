@@ -20,3 +20,9 @@ def pin_sites(n_sites, seed):
 			os.environ['SCULPTOR_POPS'] = ",".join(pops)
 			return fn
 	return None
+
+
+if __name__ == "__main__":
+	import sys
+	pin_sites(int(sys.argv[1]), int(sys.argv[2]))
+	print(os.environ.get("SCULPTOR_POPS", ""))
