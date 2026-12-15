@@ -224,6 +224,15 @@ def atlas_state():
 	return st
 
 
+
+def _short_sock(path):
+	"""AF_UNIX paths are limited to ~107 bytes: a socket deep in a run directory moves to /tmp under a
+	name derived from its real path (same rule in world_server.py, tools.py and realbin.py)."""
+	import hashlib
+	path = os.path.abspath(path)
+	return path if len(path) <= 100 else '/tmp/sculptor-dry-{}.sock'.format(hashlib.sha1(path.encode()).hexdigest()[:20])
+
+
 def day_of(t):
 	return str(int((t - WORLD.meta['t0']) // 86400))
 
@@ -717,7 +726,7 @@ def main():
 	SB = os.path.abspath(sys.argv[1])
 	WORLD = World(SB)
 	meta = WORLD.meta
-	sock_fn = _p('world.sock')
+	sock_fn = _short_sock(_p('world.sock'))
 	if os.path.exists(sock_fn):
 		os.remove(sock_fn)
 	us = UnixServer(sock_fn, RPC)

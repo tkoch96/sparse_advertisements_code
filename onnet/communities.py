@@ -235,3 +235,36 @@ def from_env(extra_popps=None):
 
 def from_spec(spec, extra_popps=None):
 	return Realiser(os.path.expanduser(spec['peers_csv']), spec.get('max_communities', 20), spec.get('large_allowed', False), spec.get('encoding', 'auto'), extra_popps)
+
+
+def default_spec():
+	"""The realisability model of the configured testbed (onnet config: session table under
+	paths.state_dir/data, peering.max_communities / large_communities_allowed / community_encoding,
+	with the dry run's SCULPTOR_DRYRUN_OVERRIDES applied). None when the 2024 builder is selected
+	(it has no notion of a realisable advertisement)."""
+	import json as _json
+	from onnet import config as _config
+	cfg = _config.load()
+	pe = dict(cfg['peering'])
+	ov = _json.loads(os.environ.get('SCULPTOR_DRYRUN_OVERRIDES', '{}') or '{}')
+	pe.update(ov.get('peering') or {})
+	if pe.get('community_encoding', 'auto') == '2024':
+		return None
+	src = ov.get('pm_data_from') or os.path.join(cfg['paths']['state_dir'], 'data')
+	return {'peers_csv': os.path.join(src, 'vultr_peers_inferred.csv'), 'max_communities': int(pe['max_communities']),
+		'large_allowed': bool(pe['large_communities_allowed']), 'encoding': pe.get('community_encoding', 'auto')}
+
+
+def spec_from_env(backend=None):
+	"""SCULPTOR_ONNET_REALISABILITY: JSON, or 'config' (default_spec()), or 'off'. Unset: the
+	configured testbed's model for the dry run and live (the testbed enforces it anyway), none for
+	the emulator and the shim."""
+	import json as _json
+	raw = (os.environ.get(SPEC_ENV) or '').strip()
+	if raw.lower() in ('off', 'none', 'null'):
+		return None
+	if raw == '':
+		return default_spec() if backend in ('dryrun', 'live') else None
+	if raw.lower() == 'config':
+		return default_spec()
+	return _json.loads(raw)

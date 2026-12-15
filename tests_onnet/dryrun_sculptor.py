@@ -16,6 +16,7 @@ ap.add_argument('--backend', choices=['emulator', 'shim', 'dryrun'])
 ap.add_argument('--compare', nargs='+')
 ap.add_argument('--n-sites', type=int, default=3)
 ap.add_argument('--seed', type=int, default=31415)
+ap.add_argument('--prototype', default='', help="a 2024 prototype deployment (e.g. actual_third_prototype) instead of actual-<n-sites>: ground truth from the 2024 measurements (onnet/prototype.py)")
 ap.add_argument('--iters', type=int, default=12)
 ap.add_argument('--gamma', type=float, default=0.0)
 ap.add_argument('--max-ugs', type=int, default=0)
@@ -96,7 +97,8 @@ if args.backend == 'dryrun':
 	sb_mod.install_socket_guard(os.path.dirname(out_fn))
 	os.environ['SCULPTOR_DRYRUN_OVERRIDES'] = args.overrides
 import dryrun_common
-dryrun_common.pin_sites(args.n_sites, args.seed)
+if not args.prototype:
+	dryrun_common.pin_sites(args.n_sites, args.seed)
 
 import numpy as np, random
 import ray
@@ -110,7 +112,7 @@ from core.sparse_advertisements_v3 import Sparse_Advertisement_Solver
 from core.worker_comms import Worker_Manager
 
 t_all = time.time()
-dpsize = {'emulator': '', 'shim': 'shim-', 'dryrun': 'dryrun-'}[args.backend] + 'actual-{}'.format(args.n_sites)
+dpsize = {'emulator': '', 'shim': 'shim-', 'dryrun': 'dryrun-'}[args.backend] + (args.prototype or 'actual-{}'.format(args.n_sites))
 dep = get_random_deployment(dpsize)
 assert dep['simulated'] and dep.get('measurement_backend') == args.backend, dep.get('measurement_backend')
 t_setup = time.time() - t_all

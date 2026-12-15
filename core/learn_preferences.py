@@ -324,7 +324,10 @@ class Preference_Learner:
 		meta = {'ugs': ugs, 'popps': popps, 'backend': self.backend, 'dpsize': dep.get('dpsize')}
 		# [onnet] which advertisements the testbed can realise (community limit, unaddressable
 		# ingresses): a property of the testbed, the same for every backend (onnet/communities.py)
-		meta['realisability'] = json.loads(os.environ.get('SCULPTOR_ONNET_REALISABILITY') or 'null') or None
+		meta['realisability'] = None
+		if os.environ.get('SCULPTOR_ONNET_REALISABILITY') or self.backend in ('dryrun', 'live'):
+			from onnet import communities as _cm
+			meta['realisability'] = _cm.spec_from_env(self.backend)
 		self._set_realiser(meta['realisability'])
 		prios = dep.get('whole_deployment_ingress_priorities') or dep.get('ingress_priorities')
 		perfs = dep['whole_deployment_ug_perfs']

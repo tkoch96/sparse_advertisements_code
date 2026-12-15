@@ -1503,13 +1503,14 @@ class RIPE_Atlas_Utilities:
 		self.atlas_24_to_probe_ids = {}
 
 
-		if self.deployment_of_interest == 'actual_second_prototype':
+		if os.environ.get('SCULPTOR_ONNET_PROBE_SNAPSHOT'):
+			# [onnet] deployment.probe_snapshot of the on-Internet configuration (absolute path); it
+			# wins over the 2024 per-prototype defaults (a 2024 snapshot does not describe today's probes)
+			probes_fn = os.environ['SCULPTOR_ONNET_PROBE_SNAPSHOT']
+		elif self.deployment_of_interest == 'actual_second_prototype':
 			probes_fn = 'active_probes_20240331.json'
 		elif self.deployment_of_interest == 'actual_third_prototype':
 			probes_fn = 'active_probes_20240426.json'
-		elif os.environ.get('SCULPTOR_ONNET_PROBE_SNAPSHOT'):
-			# [onnet] deployment.probe_snapshot of the on-Internet configuration (absolute path)
-			probes_fn = os.environ['SCULPTOR_ONNET_PROBE_SNAPSHOT']
 		else:
 			# [onnet] was an UnboundLocalError two lines below (e.g. for actual_first_prototype)
 			raise ValueError("No RIPE Atlas probe snapshot is configured for deployment {!r}".format(self.deployment_of_interest))

@@ -16,11 +16,11 @@ OV='{"probing": {"pinger_rounds": '$PR'}}'
 for b in emulator shim dryrun; do
   echo "$(date -u +%H:%M:%S) $b" >> "$O/status"
   EXTRA=(); [ "$b" = dryrun ] && EXTRA=(--overrides "$OV" --keep)
-  /usr/bin/time -f "%e s wall" -o "$O/$b.time" onnet/dryrun/isolate.sh $PY -W ignore tests_onnet/dryrun_sculptor.py --backend $b --n-sites $N --iters $IT --max-ugs $MU \
+  /usr/bin/time -f "%e s wall" -o "$O/$b.time" onnet/dryrun/isolate.sh $PY -W ignore tests_onnet/dryrun_sculptor.py --backend $b ${PROTO:+--prototype $PROTO} --n-sites $N --iters $IT --max-ugs $MU \
      --realisability "$REAL" "${EXTRA[@]}" --out "$O/$b.json" > "$O/$b.log" 2>&1
   echo "$b exit $? ($(tail -1 "$O/$b.time"))" >> "$O/status"
 done
-$PY -W ignore tests_onnet/dryrun_sculptor.py --compare "$O/emulator.json" "$O/shim.json" "$O/dryrun.json" > "$O/compare.txt" 2>&1
-$PY -W ignore tests_onnet/dryrun_explain.py --shim "$O/shim.json" --dryrun "$O/dryrun.json" > "$O/explain.txt" 2>&1
-$PY -W ignore tests_onnet/comm_stats.py "$O/dryrun.json.seam/rw/announce_log.jsonl" > "$O/comm_stats.txt" 2>&1
+onnet/dryrun/isolate.sh $PY -W ignore tests_onnet/dryrun_sculptor.py --compare "$O/emulator.json" "$O/shim.json" "$O/dryrun.json" > "$O/compare.txt" 2>&1
+onnet/dryrun/isolate.sh $PY -W ignore tests_onnet/dryrun_explain.py --shim "$O/shim.json" --dryrun "$O/dryrun.json" > "$O/explain.txt" 2>&1
+onnet/dryrun/isolate.sh $PY -W ignore tests_onnet/comm_stats.py "$O/dryrun.json.seam/rw/announce_log.jsonl" > "$O/comm_stats.txt" 2>&1
 echo "$(date -u +%H:%M:%S) DONE" >> "$O/status"

@@ -47,6 +47,15 @@ BIRD_TABLE = 20000
 ENV_DIR = 'SCULPTOR_REALBIN_DIR'
 
 
+
+def _short_sock(path):
+	"""AF_UNIX paths are limited to ~107 bytes: a socket deep in a run directory moves to /tmp under a
+	name derived from its real path (same rule in world_server.py, tools.py and realbin.py)."""
+	import hashlib
+	path = os.path.abspath(path)
+	return path if len(path) <= 100 else '/tmp/sculptor-dry-{}.sock'.format(hashlib.sha1(path.encode()).hexdigest()[:20])
+
+
 def _sh(argv, check=True):
 	r = subprocess.run(argv, capture_output=True, text=True)
 	if check and r.returncode != 0:
@@ -319,7 +328,7 @@ class Responder:
 	def _rpc(self, req):
 		s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 		s.settimeout(60)
-		s.connect(os.path.join(self.sandbox, 'world.sock'))
+		s.connect(_short_sock(os.path.join(self.sandbox, 'world.sock')))
 		s.sendall((json.dumps(req) + "\n").encode())
 		buf = b''
 		while not buf.endswith(b"\n"):

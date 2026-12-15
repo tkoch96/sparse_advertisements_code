@@ -34,6 +34,15 @@ SB = os.environ.get('SCULPTOR_DRYRUN_DIR', '')
 MARK = 'SCULPTOR_DRYRUN_DIR=' + SB
 
 
+
+def _short_sock(path):
+	"""AF_UNIX paths are limited to ~107 bytes: a socket deep in a run directory moves to /tmp under a
+	name derived from its real path (same rule in world_server.py, tools.py and realbin.py)."""
+	import hashlib
+	path = os.path.abspath(path)
+	return path if len(path) <= 100 else '/tmp/sculptor-dry-{}.sock'.format(hashlib.sha1(path.encode()).hexdigest()[:20])
+
+
 def _p(*a):
 	return os.path.join(SB, *a)
 
@@ -124,7 +133,7 @@ def rpc(req, timeout=60):
 	"""One JSON request/response with the sandbox's world server (AF_UNIX, a file in the sandbox)."""
 	s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 	s.settimeout(timeout)
-	s.connect(_p('world.sock'))
+	s.connect(_short_sock(_p('world.sock')))
 	s.sendall((json.dumps(req) + "\n").encode())
 	buf = b''
 	while not buf.endswith(b"\n"):

@@ -688,10 +688,15 @@ def cluster_actual_users_actual_deployment(**kwargs):
 
 
 	### Test that at least one IP address per UG responds to ping
-	print("Testing to make sure all UGs are reachable")
 	all_ips = list(set([ip for ug in ug_to_ip for ip in ug_to_ip[ug]]))
-	from peering_measurements.helpers import measure_latency_ips
-	rets = measure_latency_ips(all_ips, n_probe=5)
+	if os.environ.get('SCULPTOR_ONNET_CLIENT_REACHABILITY') == 'recorded':
+		# [onnet] offline / dry run: every client with recorded latencies counts as reachable; nothing is sent
+		print("Client reachability taken from the recorded data ({} addresses, none probed)".format(len(all_ips)))
+		rets = {ip: [1.0, 1.0] for ip in all_ips}
+	else:
+		print("Testing to make sure all UGs are reachable")
+		from peering_measurements.helpers import measure_latency_ips
+		rets = measure_latency_ips(all_ips, n_probe=5)
 	to_del_ug = []
 	to_del_clients = []
 	for ug in ug_to_ip:
@@ -1542,7 +1547,9 @@ def load_actual_deployment(deployment_size, **kwargs):
 	if _seed_env is not None:
 		_seed_suffix = '_seed{}'.format(_seed_env)
 	if deployment_size in ACTUAL_DEPLOYMENT_SIZES:
-		deployment_cache_fn = os.path.join(CACHE_DIR, 'deployments', 'actual_deployment_cache_ripe_{}{}.pkl'.format(cpstr, _seed_suffix))
+		# [onnet] a deployment built without probing the clients is a different cache entry
+		_reach = '_recorded' if os.environ.get('SCULPTOR_ONNET_CLIENT_REACHABILITY') == 'recorded' else ''
+		deployment_cache_fn = os.path.join(CACHE_DIR, 'deployments', 'actual_deployment_cache_ripe_{}{}{}.pkl'.format(cpstr, _reach, _seed_suffix))
 	else:
 		deployment_cache_fn = os.path.join(CACHE_DIR, 'deployments', 'actual_deployment_cache_{}{}.pkl'.format(cpstr, _seed_suffix))
 
@@ -1822,7 +1829,13 @@ def get_random_deployment(problem_size, **kwargs):
 	if _shim_dpsize and _lp.legacy_real_path():
 		from core import fake_testbed as _ft
 		return _ft.shim_deployment(load_actual_deployment(_inner, **kwargs), problem_size)
-	if 'actual' in _inner:
+	if (_shim_dpsize or os.environ.get('SCULPTOR_SEAM_EMULATOR') == '1') and _inner in ACTUAL_DEPLOYMENT_SIZES:
+		# [onnet] '<backend>-actual_third_prototype': the 2024 prototype deployment, emulated, with the
+		# 2024 measured catchments as ground truth (onnet/prototype.py); clients are never probed
+		from onnet import prototype as _proto
+		os.environ['SCULPTOR_ONNET_CLIENT_REACHABILITY'] = 'recorded'
+		deployment = _proto.emulated_from_2024(load_actual_deployment(_inner, **kwargs), _inner)
+	elif 'actual' in _inner:
 		deployment = load_actual_deployment(_inner, **kwargs)
 	else:
 		deployment = get_random_deployment_by_size(_inner, **kwargs)
