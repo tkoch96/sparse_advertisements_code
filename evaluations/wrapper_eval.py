@@ -289,6 +289,8 @@ def _all_users_bucket_tuples(sas, ug_vols, ug_inds, old_lats, this_soln, best_la
 	for ugi, pathvols in paths_by_ug.items():
 		v = vols_wd[ugi]
 		for poppi, pct in pathvols:
+			if poppi >= sas.n_popps:
+				continue   # [onnet seam] the LP's no-route slot (index n_popps), not a link; was an IndexError
 			load[poppi] += pct * v
 	cong_link = np.round(load / np.asarray(caps, dtype=float)[:sas.n_popps], 2) > 1
 	acc = {b: [0.0, 0.0, 0.0, 0.0] for b in ('good', 'congested', 'noroute')}  # vol, sum v*new, sum v*best, sum v*old
@@ -305,7 +307,9 @@ def _all_users_bucket_tuples(sas, ug_vols, ug_inds, old_lats, this_soln, best_la
 			pvol = pct * v
 			if pvol <= 0:
 				continue
-			if cong_link[poppi]:
+			if poppi >= sas.n_popps:
+				a = acc['noroute']; lat = NO_ROUTE_LATENCY      # [onnet seam] volume the LP left on its no-route slot
+			elif cong_link[poppi]:
 				a = acc['congested']; lat = NO_ROUTE_LATENCY
 			else:
 				a = acc['good']; lat = float(perfs[popps[poppi]])
