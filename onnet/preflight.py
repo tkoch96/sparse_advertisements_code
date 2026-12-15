@@ -17,7 +17,10 @@ CERT_MARGIN_DAYS = 2
 
 
 def _cert_not_after(fn):
-	out = subprocess.run(['openssl', 'x509', '-enddate', '-noout', '-in', fn], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+	cmd = ['openssl', 'x509', '-enddate', '-noout', '-in', fn]
+	if not os.access(fn, os.R_OK):
+		cmd = ['sudo', '-n'] + cmd              # the client keeps some of its files readable by root only
+	out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
 	if out.returncode != 0:
 		raise RuntimeError(out.stderr.decode(errors='replace').strip()[:200] or 'openssl failed')
 	s = out.stdout.decode().strip().split('=', 1)[1]

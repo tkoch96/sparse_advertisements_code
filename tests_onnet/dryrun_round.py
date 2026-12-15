@@ -24,6 +24,8 @@ ap.add_argument('--pinger-rounds', type=int, default=30)
 ap.add_argument('--overrides', default='{}')
 ap.add_argument('--world-config', default='{}')
 ap.add_argument('--expect-fail', action='store_true', help='for fault drills: do not assert on catchments')
+ap.add_argument('--reuse', action='store_true', help='keep an existing --out (sandbox, journal): a restart after a crash')
+ap.add_argument('--inject', default='', help='fault drills: pinger_exception | ready_file=<path> (touch when the first round is pinging)')
 args = ap.parse_args()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); os.chdir(ROOT)
@@ -44,9 +46,10 @@ from core import fake_testbed as ft
 from core.deployment_setup import get_random_deployment
 
 out = os.path.abspath(args.out)
-if os.path.isdir(out):
+reuse = args.reuse and os.path.exists(os.path.join(out, 'sandbox', 'meta.json'))
+if os.path.isdir(out) and not reuse:
 	shutil.rmtree(out)
-os.makedirs(out)
+os.makedirs(out, exist_ok=True)
 with open(os.devnull, 'w') as dn:
 	so, sys.stdout = sys.stdout, dn
 	try:
@@ -63,7 +66,8 @@ ov.setdefault('probing', {})['pinger_rounds'] = args.pinger_rounds
 if args.legacy_round:
 	ov.setdefault('safety', {})['robust_rounds'] = False
 sb = os.path.join(out, 'sandbox')
-meta = sb_mod.build(sb, world_dir, overrides=ov)
+if not reuse:
+	meta = sb_mod.build(sb, world_dir, overrides=ov)
 os.environ['SCULPTOR_ONNET_BACKEND'] = 'dryrun'
 os.environ['SCULPTOR_DRYRUN_DIR'] = sb
 print('deployment: {} user groups, {} ingresses at {} sites; sandbox {}'.format(len(real_dep['ugs']), len(real_dep['popps']),
@@ -71,8 +75,16 @@ print('deployment: {} user groups, {} ingresses at {} sites; sandbox {}'.format(
 
 from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 from onnet import backend
-rw_dir = os.path.join(out, 'rw'); os.makedirs(rw_dir)
+rw_dir = os.path.join(out, 'rw'); os.makedirs(rw_dir, exist_ok=True)
 rw = RealWorld_Measure_Wrapper(rw_dir, real_dep)
+if args.inject == 'pinger_exception':
+	# an unexpected Python exception in the middle of a round, after the prefixes are announced
+	backend.prepare()
+	from peering_measurements import pinger_wrapper as _pwm
+	_orig_run = _pwm.Pinger_Wrapper.run
+	def _boom(self, *a, **k):
+		raise RuntimeError("injected: the pinger wrapper blew up mid-round")
+	_pwm.Pinger_Wrapper.run = _boom
 fw = ft.Fake_World(world_dir)
 popps = sorted(real_dep['popps'])
 rng = np.random.RandomState(args.seed)
@@ -127,6 +139,7 @@ res = {'error': err, 'round': 'fixed-2024' if args.legacy_round else 'robust', '
 	'sandbox': sb_mod.summary(sb), 'wall_s_measure': round(time.time() - t0, 1), 'wall_s': round(time.time() - t_all, 1)}
 json.dump(res, open(os.path.join(out, 'result.json'), 'w'), indent=1, default=str)
 print('DRYRUN_ROUND_RESULT ' + json.dumps(res, default=str))
+res_ok = None
 ok = err is None and rows['wrong'] == 0 and rows['unanswered'] == 0 and not res['sandbox']['left_announced'] \
 	and res['sandbox']['outbound_attempts']['by_origin'].get('measurement_stack', 0) == 0
 sys.exit(0 if (ok or args.expect_fail) else 1)

@@ -298,13 +298,15 @@ def _make_classes():
 				# the runner did the damping wait on this clock; _call stamps the damping file
 				ae._call("sudo {} prefix announce -m {} {} {}".format(dmw.PEERING_CMD, pop, community_str, prefix), override_rfd=True)
 				self.n['announce'] += 1
+				if self.popp_lat_fn:
+					# audit trail: what each announce command was MEANT to reach
+					with open(os.path.join(os.path.dirname(self.popp_lat_fn) or '.', 'announce_log.jsonl'), 'a') as f:
+						f.write(json.dumps({'t': self.now(), 'prefix': prefix, 'pop': pop, 'peers': sorted(peers), 'n_communities': n}) + "\n")
 				# the client prints its usage text and exits 0 when it does not understand its
 				# arguments: an exit status of 0 is not evidence. Ask it what it exports.
 				if prefix not in self._adv(pop):
 					raise pmc.PeeringCommandError("announce of {} at {} returned 0 but the client does not report it as exported".format(prefix, pop))
-			except pmc.PeeringPolicyError as e:
-				raise _tb.TestbedRefused(str(e))
-			except pmc.PeeringCommandError as e:
+			except (pmc.PeeringCommandError, pmc.PeeringPolicyError) as e:
 				raise _tb.TestbedError(str(e))
 
 		def withdraw(self, prefix, pop, timeout):

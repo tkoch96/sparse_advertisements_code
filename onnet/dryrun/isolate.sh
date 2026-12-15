@@ -13,12 +13,17 @@ set -eu
 if [ $# -lt 1 ]; then echo "usage: $0 <command> [args...]" >&2; exit 2; fi
 U=$(id -un); G=$(id -gn)
 HIDE="${SCULPTOR_DRYRUN_HIDE:-}:$HOME/peering_measurements/client/peering:$HOME/peering_measurements/client/scripts:$HOME/sparse_advertisements_code/peering_measurements/client/peering:$HOME/sparse_advertisements_code/peering_measurements/client/scripts:$HOME/pinger/target"
+LOCAL_ADDRS=$(getent hosts "$(hostname)" | cut -d" " -f1 | grep -E "^[0-9.]+$" | grep -v "^127" | sort -u | tr "\n" " ")
+export SCULPTOR_DRYRUN_LOCAL_ADDRS="$LOCAL_ADDRS"
 ENVFILE=$(mktemp)
 export -p > "$ENVFILE"
 CMD=$(printf '%q ' "$@")
 exec sudo -n unshare --net --mount --propagation private -- bash -c '
 set -eu
 ip link set lo up
+# the addresses of this machine, on the loopback of the EMPTY namespace: programs that look up the
+# host name (Ray) find themselves; there is still no interface or route that leaves the machine
+for a in '"$LOCAL_ADDRS"'; do ip addr add "$a/32" dev lo; done
 IFS=":" read -ra H <<< "'"$HIDE"'"
 for p in "${H[@]}"; do
   [ -z "$p" ] && continue

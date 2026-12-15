@@ -253,7 +253,8 @@ def _is_loopback(host):
 	if host is None:
 		return True
 	h = str(host)
-	return h in ('localhost', '', '::1', '0.0.0.0', '::') or h.startswith('127.') or h == socket.gethostname()
+	return h in ('localhost', '', '::1', '0.0.0.0', '::') or h.startswith('127.') or h == socket.gethostname() \
+		or h in os.environ.get('SCULPTOR_DRYRUN_LOCAL_ADDRS', '').split()      # this machine's own addresses, put on lo by isolate.sh
 
 
 def install_socket_guard(sandbox):
@@ -261,8 +262,7 @@ def install_socket_guard(sandbox):
 	is recorded in <sandbox>/outbound_attempts.jsonl and refused. (The first line is the empty
 	network namespace.)"""
 	if _GUARD['installed']:
-		_GUARD['fn'] = os.path.join(sandbox, 'outbound_attempts.jsonl')
-		return
+		return                       # one log per process, where the guard was first installed
 	_GUARD['installed'] = True
 	_GUARD['fn'] = os.path.join(sandbox, 'outbound_attempts.jsonl')
 
@@ -323,7 +323,7 @@ def install_socket_guard(sandbox):
 
 
 def outbound_attempts(sandbox):
-	fn = os.path.join(sandbox, 'outbound_attempts.jsonl')
+	fn = _GUARD['fn'] if _GUARD['installed'] else os.path.join(sandbox, 'outbound_attempts.jsonl')
 	rows = [json.loads(l) for l in open(fn)] if os.path.exists(fn) else []
 	by = {}
 	for r in rows:

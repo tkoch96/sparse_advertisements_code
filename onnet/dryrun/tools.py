@@ -415,6 +415,12 @@ def tool_peering(argv):
 			journal('peering', argv, ok=False, errors=[str(e).split("\n")[-1]])
 			print(str(e)); return 1
 		faults = load('faults.json', {})
+		if parsed['cmd'] == 'announce' and faults.get('announce_noop_n', 0) > 0:
+			# what the real client does with arguments it does not understand: usage text, exit 0, nothing done
+			faults['announce_noop_n'] -= 1
+			save('faults.json', faults)
+			journal('peering', argv, ok=True, usage=True, warnings=['injected fault: usage printed, exit 0, NOTHING DONE'])
+			sys.stdout.write(USAGE_PREFIX); return 0
 		key = 'announce_fail_n' if parsed['cmd'] == 'announce' else 'withdraw_fail_n'
 		if faults.get(key, 0) > 0:
 			faults[key] -= 1
@@ -494,8 +500,10 @@ def tool_ip(argv):
 			return a[a.index(key) + 1] if key in a and a.index(key) + 1 < len(a) else None
 		if a[:2] == ['rule', 'show'] or a[:2] == ['rule', 'list'] or a == ['rule']:
 			print("0:\tfrom all lookup local")
-			for r in st['rules']:
+			for r in sorted(st['rules'], key=lambda r: r['prio']):
 				print("{}:\tfrom {} lookup {}".format(r['prio'], r['from'], r['table']))
+			# the PEERING client's own rule; a rule added without a priority gets the next lower number
+			print("20000:\tfrom 184.164.224.0/19 lookup 20000")
 			print("32766:\tfrom all lookup main\n32767:\tfrom all lookup default")
 		elif a[:2] == ['rule', 'add']:
 			frm, table = kv('from'), kv('table')
@@ -505,7 +513,7 @@ def tool_ip(argv):
 				rc, err = 2, 'RTNETLINK answers: File exists'
 			else:
 				used = {r['prio'] for r in st['rules']}
-				prio = 32765
+				prio = 19999
 				while prio in used:
 					prio -= 1
 				st['rules'].append({'from': frm, 'table': table, 'prio': prio})
