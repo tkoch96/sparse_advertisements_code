@@ -1,62 +1,88 @@
 # Running SCULPTOR on the Internet: runbook
 
-Short and in order. Every command is run from the SCULPTOR repository root with the `onnet` virtual
-environment active. Background and the dry run: `docs/onnet/DRYRUN.md`. The call chain and the
-defects that were fixed: `docs/onnet/LIVE_WIRING.md`.
+Every command is run from the SCULPTOR repository root with the `onnet` virtual environment active
+(`source ~/onnet/venv312/bin/activate`). Background: `docs/onnet/DRYRUN.md` (dry run, incident note,
+what was verified), `docs/onnet/REALBIN.md` (real binaries), `docs/onnet/LIVE_WIRING.md` (call chain).
 
-The live backend announces real prefixes and spends RIPE Atlas credits. It starts only when
-**both** hold: the environment variable `SCULPTOR_LIVE_CONFIRM` is set to the phrase in step 6,
-and the preflight passes. Nothing else starts it.
+The live backend announces real prefixes and spends RIPE Atlas credits. Three settings gate it; none
+is ever set for you:
 
-## 1. What you need from outside
+| Setting | Value | Allows |
+|---|---|---|
+| `SCULPTOR_ONNET_OPERATOR` | `I-AM-THE-OPERATOR-ON-THE-PEERING-BOX` | read-only and withdraw commands on the real box: `config`, `preflight`, `announced`, `withdraw-all`, `deadman` |
+| `SCULPTOR_ONNET_BACKEND` | `live` | selects the real testbed instead of the sandbox |
+| `SCULPTOR_LIVE_CONFIRM` | `I-AM-ANNOUNCING-ON-PEERING` | announcing, probing, creating Atlas measurements (`smoke-test`, `run`); the run also needs a passing preflight |
 
-| Thing | Where it goes |
-|---|---|
-| PEERING client certificate, key and CA (the ones on the VM expired: client January 2025, CA April 2026) | `<peering_client>/certs/client.crt`, `client.key`, `ca.crt` |
-| The prefixes PEERING allocated to the experiment | `<peering_client>/prefixes.txt` and `peering.prefixes_v4` in the config |
-| PEERING's approval for the number of communities per announcement | `peering.max_communities` (see step 3) |
-| PEERING's approval for large communities, if any peer has a 32-bit ASN | `peering.large_communities_allowed` |
-| A RIPE Atlas API key with credits. **Make a new one**: the old key was in the Git history of `Resilient_Advertisement` (upstream too) and must be revoked | environment variable `RIPE_ATLAS_API_KEY`, or a mode-600 file named in `atlas.api_key_file` |
-| A current RIPE Atlas probe list (`ftp.ripe.net/ripe/atlas/probes/archive`, one `.json`) | `deployment.probe_snapshot` |
+Without them every entry point raises before it starts a process (`onnet/netguard.py`;
+`tests_onnet/guard_refusal.sh` shows it).
+
+## 1. What only you or PEERING can supply
+
+Everything else is done and checked by `python -m onnet selftest`. For each item: where it goes, and
+the command that shows it took effect.
+
+| # | Needed | Where it goes | Verify |
+|---|---|---|---|
+| 1 | PEERING client certificate, key, CA (those on the VM expired: client January 2025, CA April 2026) | `<paths.peering_client>/certs/client.crt`, `client.key`, `ca.crt` | `python -m onnet preflight`: rows "PEERING client certificate valid", "PEERING CA certificate valid", "PEERING client key present" |
+| 2 | The prefixes allocated to the experiment | `<paths.peering_client>/prefixes.txt` and `peering.prefixes_v4` | preflight row "configured prefixes match the client allocation" |
+| 3 | PEERING's answer on communities per announcement (default 20) and on large communities | `peering.max_communities`, `peering.large_communities_allowed` | `python -m onnet config`; preflight row "acceptable-use limits configured"; effect on your advertisements: `onnet/dryrun/isolate.sh python tests_onnet/comm_stats.py <announce_log.jsonl or advertisement json>` |
+| 4 | PEERING's approval of the probing (rates; a page that describes the measurement, linked from every probe; a do-not-probe list) | `probing.info_url`, `probing.pinger_rate_pps`, `probing.pinger_max_total_pps`, `probing.blocklist`, `probing.scamper_monitor` | preflight row "probes identify the experiment; rate cap set" (FAILS while `info_url` is empty) |
+| 5 | A pinger that carries the payload. The stock pinger sends none; a 30-line patch adds `--payload` (`python3 onnet/dryrun/realbin.py patch-pinger <dir>`, then `cargo build --release --offline`; a built copy is in `~/onnet/runs/realbin_pinger_payload/`) | `paths.pinger_bin` | same preflight row; `onnet/dryrun/realbin_ns.sh ...` in `REALBIN.md` runs it on loopback |
+| 6 | A NEW RIPE Atlas API key with credits; revoke the old one (it is in the Git history of `Resilient_Advertisement`, upstream too) | environment `RIPE_ATLAS_API_KEY`, or a mode-600 file named in `atlas.api_key_file` | preflight rows "RIPE Atlas key valid and credits sufficient" (prints balance and advertisements affordable) and "RIPE Atlas quotas fit one round; cost of a full run" |
+| 7 | Today's RIPE Atlas probe list (`ftp.ripe.net/ripe/atlas/probes/archive`, one `.json`) | `deployment.probe_snapshot` | preflight row "RIPE Atlas probe snapshot present"; it wins over the 2024 snapshots |
+| 8 | Which deployment to run. `actual_third_prototype` is the 2024 paper deployment: its user groups are the probes of the snapshot that have recorded latencies (`cache/ripe_atlas_perfs_actual_third_prototype.pkl`, measured in 2024). Probes that left Atlas since then drop out; latencies are not re-measured by this code | `--deployment` of `python -m onnet run`; the three files `active_probes_*.json`, `ripe_atlas_perfs_<deployment>.pkl`, `vultr_provider_popps.csv` in `cache/` | `onnet/dryrun/isolate.sh python tests_onnet/proto_check.py <deployment>` prints user groups, ingresses and sites |
+| 9 | Tunnels and BGP sessions (step 4) | by hand | preflight rows "OpenVPN tunnels up for every wanted site", "BGP sessions Established for every wanted site" |
+| 10 | A look at a looking glass during the smoke test and for the first advertisements: do Vultr and the IXP route servers act on the communities as modelled (see "Not verifiable offline") | `python -m onnet smoke-test <mux>` waits for you | your eyes |
+
+Passwordless `sudo` for the client, `ip`, `tcpdump`, `killall`, `scamper` is assumed (preflight row
+"sudo works without a password").
 
 ## 2. Configuration
 
 ```
 cp onnet/live_config.example.toml onnet/live_config.toml     # untracked
 $EDITOR onnet/live_config.toml
+export SCULPTOR_ONNET_OPERATOR=I-AM-THE-OPERATOR-ON-THE-PEERING-BOX
 python -m onnet config                                       # prints what is in effect; no secrets
 ```
 
-Set `peering.muxes` to the sites of the experiment. Set `paths.peering_client` to the client
-checkout that holds the new certificates.
+Set `peering.muxes` to the sites of the experiment and `paths.peering_client` to the client checkout
+that holds the new certificates.
 
-## 3. The community limit: decide before the first announcement
+## 3. The community limit
 
-The PEERING client says: at most 20 communities per announcement; above that **all** communities
-are dropped, which turns a targeted announcement into "announce to everybody at the site". SCULPTOR's
-per-peer announcements need more than 20 at large sites (the dry run on three sites used up to 54;
-see `DRYRUN.md`). The code refuses, locally, any announcement above `peering.max_communities`.
-Ask PEERING what limit applies to this experiment and put that number in the config. With the
-default of 20 most advertisements are refused and reported as unmeasured.
+PEERING filters ALL communities of an announcement that carries more than its limit (20), which
+turns a targeted announcement into "everybody at the site". The code never sends such an
+announcement. It encodes each (site, peer set) in the shortest exact form (`onnet/communities.py`:
+a whitelist `20473:6000` + `64699:<peer>` per target, or the 2024 form when that is shorter) and, when
+the peer set still does not fit or contains an ingress no documented community can address, it
+announces the largest prefix of the peer set (transit first, then private peers, bilateral IXP peers,
+route-server peers, by AS number) that does fit. SCULPTOR is told what was announced: the emulator,
+the shim, the dry run and the live path apply the same rule, so they agree exactly.
 
-## 4. Bring the testbed up (you do this, by hand)
+With a limit of 20, 45% of the site announcements of the 2024 paper run would have been rounded
+(they named up to 138 peers at one site). If PEERING grants more, put the number in
+`peering.max_communities`; nothing else changes.
+
+## 4. Bring the testbed up (by hand)
 
 ```
 sudo <peering_client>/peering openvpn up <mux>      # for every site in peering.muxes
 sudo <peering_client>/peering bgp start
 ```
 
-## 5. Dry run with your configuration
+## 5. Rehearse with your configuration, offline
 
 ```
-onnet/dryrun/isolate.sh python tests_onnet/dryrun_round.py --n-sites 3 --out /tmp/dryrun_round
+python -m onnet selftest --quick        # about 10 minutes; PASS/FAIL per step
+python -m onnet selftest                # everything, about 40 minutes
+SCULPTOR_ONNET_BACKEND=dryrun onnet/dryrun/isolate.sh python -m onnet run --deployment actual_third_prototype --name rehearsal --iters 8
 ```
 
-This runs one full measurement round with the real code and fake tools, in a network namespace
-with no network. It should end with zero wrong rows other than ingresses the builder cannot address,
-nothing left announced, and zero outbound attempts.
+The last line is the command of step 8 with the testbed replaced by the sandbox (no network, fake
+tools, virtual clock; ground truth = the catchments the 2024 runs measured).
 
-## 6. Preflight, then arm the dead-man timer
+## 6. Dead-man timer, then preflight
 
 ```
 python -m onnet deadman arm          # a system timer that withdraws everything after safety.deadman_hours of silence
@@ -65,26 +91,38 @@ python -m onnet preflight            # PASS / FAIL table; every line must be PAS
 
 The run pushes the timer back at the start of every measurement call.
 
-## 7. Smoke test: one prefix, one site, by hand
+## 7. Smoke test: one prefix, one site
 
-Before SCULPTOR runs, announce one prefix at one site with the client, check it at a looking glass,
-withdraw it, check again. `python -m onnet announced` shows what the client exports.
+```
+export SCULPTOR_LIVE_CONFIRM=I-AM-ANNOUNCING-ON-PEERING
+python -m onnet smoke-test <mux>          # announces the first configured prefix at <mux>, prints what the client
+                                          # exports, waits for Enter (look at a looking glass), withdraws, prints again
+python -m onnet announced                 # must print {}
+```
 
 ## 8. Run
 
 ```
-export RIPE_ATLAS_API_KEY=...                       # not in shell history: read it from a file
+export RIPE_ATLAS_API_KEY=$(cat <mode-600 file>)
 export SCULPTOR_ONNET_BACKEND=live
 export SCULPTOR_LIVE_CONFIRM=I-AM-ANNOUNCING-ON-PEERING
-python <the SCULPTOR driver for a real-mode deployment (actual_*_prototype)>
+python -m onnet run --deployment actual_third_prototype --name <run name> --iters <n>
 ```
 
-Run it inside `tmux`. One run at a time: two runs would fight over the same prefixes.
+Run it inside `tmux`. One run at a time: two runs would fight over the same prefixes. The run
+directory is `runs/<run name>`; an existing one is refused unless `--resume` is given.
 
-## 9. Stopping
+Loading the deployment pings its client addresses once with scamper (reachability). The objective
+must be one that trains on measurements: `frozen_prefix` is emulator-only and cannot be used here.
+
+A RIPE Atlas daily quota (credits or results per day) is waited out until 00:00 UTC and the run
+continues; other refusals are retried a bounded number of times, then the run stops with nothing
+announced.
+
+## 9. Stopping and resuming
 
 * Ctrl-C or `kill <pid>` (SIGTERM): the round withdraws what it announced, then the process exits.
-* `kill -9`, a crash of the machine's Python, an out-of-memory kill: nothing can run. Then:
+* `kill -9`, an out-of-memory kill, a crash: nothing can run. Then:
 
 ```
 python -m onnet withdraw-all            # withdraws what the client reports as exported and what the journals name
@@ -93,11 +131,11 @@ python -m onnet announced               # must print {}
 ```
 
   If you do nothing, the dead-man timer runs `withdraw-all --blanket` when it expires.
-* After a reboot the tunnels are down and nothing is exported. Bring them up, run `withdraw-all --blanket`
-  once anyway, then continue.
-
-A restart is safe: the round journal (`testbed_round_journal.json` in the run directory) names
-what was announced; the next round withdraws it before it announces anything.
+* After a reboot the tunnels are down and nothing is exported. Bring them up, run
+  `withdraw-all --blanket` once anyway, then continue.
+* Resume: the same command with `--resume`. The round journal names what the dead process left
+  announced and it is withdrawn first; the solver continues from the last checkpoint; advertisements
+  already measured are answered from the measurement store.
 
 ## 10. When you are done
 
@@ -106,19 +144,30 @@ python -m onnet withdraw-all --blanket
 python -m onnet announced               # {}
 python -m onnet deadman disarm
 sudo <peering_client>/peering bgp stop ; sudo <peering_client>/peering openvpn down <mux> ...
-unset SCULPTOR_LIVE_CONFIRM RIPE_ATLAS_API_KEY
+unset SCULPTOR_LIVE_CONFIRM SCULPTOR_ONNET_BACKEND RIPE_ATLAS_API_KEY
 ```
 
-## What the dry run cannot tell you
+## Not verifiable offline
 
-* Whether Vultr and the IXP route servers act on the communities the way the code assumes. The
-  dry run uses a model written from the same notes as the code (`onnet/dryrun/vultr_policy.py`).
-  Check the first live advertisements at a looking glass.
-* The exact responses of the real RIPE Atlas API (error texts, credit prices). The fake follows
-  the public API as remembered; it was not recorded from the live service.
-* BIRD's exact output. `python -m onnet announced` and the announce check parse `peering bgp adv`;
-  if nothing is ever reported as exported while a looking glass shows the prefix, fix
-  `parse_bgp_adv` in `peering_measurements/deployment_measure_wrapper.py` first.
-* Whether the real pinger still builds and runs with the current kernel, and real tcpdump timing.
-* Session types marked `customer` in `vultr_peers_inferred.csv`: the builder emits nothing for
-  them, so by the model they receive every announcement made at their site.
+* **Vultr's and the route servers' handling of communities.** The model follows Vultr's public
+  customer guide (AS20473 BGP communities). Two things in use are NOT in that guide and rest on the
+  2024 runs only: `64699:<peer>` re-allowing a bilateral IXP peer after `20473:6601`, and the
+  per-IXP route-server schemes. The guide does not say which session types each action covers, nor
+  whether a limit on the number of communities exists on Vultr's side. Check the smoke test and the
+  first advertisements at a looking glass.
+* **Route-server-only peers at an IXP with no known scheme** (AS20326 and AS25369 at Amsterdam,
+  IXP 206221): no documented community addresses them. They are never announced to on purpose and
+  are dropped from any request.
+* **The limit PEERING's muxes enforce.** The client does not enforce 20 (BIRD exports 21 in the
+  capture); the muxes are said to. Unverified without a session.
+* **RIPE Atlas behind authentication**: the body of a successful creation, the texts for
+  out-of-credits, concurrent-measurement and results-per-day refusals, the status for a wrong key,
+  HTTP 429. The fake uses the public documentation and the public error envelope; the classifier
+  (`start_measurement.classify_error`) falls back to "wait and retry, bounded" for texts it does
+  not know.
+* **Real tunnels**: tcpdump on a tap device with real ICMP from the Internet, kernel drops at
+  1,000 pps, the client's policy routing. On loopback the real pinger, tcpdump and scamper were
+  exercised (`REALBIN.md`).
+* **Known and left as is**: `sudo killall tcpdump` at the end of every pinger call kills every
+  tcpdump on the machine; scamper pings leave from the default route, not a tunnel; the client
+  leaves `<prefix>.1` on `lo` and its rule after a withdraw.

@@ -77,7 +77,11 @@ def sleep(seconds, category=None):
 		time.sleep(seconds)
 
 
-def prepare(run_preflight=True):
+def last_recovery():
+	return _STATE.get('recovery')
+
+
+def prepare(run_preflight=True, recover_journals=None):
 	from onnet import netguard as _ng
 	try:
 		_ng.require('starting the on-Internet backend')
@@ -113,6 +117,13 @@ def prepare(run_preflight=True):
 	if m == 'dryrun':
 		_clock.install(vclock_for(m))
 	_STATE['prepared'] = m
+	if recover_journals is not None:
+		# a restart: withdraw what an earlier process left announced before anything else
+		from onnet import withdraw_all as _wa
+		r = _wa.withdraw_all(c, journals=list(recover_journals))
+		_STATE['recovery'] = {'withdrawn': r['withdrawn'], 'failed': r['failed'], 'left': r['left']}
+		if m == 'dryrun':
+			_clock.install(vclock())
 	if run_preflight:
 		from onnet import preflight as _pf, deadman as _dm
 		if c['safety']['deadman_hours'] > 0:

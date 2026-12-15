@@ -18,14 +18,15 @@ trap cleanup EXIT
 ( $ISO $PY -W ignore -m onnet run "${ARGS[@]}" > $O/first.log 2>&1 ) &
 # wait until training is under way: a checkpoint exists and the client reports an announced prefix
 STATE=${RUN}_dry/sandbox/state
-for i in $(seq 1 600); do
-  sleep 1
-  ls $RUN/sparse/state-*.pkl $RUN/state-*.pkl > /dev/null 2>&1 || continue
-  grep -qs "/24" $STATE/announced.json && break
-  [ $i -gt 400 ] && break
+for i in $(seq 1 3000); do
+  sleep 0.2
+  [ -e $RUN/state-1.pkl ] || continue
+  # in the middle of a measurement: the client has something announced
+  [ -s $STATE/announced.json ] && [ "$(tr -d ' \n' < $STATE/announced.json 2>/dev/null)" != "{}" ] && break
+  [ -e $RUN/state-4.pkl ] && break
 done
 PIDS=$(pgrep -f "onnet run --deployment .* --name $NAME" | tr "\n" " ")
-echo "killing -9: $PIDS (after ${i}s)" > $O/kill.txt
+echo "killing -9: $PIDS (after $i polls); announced at that moment: $(cut -c1-300 $STATE/announced.json)" > $O/kill.txt
 ls $RUN $RUN/sparse 2>/dev/null >> $O/kill.txt
 for p in $PIDS; do kill -9 $p 2>/dev/null; done
 sleep 3
@@ -47,7 +48,10 @@ res['announced_at_end'] = end[-200:]
 log = open(os.path.join(O, 'resume.log'), errors='replace').read()
 m = re.search(r'ONNET_RUN_RESULT (\{.*\})', log)
 r = json.loads(m.group(1)) if m else {}
-res['resume_result'] = {k: r.get(k) for k in ('error', 'iters_run', 'iters_requested', 'final_advertisement_sha1', 'left_announced', 'testbed', 'virtual_hours', 'user_groups_at_end')}
+res['resume_result'] = {k: r.get(k) for k in ('error', 'iters_run', 'iters_requested', 'final_advertisement_sha1', 'left_announced', 'recovered_on_resume', 'rounded_advertisements', 'user_groups_at_end', 'path_measures')}
+res['killed'] = open(os.path.join(O, 'kill.txt')).read()[:400]
+res['measure_files_at_end'] = len(glob.glob(os.path.join(RUN, 'sparse', 'measure-output-*.csv')))
+res['hot_start'] = [l[:160] for l in log.split('\n') if 'state-' in l or 'hot' in l.lower() or 'resum' in l.lower()][:4]
 hot = re.findall(r'[Hh]ot.?start[^\n]{0,120}|resum[^\n]{0,120}iter[^\n]{0,40}|Loaded optimization state[^\n]{0,120}', log)
 res['hot_start_lines'] = hot[:3]
 ok = rc == 0 and r.get('error') is None and end.endswith('{}') and r.get('iters_run', 0) >= r.get('iters_requested', 1)

@@ -238,6 +238,10 @@ def test_preflight_sees_that_the_real_certificates_are_expired():
 
 # ---------------------------------------------------------------- integration: inside the namespace
 def _isolated(args, timeout=1500):
+	from onnet import netguard
+	if netguard.isolated():
+		# pytest itself already runs inside the namespace (the rule since 2026-12-15): no second one
+		return subprocess.run([sys.executable, '-W', 'ignore'] + args, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
 	iso = os.path.join(ROOT, 'onnet', 'dryrun', 'isolate.sh')
 	if subprocess.run(['sudo', '-n', 'unshare', '--net', 'true'], capture_output=True).returncode != 0:
 		pytest.skip('cannot create a network namespace here (needs passwordless sudo + unshare)')

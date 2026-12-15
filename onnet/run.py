@@ -105,7 +105,15 @@ def main(argv=None):
 		os.environ['SCULPTOR_DRYRUN_DIR'] = sb
 	else:
 		dep = load_actual_deployment(args.deployment)      # pings the clients once (guarded: confirmed live run only)
-	backend.prepare()                                        # the live gate + preflight, or the sandbox
+	if args.resume:
+		# what a dead process left announced (round journals of this run + what the client reports) is
+		# withdrawn before the preflight, which refuses to start while anything of ours is exported
+		import glob as _glob
+		js = _glob.glob(os.path.join(run_dir, '**', 'testbed_round_journal.json'), recursive=True)
+		backend.prepare(recover_journals=js)
+		report['recovered_on_resume'] = backend.last_recovery()
+	else:
+		backend.prepare()                                    # the live gate + preflight, or the sandbox
 
 	import ray
 	ray.init(address='local', num_cpus=max(2, int(os.environ['SCULPTOR_N_WORKERS']) + 1), object_store_memory=300 * 1024 * 1024,
@@ -142,19 +150,22 @@ def main(argv=None):
 		'path_measures': int(getattr(sas, 'path_measures', 0)),
 		'measure_calls_this_process': int(getattr(rw, 'n_measure_calls', 0) or 0) if rw is not None else None})
 	try:
-		ae = getattr(rw, 'ae', None)
-		inner = getattr(ae, 'ae', None)
-		report['testbed'] = dict(getattr(inner, 'n', {}) or {})
-		report['left_announced'] = backend.left_announced() if hasattr(backend, 'left_announced') else None
+		from onnet import withdraw_all as _wa
+		c = backend.cfg()
+		left = {}
+		for m_, (dev, up) in sorted(_wa.client_status(c).items()):
+			if up:
+				e = _wa.exported(c, m_)
+				if e or e is None:
+					left[m_] = e
+		report['left_announced'] = left
+	except Exception as e:
+		report['left_announced_error'] = str(e)[:200]
+	try:
+		report['testbed'] = backend.seam_world().clock.summary()
 	except Exception as e:
 		report['testbed_error'] = str(e)[:200]
-	if mode == 'dryrun':
-		try:
-			from onnet.dryrun import sandbox as sb_mod
-			vc = sb_mod.vclock()
-			report['virtual_hours'] = round((vc.time() - vc.state['t0']) / 3600.0, 2) if hasattr(vc, 'state') else None
-		except Exception:
-			pass
+	report['rounded_advertisements'] = getattr(rw, 'rounded_advs', None)
 	json.dump(report, open(os.path.join(run_dir, 'onnet_run_result{}.json'.format('_resume' if args.resume else '')), 'w'), indent=1, default=str)
 	print('ONNET_RUN_RESULT', json.dumps(report, default=str), flush=True)
 	try:
