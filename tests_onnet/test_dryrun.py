@@ -119,7 +119,7 @@ def test_exit_status_and_cleanup_are_in_the_code(dmw):
 	assert 'prefix withdraw -m {} {} &' not in src                       # withdraw is no longer backgrounded
 	assert 'while True:\n\t\t\t\t\t\ttime.sleep(3600)' not in src and 'ATLAS_CREATE_MAX_WAITS' in src
 	pw = open(os.path.join(_stack()['paths']['peering_measurements'], 'pinger_wrapper.py')).read()
-	assert 'exit(0)' not in pw
+	assert not [l for l in pw.split('\n') if 'exit(0)' in l.split('#')[0]]      # comments may mention it
 	ae = open(os.path.join(_stack()['paths']['peering_measurements'], 'advertisement_experiments.py')).read()
 	assert re.search(r'^delete_table_rules\(\)', ae, flags=re.M) is None       # nothing runs at import time
 
@@ -130,7 +130,8 @@ def test_no_hardcoded_home_paths_and_no_key_in_the_measurement_stack():
 			'advertisement_experiments.py']), (cfg['paths']['resilient_advertisement'], ['start_measurement.py', 'get_ip_address_list.py'])):
 		for fn in files:
 			src = open(os.path.join(d, fn), newline='').read()
-			assert '/home/ubuntu' not in src, fn
+			code = '\n'.join(l.split('#')[0] for l in src.split('\n'))       # comments may mention the old paths
+			assert '/home/ubuntu' not in code, fn
 			assert not re.search(r'ATLAS_API_KEY\s*=\s*["\'][0-9a-fA-F-]{20,}', src), fn
 	sm = open(os.path.join(cfg['paths']['resilient_advertisement'], 'start_measurement.py')).read()
 	assert 'exit(0)' not in sm.split('class Ilgar_Prober')[1].split('def load_asn_database')[0].replace('exit(0), which', '')
@@ -160,6 +161,26 @@ def test_policy_model_basics():
 	assert R(['20473,6601', '20473,6602', '0,6777', '6777,2119'], ['20473,6000,206221']) == {'174', '55', '2119'}
 	# more communities than the testbed allows: ALL are stripped, everybody gets the route
 	assert R(['64600,174'] + ['64699,{}'.format(i) for i in range(20)]) == set(S)
+
+
+def test_sibling_peers_keep_themselves():
+	# two peers of one deployment that the sibling file calls one organisation (3356 and 36351):
+	# each must stay in its own sibling list, or the parser discards every measurement through them
+	import core.realworld_measure_wrapper as m
+	class U:
+		def parse_asn(self, a, with_siblings=True):
+			return {'3356': 1000001, '36351': 1000001}.get(str(a), str(a))
+	class AE:
+		utils = U()
+		popps = []
+	w = m.RealWorld_Measure_Wrapper.__new__(m.RealWorld_Measure_Wrapper)
+	w.popps = [('vtramsterdam', '3356'), ('vtramsterdam', '36351'), ('vtramsterdam', '1299')]
+	w.ae = AE()
+	src = open(m.__file__).read()
+	body = src[src.index("\t\tself.peer_to_siblings = {}"):src.index("\t\t# self.sibling_to_peer = {}")]
+	import textwrap
+	exec(textwrap.dedent(body), {'self': w})
+	assert w.peer_to_siblings == {'3356': ['3356', '36351'], '36351': ['3356', '36351']}
 
 
 # ---------------------------------------------------------------- gates

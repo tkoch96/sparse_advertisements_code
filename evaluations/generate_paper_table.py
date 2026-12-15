@@ -436,6 +436,14 @@ def normalize_dpsize(raw):
         # PYTHONHASHSEED=0 for the emulator run you compare against as well)
         os.environ.setdefault('PYTHONHASHSEED', '0')
         print('  [seam] measurement backend = {}'.format(os.environ['SCULPTOR_MEASUREMENT_BACKEND']))
+    if r.startswith('dryrun-'):
+        # [onnet] '--dpsize dryrun-actual-N': as shim-actual-N, but measured through the real
+        # on-Internet code against fake tools. Must be started under onnet/dryrun/isolate.sh
+        # (docs/onnet/DRYRUN.md); outside the empty namespace the backend refuses to start.
+        r = r[len('dryrun-'):]
+        os.environ.setdefault('SCULPTOR_MEASUREMENT_BACKEND', 'dryrun')
+        os.environ.setdefault('PYTHONHASHSEED', '0')
+        print('  [seam] measurement backend = {}'.format(os.environ['SCULPTOR_MEASUREMENT_BACKEND']))
     if r.startswith('actual-'):
         r = r[len('actual-'):]
     return r      # '3'/'32' (driver maps to testing_feature-actual-N) or 'small'

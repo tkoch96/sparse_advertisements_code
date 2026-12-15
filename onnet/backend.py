@@ -289,6 +289,7 @@ def _make_classes():
 
 		def announce(self, prefix, pop, peers, timeout):
 			ae = self.ae
+			self._forget_measurements_of(prefix)
 			try:
 				if pop not in ae.pops:
 					raise pmc.PeeringPolicyError("{} is not an up site ({})".format(pop, "tunnel down" if pop in getattr(ae, 'down_pops', []) else "unknown"))
@@ -309,7 +310,15 @@ def _make_classes():
 			except (pmc.PeeringCommandError, pmc.PeeringPolicyError) as e:
 				raise _tb.TestbedError(str(e))
 
+		def _forget_measurements_of(self, prefix):
+			# a measurement toward a prefix describes ONE advertisement of it: once the prefix is
+			# announced again or withdrawn, a retry must create a new measurement, never reuse the old one
+			net = prefix.split('/')[0].rsplit('.', 1)[0] + '.'
+			for key in [k for k in self._chunks if str(k[0]).startswith(net)]:
+				del self._chunks[key]
+
 		def withdraw(self, prefix, pop, timeout):
+			self._forget_measurements_of(prefix)
 			try:
 				self.ae._call("sudo {} prefix withdraw -m {} {}".format(dmw.PEERING_CMD, pop, prefix))
 				self.n['withdraw'] += 1

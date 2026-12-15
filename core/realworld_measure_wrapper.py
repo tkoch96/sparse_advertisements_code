@@ -180,7 +180,13 @@ class Advertisement_Experiments_Wrapper:
 					except KeyError:
 						self.peer_to_siblings[peerj] = [peeri]
 		for peer,siblings in self.peer_to_siblings.items():
-			self.peer_to_siblings[peer] = sorted(list(set(siblings)))
+			# [onnet] the peer itself belongs in its own list. Without it, as soon as two peers of the
+			# deployment were siblings (the sibling file puts 3356 and 36351 in one organisation),
+			# (pop, peer) was missing from popps_with_siblings in parse_from_results_fn: every
+			# measurement that came in through either of them was discarded as "we shouldn't be
+			# advertising to them", and under anycast the client was deleted. Found by the dry run
+			# (tests_onnet/test_dryrun.py::test_sibling_peers_keep_themselves).
+			self.peer_to_siblings[peer] = sorted(list(set(siblings) | set([peer])))
 
 		# self.sibling_to_peer = {} ## easy for converting observed ASNs to our peers
 		# for popp in self.ae.popps:
