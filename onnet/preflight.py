@@ -40,6 +40,11 @@ def sites_wanted(cfg):
 	return list(cfg['peering']['muxes'])
 
 
+def established_sessions(out):
+	"""Names of the BGP protocols in state up/Established in `peering bgp status` output."""
+	return set(m.group(1) for m in (re.match(r'(\S+)\s+BGP\s+\S+\s+up\s+\S+(?: \S+)?\s+Established', row) for row in _wa.birdc_lines(out)) if m)
+
+
 def run(cfg, skip=()):
 	rows = []
 	p, pe, at, sf = cfg['paths'], cfg['peering'], cfg['atlas'], cfg['safety']
@@ -95,7 +100,7 @@ def run(cfg, skip=()):
 		rc, out, err = _wa._run(['sudo', '-n', peering, 'bgp', 'status'], pe['cmd_timeout_s'])
 		if rc != 0:
 			return False, 'exit {}: {}'.format(rc, (err or out).strip()[:200])
-		est = set(m.group(1) for m in (re.match(r'(\S+)\s+BGP\s+\S+\s+up\s+\S+(?: \S+)?\s+Established', row) for row in _wa.birdc_lines(out)) if m)
+		est = established_sessions(out)
 		want = sites_wanted(cfg)
 		bad = [m for m in want if m not in est]
 		return (bool(want) and not bad, '{} of {} sessions Established'.format(len(want) - len(bad), len(want)) + (': NOT {}'.format(bad) if bad else ''))

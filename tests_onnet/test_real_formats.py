@@ -155,13 +155,11 @@ def test_parse_bgp_status_on_real_and_composed_output(dmw):
 
 def test_preflight_bgp_check_reads_the_same_sessions(dmw):
 	"""The expression onnet/preflight.py applies to `peering bgp status`."""
-	src = open(os.path.join(ROOT, 'onnet', 'preflight.py')).read()
-	m = re.search(r"re\.findall\(r'(\^\(\\S\+\).*?Established)', out, flags=re\.M\)", src)
-	assert m, 'the BGP check of onnet/preflight.py changed: update this test'
+	from onnet import preflight
 	for name in ('bgp_status_all_established', 'bgp_status_mixed'):
 		text = composed(name + '.stdout')
-		assert set(re.findall(m.group(1), text, flags=re.M)) == {k for k, v in dmw.parse_bgp_status(text).items() if v['established']}
-	assert re.findall(m.group(1), cap('bgp_status_pipes.stdout'), flags=re.M) == []
+		assert preflight.established_sessions(text) == {k for k, v in dmw.parse_bgp_status(text).items() if v['established']}
+	assert preflight.established_sessions(cap('bgp_status_pipes.stdout')) == set()
 
 
 # ================================================================== A.2 the fake client prints the same bytes
