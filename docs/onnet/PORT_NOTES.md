@@ -266,3 +266,58 @@ backend, failure evaluation and the top-k sampling, the true-objective cadence s
 **Undo.** `logs/onnet_seam/pre_seam_20261215.md5` holds the md5s of the touched files before this change (the
 tracked ones had no uncommitted edits, so `git checkout` of the files listed at the top restores them); remove
 `core/learn_preferences.py`, `tests_onnet/test_seam.py`, `tests_onnet/run_seam_baselines.py`.
+
+### 2026-12-15 (later): the seam with Ray, SCULPTOR, and the 10-site comparison
+
+This supersedes the "Known limits" and "Not run" paragraphs above where they disagree.
+
+**Changes since the first note.**
+
+- Setup under the shim is finished from what was measured (`Preference_Learner.finish_setup_from_measured_anycast`):
+  link capacities = scale x *measured* anycast load (`get_link_capacities_actual_deployment`, plan item L5), and a
+  user group the anycast measurement could not place is dropped from the deployment before any solver exists.
+  Clean testbed: nothing dropped, capacities float-identical to the as-built ones. If the as-built capacities do
+  not follow scale x anycast load they are left alone and a note is printed.
+- Unanswered rows are no longer filled with the lowest-latency ingress. Order: deduction from learned preferences
+  (`limit_potential_popps` leaves one candidate), otherwise the user group is unmeasured for that advertisement
+  and stays out of the answer (as a user group with no route). Counted as `rows_unanswered` / `rows_deduced_after`.
+- A worker's exception reply (`"ERROR\n<traceback>"`) is raised on the driver as `RuntimeError` with the worker's
+  text in `solve_lp_with_failure_catch_mp` (it used to die as "not enough values to unpack").
+- `evaluations/wrapper_eval._all_users_bucket_tuples`: the LP's no-route slot (index `n_popps`) is counted as
+  no-route volume instead of raising `IndexError`.
+- `tests_onnet/sim_trajectory.py`: reports seam accounting and the final true objective when a seam is attached;
+  `SIMTRAJ_NUM_CPUS`, `SIMTRAJ_OBJECT_STORE_MB`, `SIMTRAJ_MIN_FREE_GB` (defaults = the old constants).
+- New: `tests_onnet/run_seam_worker_miss.py`, `tests_onnet/seam_compare_cells.py`; launchers used for the runs are
+  `logs/onnet_seam/run_cell.sh`, `run_cadence_sweep.sh`, `run_after_cadence.sh`, `run_objectives3.sh`.
+
+**Verified (all run on the Mac, 4-6 Ray workers, flow LP backend).**
+
+- `tests_onnet`, whole suite with Ray: 91 passed (78 from before the seam, including the three
+  `test_sim_trajectory.py` bit-identity cases and `test_anyopt_shim.py`, plus 13 in `test_seam.py`).
+- SCULPTOR, actual-3, real Ray workers: shim trajectory hash == emulator trajectory hash for cadence `1` and
+  `gate`; a worker asked for an unlearned advertisement raises `Worker_Learn_Miss`, the driver re-raises it,
+  nothing is measured.
+- Paper-table pipeline, avg_latency, 150 iterations, cadence `gate`, seed 31415: the emitted tables
+  (17 metrics x 6 strategies) are byte-identical between emulator and clean shim at 3 sites and at 10 sites, and
+  all six final advertisements are the same. 10 sites: 2758 distinct advertisements, 5,018,247 catchment rows
+  checked, 0 wrong, 776 virtual testbed hours (SCULPTOR training 128 h for 255 measured advertisements, AnyOpt
+  203 h, PAINTER 13 h, failure evaluation 431 h). `figures/onnet_seam/seam10_side_by_side.md`.
+- Cadence sweep (emulator, SCULPTOR training only, 10 sites, one seed): `figures/onnet_seam/cadence_sweep.md`.
+- Sampled failure evaluation (`popps:26,pops:3`): emulator == shim; `figures/onnet_seam/seam10_failure_topk.md`.
+- Imperfect testbed, full cells including SCULPTOR: `figures/onnet_seam/seam10_imperfect.md`.
+- per_site_cost, max_util, frac_beyond_optimal at 3 sites (20 iterations): tables identical between backends.
+  frozen_prefix: the shim run stops in SCULPTOR training with `Worker_Learn_Miss` (worker LP asks for failed-ingress
+  routing nobody measured); in the emulator the same code reads `popp_by_ug_indicator` directly.
+
+**Known limits.**
+
+- Flapping clients: the measurement layer deletes a flapping client for good; the seam can only leave its rows
+  unanswered from then on. In the imperfect-mix run half of all rows ended up unanswered and SCULPTOR's result is
+  not usable. Needs a consistent "this user group left the experiment" notion in the emulated path.
+- Failure-aware training objectives (frozen_prefix, and joint_priority by code reading) cannot run through the shim.
+- joint_priority was not run in either backend (the pipeline reported it covered from an older condensed pickle).
+- Each cadence / top-k / imperfect number is one deployment, one seed.
+- `SCULPTOR_COMPACT_DEP=1` was on for every pipeline run and worked with the seam.
+- A 10-site cell writes about 1.1 GB of SCULPTOR checkpoints under `runs/` and, with 6 workers on a 16 GB Mac,
+  pushed swap to 17 GB; free disk dipped under 4 GB at the end of one run. Later runs used 4 workers and a
+  watchdog (`logs/onnet_seam/run_cell.sh`).
