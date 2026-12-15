@@ -16,6 +16,14 @@ def attach(learner):
 	from onnet import backend as _backend
 	sb = os.path.join(learner.seam_dir, 'sandbox')
 	overrides = json.loads(os.environ.get('SCULPTOR_DRYRUN_OVERRIDES', '{}') or '{}')
+	spec = getattr(learner, 'realisability', None)
+	if spec:
+		# the realisability model the optimiser applies IS the testbed's limit: the fake testbed
+		# gets the same numbers, so an advertisement the model calls realisable must come out exact
+		pe = overrides.setdefault('peering', {})
+		pe['max_communities'] = int(spec.get('max_communities', 20))
+		pe['large_communities_allowed'] = bool(spec.get('large_allowed', False))
+		pe['community_encoding'] = spec.get('encoding', 'auto')
 	if _sb.active() is None:
 		if not os.path.exists(os.path.join(sb, 'meta.json')):
 			_sb.assert_isolated()            # before anything is built: fail early outside the namespace

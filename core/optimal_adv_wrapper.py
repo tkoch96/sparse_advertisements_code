@@ -1911,6 +1911,9 @@ class Optimal_Adv_Wrapper:
 
 		if self.simulated:
 			if self._seam is not None:
+				# [onnet] what the testbed can announce when asked for `a` (identity unless a
+				# realisability model is set); every backend routes on this
+				a = self._seam.realise_a(self, a)
 				# [onnet seam] the one call that differs between backends: make sure every non-trivial
 				# column is known (exact-hit cache; only un-cached columns reach the backend, in one
 				# call). The emulator backend only accounts here; its answers come from the loop below.

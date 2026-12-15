@@ -10,6 +10,12 @@ receive the route == the peers SCULPTOR meant" is a real test of the builder's o
   (provider | privatepeer | ixp_direct | routeserver | customer) and, for IXP sessions, IXP ASNs.
 
   default                 export to every session
+  20473:6000              do not advertise outside AS20473 (documented): no session gets the route...
+  64699:X / 20473:6099:X  ...except AS X (documented: "override 20473:6000 for specific AS"); for an
+                          IXP member this re-enables its direct (bilateral) session only
+  20473:6602              ...except IXP route servers (documented: overrides "do not advertise" for
+                          route servers, not bilateral peers)
+  20473:6603              ...except IXP route servers and bilateral IXP peers (documented)
   64600:X                 do not announce to AS X (a provider / private peer / IXP peer / the route
                           server of IXP X)
   20473:6000:X (large)    the same for a 32-bit X
@@ -65,17 +71,22 @@ def receivers(sessions_at_pop, communities, large, max_communities=20, large_all
 	def blocked(x):
 		return '64600,{}'.format(x) in C or '20473,6000,{}'.format(x) in L
 
+	def allowed(x):
+		return '64699,{}'.format(x) in C or '20473,6099,{}'.format(x) in L
+
+	none = '20473,6000' in C                       # do not advertise outside AS20473
+	ixp_all = '20473,6603' in C                    # override for route servers and bilateral IXP peers
 	no_ixp = '20473,6601' in C
-	rs_export = (not no_ixp) or '20473,6602' in C
+	rs_export = ((not no_ixp) and not none) or '20473,6602' in C or ixp_all
 	only_65001 = set(c.split(',')[1] for c in C if c.startswith('65001,'))
 	got = set()
 	for peer, s in sessions_at_pop.items():
 		types = s['types']
 		ok = False
 		if not blocked(peer):
-			if types & {'provider', 'privatepeer', 'customer'}:
+			if types & {'provider', 'privatepeer', 'customer'} and (not none or allowed(peer)):
 				ok = True
-			if 'ixp_direct' in types and ((not no_ixp) or '64699,{}'.format(peer) in C):
+			if 'ixp_direct' in types and (allowed(peer) or ixp_all or not (no_ixp or none)):
 				ok = True
 		if not ok and 'routeserver' in types and rs_export:
 			for ixp in s['ixps']:

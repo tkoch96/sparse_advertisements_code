@@ -322,6 +322,10 @@ class Preference_Learner:
 		popps = sorted(set(dep['popps']))
 		self.world_ugs, self.world_popps = ugs, popps
 		meta = {'ugs': ugs, 'popps': popps, 'backend': self.backend, 'dpsize': dep.get('dpsize')}
+		# [onnet] which advertisements the testbed can realise (community limit, unaddressable
+		# ingresses): a property of the testbed, the same for every backend (onnet/communities.py)
+		meta['realisability'] = json.loads(os.environ.get('SCULPTOR_ONNET_REALISABILITY') or 'null') or None
+		self._set_realiser(meta['realisability'])
 		prios = dep.get('whole_deployment_ingress_priorities') or dep.get('ingress_priorities')
 		perfs = dep['whole_deployment_ug_perfs']
 		if self.backend in TESTBED_BACKENDS:
@@ -378,11 +382,54 @@ class Preference_Learner:
 		meta = pickle.load(open(self.meta_fn, 'rb'))
 		self.world_ugs, self.world_popps = meta['ugs'], meta['popps']
 		self.tb_dir = meta.get('tb_dir')
+		self._set_realiser(meta.get('realisability'))
 		self._index()
 		if self.is_owner and self.backend in TESTBED_BACKENDS:
 			d = pickle.load(open(os.path.join(self.seam_dir, 'driver_only.pkl'), 'rb'))
 			self._real_ugs, self._real_popps, self._P, self._L = d['real_ugs'], d['real_popps'], d['P'], d['L']
 			self.tb_config = d.get('config', {})
+
+	# ---- realisable advertisements ----------------------------------------------------------
+	def _set_realiser(self, spec):
+		self.realisability = spec
+		self.realiser = None
+		self._real_cache = {}
+		if spec:
+			from onnet import communities as _cm
+			self.realiser = _cm.from_spec(spec, extra_popps=[(str(p[0]), str(p[1])) for p in self.world_popps])
+
+	def realise_key(self, key):
+		"""key: sorted tuple of world ingress indices -> the sorted tuple the testbed announces to
+		when asked for `key` (the same tuple when no realisability model is set). Idempotent."""
+		if getattr(self, 'realiser', None) is None:
+			return key
+		r = self._real_cache.get(key)
+		if r is None:
+			wp = self.world_popps
+			got = set(self.realiser.realise([(str(wp[i][0]), str(wp[i][1])) for i in key]))
+			r = self._real_cache[key] = tuple(i for i in key if (str(wp[i][0]), str(wp[i][1])) in got)
+		return r
+
+	def realise_a(self, sas, a):
+		"""The thresholded advertisement with every column replaced by its realisable version."""
+		if getattr(self, 'realiser', None) is None:
+			return a
+		pm = self._pmap(sas)
+		out = None
+		for prefix_i in range(a.shape[1]):
+			inds = np.where(a[:, prefix_i])[0]
+			if len(inds) == 0:
+				continue
+			key = tuple(sorted(pm[i] for i in inds))
+			r = self.realise_key(key)
+			if len(r) != len(key):
+				if out is None:
+					out = a.copy()
+				keep = set(r)
+				for i in inds:
+					if pm[i] not in keep:
+						out[i, prefix_i] = 0
+		return a if out is None else out
 
 	def _index(self):
 		self.ug_index = {ug: i for i, ug in enumerate(self.world_ugs)}
@@ -432,8 +479,9 @@ class Preference_Learner:
 		out = []
 		for prefix_i in range(a.shape[1]):
 			inds = np.where(a[:, prefix_i])[0]
-			if len(inds) >= 2:
-				out.append((prefix_i, tuple(sorted(pm[i] for i in inds))))
+			key = self.realise_key(tuple(sorted(pm[i] for i in inds))) if len(inds) else ()
+			if len(key) >= 2:
+				out.append((prefix_i, key))
 		return out
 
 	# ---- the call ------------------------------------------------------------------------
@@ -468,7 +516,8 @@ class Preference_Learner:
 
 	def learn_sets(self, popp_sets):
 		"""Learn advertisements given as lists of ingress tuples (no solver object needed)."""
-		keys = [tuple(sorted(self.popp_index[p] for p in s)) for s in popp_sets if len(s) >= 2]
+		keys = [self.realise_key(tuple(sorted(self.popp_index[p] for p in s))) for s in popp_sets if len(s) >= 2]
+		keys = [k for k in keys if len(k) >= 2]
 		if not self.is_owner or not keys:
 			return
 		who, tg = current()
@@ -531,7 +580,7 @@ class Preference_Learner:
 		if self.backend not in TESTBED_BACKENDS:
 			return None
 		pm = self._pmap(sas)
-		key = tuple(sorted(pm[i] for i in active_inds))
+		key = self.realise_key(tuple(sorted(pm[i] for i in active_inds)))
 		arr = self.cache.get(key)
 		if arr is None:
 			raise Worker_Learn_Miss("[onnet seam] column of {} ingresses was not learned before it was read".format(len(key)))
@@ -566,7 +615,7 @@ class Preference_Learner:
 		ones. The true catchment is read here only to check that the as-built capacities follow that
 		formula (other capacity models are left alone, with a note)."""
 		from core.deployment_setup import get_link_capacities_actual_deployment
-		key = tuple(sorted(self.popp_index[p] for p in deployment['popps']))
+		key = self.realise_key(tuple(sorted(self.popp_index[p] for p in deployment['popps'])))
 		arr = self.cache[key]
 		wp = self.world_popps
 		measured = {}

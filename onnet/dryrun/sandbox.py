@@ -170,26 +170,14 @@ def build(sandbox, world_dir, base_cfg=None, overrides=None):
 		os.symlink(os.path.realpath(src), os.path.join(data, fn))
 	peers_src = os.path.join(src_data, 'vultr_peers_inferred.csv')
 	rows = list(csv.DictReader(open(peers_src)))
-	known = {}
-	ixps_at = {}
-	for r in rows:
-		known[(r['pop'], r['peer'])] = True
-		if r['ixp'] not in ('', 'None'):
-			ixps_at.setdefault(r['pop'], {})[r['ixp']] = None
-	added = []
+	from onnet import communities as _cm
+	extra = _cm.learned_rows(rows, fw.popps)        # the same rows the seam's Realiser adds in memory
+	added = sorted(set((r['pop'], r['peer']) for r in extra))
+	added = [list(x) for x in added]
 	with open(os.path.join(data, 'vultr_peers_inferred.csv'), 'w') as f:
 		f.write(open(peers_src).read().rstrip("\n") + "\n")
-		for pop, peer in fw.popps:
-			if (pop, peer) in known:
-				continue
-			added.append([pop, peer])
-			# as Deployment_Measure_Wrapper.add_popp records an ingress it learned from a traceroute
-			if ixps_at.get(pop):
-				for ixp in ixps_at[pop]:
-					for tp in ('ixp_direct', 'routeserver'):
-						f.write("{},{},LEARNED,{},{}\n".format(pop, peer, tp, ixp))
-			else:
-				f.write("{},{},LEARNED,privatepeer,None\n".format(pop, peer))
+		for r in extra:
+			f.write("{},{},{},{},{}\n".format(r['pop'], r['peer'], r['next_hop'], r['type'], r['ixp']))
 	macs = os.path.join(src_data, 'vultr_peer_macs.csv')
 	if os.path.exists(macs):
 		shutil.copy(macs, os.path.join(data, 'vultr_peer_macs.csv'))

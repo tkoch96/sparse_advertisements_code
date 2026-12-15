@@ -20,6 +20,7 @@ ap.add_argument('--iters', type=int, default=12)
 ap.add_argument('--gamma', type=float, default=0.0)
 ap.add_argument('--max-ugs', type=int, default=0)
 ap.add_argument('--out')
+ap.add_argument('--realisability', default='', help='JSON for SCULPTOR_ONNET_REALISABILITY (peers_csv, max_communities, large_allowed, encoding): applied by every backend')
 ap.add_argument('--overrides', default='{}', help='dry-run sandbox overrides (JSON), e.g. {"peering": {"max_communities": 200}}')
 ap.add_argument('--world-config', default='{}', help='testbed world config shared by shim and dryrun (JSON)')
 ap.add_argument('--keep', action='store_true', help='keep the seam directory (sandbox, journals)')
@@ -71,6 +72,8 @@ for k in list(os.environ):
 	if k.startswith('SCULPTOR_ONNET') or k in ('SCULPTOR_FAKE_TESTBED', 'SCULPTOR_MEAS_STORE', 'SCULPTOR_MEASUREMENT_BACKEND', 'SCULPTOR_DRYRUN_DIR'):
 		del os.environ[k]
 os.environ['SCULPTOR_DEPLOYMENT_SEED'] = str(args.seed)
+if args.realisability:
+	os.environ['SCULPTOR_ONNET_REALISABILITY'] = args.realisability
 os.environ['SCULPTOR_ONNET_WORKER_SEED'] = '7'
 os.environ['SCULPTOR_BELIEF_MEMO'] = '0'
 os.environ['RAY_ADDRESS'] = 'local'

@@ -26,7 +26,7 @@ DEFAULTS = {
 	'peering': {
 		'client_cert': 'certs/client.crt', 'client_key': 'certs/client.key', 'ca_cert': 'certs/ca.crt',
 		'prefixes_v4': [], 'prefixes_v6': [], 'muxes': [],
-		'max_communities': 20, 'large_communities_allowed': False,
+		'max_communities': 20, 'large_communities_allowed': False, 'community_encoding': 'auto',
 		'rfd_wait_prefix_s': 3600, 'rfd_wait_as_s': 2700, 'route_convergence_s': 30, 'propagate_s': 60,
 		'cmd_timeout_s': 120, 'min_reannounce_s': 600,
 	},
@@ -111,6 +111,8 @@ def env_for(cfg):
 		'PEERING_PREFIXES': ",".join(pe['prefixes_v4']),
 		'PEERING_MUXES': ",".join(pe['muxes']),
 		'PEERING_MAX_COMMUNITIES': str(pe['max_communities']),
+		'PEERING_LARGE_COMMUNITIES_ALLOWED': '1' if pe['large_communities_allowed'] else '0',
+		'PEERING_COMMUNITY_ENCODING': pe['community_encoding'],
 		'PEERING_RFD_WAIT_TIME': str(pe['rfd_wait_prefix_s']),
 		'PEERING_RFD_WAIT_TIME_PER_AS': str(pe['rfd_wait_as_s']),
 		'PEERING_ROUTE_CONVERGENCE_TIME': str(pe['route_convergence_s']),
