@@ -1,0 +1,89 @@
+top_usage	0	root	-	peering 
+top_bogus	0	root	-	peering frobnicate
+bgp_usage	0	root	-	peering bgp
+bgp_status_bird_down	0	root	-	peering bgp status
+bgp_adv_bird_down	1	root	-	peering bgp adv vtrmiami
+prefix_announce_bird_down	1	root	-	peering prefix announce -m vtrmiami 184.164.238.0/24
+bgp_start	0	root	-	peering bgp start
+bgp_status_pipes	0	root	-	peering bgp status
+bgp_adv_empty	0	root	-	peering bgp adv vtrmiami
+bgp_adv_unknown_mux	1	root	-	peering bgp adv nosuchmux
+bgp_adv_mux_not_in_birdconf	0	root	-	peering bgp adv isi01
+bgp_adv_usage	0	root	-	peering bgp adv
+bgp_notroot	1	user	-	peering bgp status
+announce_plain	0	root	-	peering prefix announce -m vtrmiami 184.164.238.0/24
+bgp_adv_plain	0	root	-	peering bgp adv vtrmiami
+bgp_adv_other_mux	0	root	-	peering bgp adv vtratlanta
+announce_again	0	root	-	peering prefix announce -m vtrmiami 184.164.238.0/24
+announce_communities	0	root	-	peering prefix announce -m vtrmiami -c 20473,6000 -c 64600,2914 -c 64600,174 184.164.238.0/24
+bgp_adv_communities	0	root	-	peering bgp adv vtrmiami
+announce_large	0	root	-	peering prefix announce -m vtrmiami -c 20473,6000 -l 20473,6000,400644 -l 20473,6000,13335 184.164.238.0/24
+bgp_adv_large	0	root	-	peering bgp adv vtrmiami
+announce_prepend	0	root	-	peering prefix announce -m vtrmiami -P 2 184.164.238.0/24
+bgp_adv_prepend	0	root	-	peering bgp adv vtrmiami
+announce_poison	0	root	-	peering prefix announce -m vtrmiami -p 3356 -c 20473,6000 184.164.238.0/24
+bgp_adv_poison	0	root	-	peering bgp adv vtrmiami
+announce_origin	0	root	-	peering prefix announce -m vtrmiami -o 61574 184.164.238.0/24
+bgp_adv_origin	0	root	-	peering bgp adv vtrmiami
+announce_21_communities	0	root	-	peering prefix announce -m vtrmiami -c 64600,1001 -c 64600,1002 -c 64600,1003 -c 64600,1004 -c 64600,1005 -c 64600,1006 -c 64600,1007 -c 64600,1008 -c 64600,1009 -c 64600,1010 -c 64600,1011 -c 64600,1012 -c 64600,1013 -c 64600,1014 -c 64600,1015 -c 64600,1016 -c 64600,1017 -c 64600,1018 -c 64600,1019 -c 64600,1020 -c 64600,1021 184.164.238.0/24
+bgp_adv_21_communities	0	root	-	peering bgp adv vtrmiami
+announce_second	0	root	-	peering prefix announce -m vtrmiami -c 20473,6000 -c 64600,2914 184.164.239.0/24
+announce_first_comm	0	root	-	peering prefix announce -m vtrmiami -c 20473,6000 184.164.238.0/24
+bgp_adv_two_prefixes	0	root	-	peering bgp adv vtrmiami
+bgp_status_after	0	root	-	peering bgp status
+bgp_adv_protocol_down	0	root	-	peering bgp adv vtratlanta
+bgp_status_one_pipe_down	0	root	-	peering bgp status
+bgp_adv_two_prefixes.TERM_dumb	0	root	dumb	peering bgp adv vtrmiami
+bgp_status_after.TERM_dumb	0	root	dumb	peering bgp status
+announce_again.TERM_dumb	0	root	dumb	peering prefix announce -m vtrmiami -c 20473,6000 184.164.238.0/24
+bgp_adv_two_prefixes.TERM_xterm-256color	0	root	xterm-256color	peering bgp adv vtrmiami
+bgp_status_after.TERM_xterm-256color	0	root	xterm-256color	peering bgp status
+announce_again.TERM_xterm-256color	0	root	xterm-256color	peering prefix announce -m vtrmiami -c 20473,6000 184.164.238.0/24
+bgp_adv_two_prefixes.TERM_screen	0	root	screen	peering bgp adv vtrmiami
+bgp_status_after.TERM_screen	0	root	screen	peering bgp status
+announce_again.TERM_screen	0	root	screen	peering prefix announce -m vtrmiami -c 20473,6000 184.164.238.0/24
+withdraw_one	0	root	-	peering prefix withdraw -m vtrmiami 184.164.239.0/24
+bgp_adv_after_withdraw	0	root	-	peering bgp adv vtrmiami
+withdraw_not_announced	0	root	-	peering prefix withdraw -m vtrmiami 184.164.239.0/24
+withdraw_last	0	root	-	peering prefix withdraw -m vtrmiami 184.164.238.0/24
+bgp_adv_all_withdrawn	0	root	-	peering bgp adv vtrmiami
+announce_all_muxes	0	root	-	peering prefix announce -c 20473,6000 184.164.238.0/24
+bgp_adv_all_muxes_atlanta	0	root	-	peering bgp adv vtratlanta
+withdraw_all_muxes	0	root	-	peering prefix withdraw 184.164.238.0/24
+bgp_adv_all_muxes_withdrawn	0	root	-	peering bgp adv vtratlanta
+prefix_usage_noargs	0	root	-	peering prefix
+prefix_usage_onearg	0	root	-	peering prefix announce
+prefix_badverb	0	root	-	peering prefix frob -m vtrmiami 184.164.238.0/24
+prefix_bad_option	0	root	-	peering prefix announce -m vtrmiami -x 1 184.164.238.0/24
+prefix_missing_optarg	0	root	-	peering prefix announce 184.164.238.0/24 -m
+prefix_optarg_missing	0	root	-	peering prefix announce -m
+prefix_unknown_mux	1	root	-	peering prefix announce -m nosuchmux 184.164.238.0/24
+prefix_invalid_prefix	1	root	-	peering prefix announce -m vtrmiami 10.0.0.0/24
+prefix_no_prefix	1	root	-	peering prefix announce -m vtrmiami
+prefix_c_32bit	1	root	-	peering prefix announce -m vtrmiami -c 20473,400644 184.164.238.0/24
+prefix_c_32bit_asn	1	root	-	peering prefix announce -m vtrmiami -c 400644,1 184.164.238.0/24
+prefix_c_garbage	1	root	-	peering prefix announce -m vtrmiami -c abc 184.164.238.0/24
+prefix_c_colon	1	root	-	peering prefix announce -m vtrmiami -c 20473:6000 184.164.238.0/24
+withdraw_before_c_three	0	root	-	peering prefix withdraw 184.164.238.0/24
+announce_before_c_three	0	root	-	peering prefix announce -m vtrmiami -c 20473,6000 184.164.238.0/24
+prefix_c_three	0	root	-	peering prefix announce -m vtrmiami -c 1,2,3 184.164.238.0/24
+bgp_adv_after_c_three	0	root	-	peering bgp adv vtrmiami
+prefix_c_ident	1	root	-	peering prefix announce -m vtrmiami -c x1,2 184.164.238.0/24
+prefix_c_ident2	1	root	-	peering prefix announce -m vtrmiami -c 1,x 184.164.238.0/24
+prefix_P_2x	0	root	-	peering prefix announce -m vtrmiami -P 2x 184.164.238.0/24
+prefix_withdraw_unknown_mux	1	root	-	peering prefix withdraw -m nosuchmux 184.164.238.0/24
+prefix_l_garbage	1	root	-	peering prefix announce -m vtrmiami -l 1,2 184.164.238.0/24
+prefix_P_5	1	root	-	peering prefix announce -m vtrmiami -P 5 184.164.238.0/24
+prefix_P_garbage	1	root	-	peering prefix announce -m vtrmiami -P x 184.164.238.0/24
+prefix_p_garbage	1	root	-	peering prefix announce -m vtrmiami -p x 184.164.238.0/24
+prefix_M_nocontainer	1	root	-	peering prefix announce -m vtrmiami -M 184.164.238.0/24
+prefix_notroot	1	user	-	peering prefix announce -m vtrmiami 184.164.238.0/24
+prefix_options_after_prefix	0	root	-	peering prefix announce 184.164.238.0/24 -m vtrmiami
+bgp_adv_options_after_prefix	0	root	-	peering bgp adv vtrmiami
+withdraw_cleanup	0	root	-	peering prefix withdraw 184.164.238.0/24
+openvpn_usage	0	root	-	peering openvpn
+openvpn_status_all_down	0	root	-	peering openvpn status
+openvpn_notroot	1	user	-	peering openvpn status
+openvpn_bogus	0	root	-	peering openvpn frob
+bgp_stop	0	root	-	peering bgp stop
+bgp_status_after_stop	0	root	-	peering bgp status

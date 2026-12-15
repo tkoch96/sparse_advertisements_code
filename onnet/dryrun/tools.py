@@ -225,13 +225,144 @@ def tool_sudo(argv):
 
 
 # ----------------------------------------------------------------------------- peering
-USAGE_PREFIX = "Usage: peering prefix announce|withdraw [-m mux [-M]]\n" \
-	"                                        [-P prepend] [-o origin]\n" \
-	"                                        [-p poison] ... [-p poison]\n" \
-	"                                        [-c ASN,COMM] ... [-c ASN,COMM]\n" \
-	"                                        [-l ASN,X,Y] ... [-l ASN,X,Y]\n" \
-	"                                        [-R]\n" \
-	"                                        prefix\n"
+# Everything the fake client prints follows tests_onnet/fixtures/real_client/ (captures of the REAL
+# client scripts driving the REAL BIRD 1.6.8, see the README there); tests_onnet/test_real_formats.py
+# compares byte for byte. The usage texts are copies of the captured ones.
+USAGE_TOP = \
+	'usage: @PROG@ openvpn|bgp|bgp6|prefix|proxy|app\n' \
+	'\n' \
+	'openvpn     Control OpenVPN tunnels\n' \
+	'\n' \
+	'bgp         Control IPv4 BGP router (BIRD)\n' \
+	'\n' \
+	'bgp6        Control IPv6 BGP router (BIRD6)\n' \
+	'\n' \
+	'prefix      Control prefix announcements\n' \
+	'\n' \
+	'proxy       Control proxy for containers\n' \
+	'\n' \
+	'app         Create and delete namespaces/bridges for applications\n' \
+	'\n'
+
+USAGE_BGP = \
+	'usage: bgp <cli|start|status|stop|adv mux>\n' \
+	'\n' \
+	'cli         Start a BIRD command line interface for interacting with\n' \
+	"            the BGP router directly.  Type '?' in the BIRD interface\n" \
+	'            to see a list of possible commands.  Use at your own\n' \
+	'            risk.\n' \
+	'\n' \
+	'start       Start the BIRD router and establish BGP sessions.  BIRD\n' \
+	'            is configured to establish BGP sessions with all PEERING\n' \
+	'            muxes through OpenVPN tunnels.  Use OpenVPN to create\n' \
+	'            tunnels to the muxes you want BIRD to establish BGP\n' \
+	'            sessions with.\n' \
+	'\n' \
+	'status      Show status of BGP sessions.  Sessions in Idle state are\n' \
+	'            waiting for their respective OpenVPN tunnels to be\n' \
+	'            established.  Sessions in the Established state are\n' \
+	'            exchanging routes.\n' \
+	'\n' \
+	'stop        Stop the BIRD daemon and close BGP sessions.\n' \
+	'\n' \
+	'adv mux     Show prefixes being advertised to mux, after export\n' \
+	'            filters.\n' \
+	'\n'
+
+USAGE_OPENVPN = \
+	'usage: peering openvpn <status|log mux|up mux|down mux>\n' \
+	'\n' \
+	'status      Show the status of configured OpenVPN tunnels.\n' \
+	'\n' \
+	'log mux     Show log file for mux.\n' \
+	'\n' \
+	'up mux      Bring tunnel to mux up.\n' \
+	'\n' \
+	'down mux    Bring tunnel to mux down.\n' \
+	'\n'
+
+USAGE_PREFIX = \
+	'Usage: peering prefix announce|withdraw [-m mux [-M]]\n' \
+	'                                        [-P prepend] [-o origin]\n' \
+	'                                        [-p poison] ... [-p poison]\n' \
+	'                                        [-c ASN,COMM] ... [-c ASN,COMM]\n' \
+	'                                        [-l ASN,X,Y] ... [-l ASN,X,Y]\n' \
+	'                                        [-R]\n' \
+	'                                        prefix\n' \
+	'\n' \
+	'Options can be specified in any order, but announce|withdraw must\n' \
+	'be the first argument and prefix must be the last.\n' \
+	'\n' \
+	'announce    Announce prefix to one or all muxes.\n' \
+	'withdraw    Withdraw prefix to one or all muxes.\n' \
+	'\n' \
+	'-m mux      Control to which mux the prefix should be announced\n' \
+	'            or withdrawn.  [default: @MUX@]\n' \
+	'\n' \
+	'-p asn      Prepend announcement to include the given ASN in the AS-path\n' \
+	'            and trigger BGP loop prevention. Also known as BGP poisoning.\n' \
+	'            Can be used multiple times to poison multiple ASNs. Sets -P\n' \
+	'            to 1 if not specified, and enforces the origin ASN (-o) is\n' \
+	'            prepended after the poisons. [default: do not poison]\n' \
+	'\n' \
+	'-P N        Prepend origin (given with -o) N times.  [default: 0]\n' \
+	'\n' \
+	'-o asn      Prepend announcement to include the given ASN as the\n' \
+	'            origin of the announcement. Sets -P to 1 if not specified.\n' \
+	'            [default: unchanged (47065)]\n' \
+	'\n' \
+	'-c ASN,COMM Attach community ASN,COMM to the announcement.  Can be used\n' \
+	'            multiple times to attach multiple communities.  Only\n' \
+	'            PEERING-operated ASes are allowed for ASN.  Both ASN and\n' \
+	'            COMM are limited to 16-bit numbers.\n' \
+	'\n' \
+	'            Communities in the range 47065,0--2000 have special meaning:\n' \
+	'\n' \
+	'            - Community 47065,0 indicates that an announcement should be\n' \
+	'              announced to remote peers through AL2S.\n' \
+	'            - Communities 47065,X (1 <= X <= 1000) indicate that the\n' \
+	'              announcement should be exported to peer X.\n' \
+	'            - Communities 47065,1000+X (1 <= X <= 1000) indicate that\n' \
+	'              the announcement should not be exported to the peer X.\n' \
+	'\n' \
+	'            Announcements through each peer only see their filtering\n' \
+	'            community.  The default behavior is to announce to all\n' \
+	'            peers.  See https://peering.ee.columbia.edu/peers for the\n' \
+	'            list of peers and their IDs.\n' \
+	'\n' \
+	'            Special communities in the range 65535,65281--65284 defined\n' \
+	'            in RFCs 1997 and 3765 are filtered and have no effect.\n' \
+	'\n' \
+	'            A maximum of 20 communities (not including the special\n' \
+	'            communities above) is allowed in any announcement.  If the\n' \
+	'            number of communities exceeds 20, all communities will be\n' \
+	'            filtered.\n' \
+	'\n' \
+	'-l ASN,F,V  Attach large community ASN,F,V to the announcement.  Can be\n' \
+	'            used multiple times to attach multiple large communities.\n' \
+	'            (Large communities are filtered by default and allowed upon\n' \
+	'            request.)\n' \
+	'\n' \
+	'-R          Do not configure the data plane.  We setup a working data\n' \
+	'            plane by adding the .1 address of announced prefixes to the\n' \
+	'            loopback interface and setting outgoing packets to use\n' \
+	'            table 20000, which is populated by BIRD.  This flag skips\n' \
+	'            configuration of the data plane, and is particularly useful\n' \
+	'            if using the app submodule to avoid conflicting routing\n' \
+	'            rules.\n' \
+	'\n' \
+	"-M          Change the announcement's next-hop, configuring a mux to\n" \
+	"            redirect packets into the user's container.  Must be used\n" \
+	'            with -m and a mux running a container.\n' \
+	'\n' \
+	'prefix      Choose the prefix to operate on.  Make sure the prefix\n' \
+	'            has been allocated to you, or your announcement will be\n' \
+	'            filtered by PEERING muxes.\n' \
+	'\n'
+
+# muxes of var/mux2dev.txt that have NO protocol in the real configs/bird/bird.conf
+NOT_IN_BIRD_CONF = ('isi01', 'ufms01', 'uw01')
+BIRD_SINCE = '2024-01-01'
 
 
 class Die(Exception):
@@ -239,12 +370,52 @@ class Die(Exception):
 
 
 class Usage(Exception):
-	pass
+	"""The script prints its usage text and exits 0. args: (value of $mux, text for stderr or '')."""
+	def __init__(self, mux='all', stderr=''):
+		Exception.__init__(self, mux, stderr)
+		self.mux, self.stderr = mux, stderr
+
+
+class BashError(Exception):
+	"""bash aborts the script (set -u / arithmetic): message on STDERR, exit 1, nothing on stdout."""
+	def __init__(self, line, msg):
+		Exception.__init__(self, "{}: line {}: {}".format(_p('client', 'scripts', 'peering-prefix'), line, msg))
+
+
+def _arith(tok, line):
+	"""The value bash gives `[[ $tok -gt N ]]`: a number, the LAST member of a comma expression,
+	`unbound variable` (exit 1) for a name. Anything else is not modelled exactly: bash prints an
+	arithmetic error and, depending on the token, goes on; the fake stops (exit 1)."""
+	tok = str(tok)
+	parts = tok.split(',')
+	if all(re.fullmatch(r"-?[0-9]+", x) and not re.fullmatch(r"-?0[0-9]+", x) for x in parts):
+		return int(parts[-1])
+	for x in parts:
+		if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", x):
+			raise BashError(line, "{}: unbound variable".format(x))
+	raise BashError(line, "[[: {0}: syntax error in expression (error token is \"{0}\")".format(tok))
+
+
+def as_path_of(parsed):
+	"""BGP.as_path after the export filter scripts/peering-prefix (do_announce) writes: `prepend`
+	times the origin, then every poison, then the origin again when it is not 47065 and not the
+	last poison. Each bgp_path.prepend() goes in FRONT, so the path reads in reverse."""
+	origin = int(parsed['origin']) or 47065
+	poison = [int(x) for x in parsed['poison']]
+	prepend = parsed['prepend']
+	if prepend == 0 and (poison or origin != 47065):
+		prepend = 1
+	ops = [origin] * prepend + poison
+	if poison and origin != 47065 and poison[-1] != origin:
+		ops.append(origin)
+	return ops[::-1]
 
 
 def parse_prefix_cmd(argv, muxes, pfxs, container=False):
 	"""scripts/peering-prefix, line by line. argv = [announce|withdraw, ...]. Returns a dict;
-	raises Usage (the script prints usage and exits 0) or Die(msg) (prints msg, exits 1)."""
+	raises Usage (the script prints usage and exits 0), Die(msg) (prints msg, exits 1) or
+	BashError (bash's own message on stderr, exit 1)."""
+	prog = _p('client', 'scripts', 'peering-prefix')
 	if len(argv) < 2:
 		raise Usage()
 	out = {'cmd': argv[0], 'mux': 'all', 'communities': [], 'large': [], 'poison': [], 'prepend': 0, 'origin': 0,
@@ -262,14 +433,14 @@ def parse_prefix_cmd(argv, muxes, pfxs, container=False):
 		while j < len(tok):                 # getopts handles clustered options and attached values
 			o = tok[j]
 			if o not in optstring:
-				raise Usage()
+				raise Usage(out['mux'], "{}: illegal option -- {}\n".format(prog, o))
 			if optstring[o]:
 				if j + 1 < len(tok):
 					v = tok[j + 1:]
 				else:
 					i += 1
 					if i >= len(argv):
-						raise Usage()
+						raise Usage(out['mux'], "{}: option requires an argument -- {}\n".format(prog, o))
 					v = argv[i]
 				j = len(tok)
 				if o == 'm':
@@ -283,11 +454,9 @@ def parse_prefix_cmd(argv, muxes, pfxs, container=False):
 				elif o in 'cC':
 					if not re.search('[0-9]+,[0-9]+', v):
 						raise Die("error [-c requires a string that matches '[0-9]+,[0-9]+']")
-					for part in (v.rsplit(',', 1)[0], v.split(',', 1)[1]):
-						try:
-							n = int(part)
-						except ValueError:
-							raise Die("error [-c ASN:COMM accepts only 16-bit numbers]")      # bash: arithmetic syntax error, exit 1
+					# ${OPTARG%,*} (line 182) then ${OPTARG#*,} (line 186), each compared as bash arithmetic
+					for part, line in ((v.rsplit(',', 1)[0], 182), (v.split(',', 1)[1], 186)):
+						n = _arith(part, line)
 						if n > 65535 or n < 0:
 							raise Die("error [-c ASN:COMM accepts only 16-bit numbers]")
 					out['communities'].append(v)
@@ -300,7 +469,7 @@ def parse_prefix_cmd(argv, muxes, pfxs, container=False):
 					out['dataplane'] = False
 				elif o == 'M':
 					if not container:
-						raise Die("error [create a container.txt file with your container's ID]")
+						raise Die("error [create a {} file with your container's ID]".format(_p('client', 'container.txt')))
 					out['lxc'] = True
 				j += 1
 		i += 1
@@ -308,31 +477,66 @@ def parse_prefix_cmd(argv, muxes, pfxs, container=False):
 		raise Die("error [mux unknown: {}]".format(out['mux']))
 	if out['lxc'] and out['mux'] == 'all':
 		raise Die("error [-M can only be used with -m]")
-	for asn in out['poison'] + [out['origin']]:
-		try:
-			a = int(asn)
-		except ValueError:
-			raise Die("error [AS ({}) should be a number]".format(asn))
+	for k, asn in [('poison', a) for a in out['poison']] + [('origin', out['origin'])]:
+		a = _arith(asn, 20)                 # check_valid_asn
 		if a != 0 and a < 1:
 			raise Die("error [AS ({}) should be a positive number]".format(asn))
-	try:
-		out['prepend'] = int(out['prepend'])
-	except ValueError:
-		raise Die("error [can prepend only 1, 2, 3, or 4 times]")
+	out['prepend'] = _arith(out['prepend'], 228)
 	if out['prepend'] < 0 or out['prepend'] > 4:
 		raise Die("error [can prepend only 1, 2, 3, or 4 times]")
 	out['prefix'] = argv[i] if i < len(argv) else 'unknown'
 	if out['prefix'] not in pfxs:
-		raise Die("list of configured prefixes:\n" + "\n".join(pfxs) + "\nerror [invalid prefix: {}]".format(out['prefix']))
+		listing = ""
+		for fn in ('prefixes.txt', 'prefixes6.txt'):      # cat "$prefix_db" "$prefix6_db"
+			if os.path.exists(_p('client', fn)):
+				listing += open(_p('client', fn)).read()
+		raise Die("list of configured prefixes:\n" + listing + "error [invalid prefix: {}]".format(out['prefix']))
 	if out['cmd'] not in ('announce', 'withdraw'):
-		raise Usage()
+		raise Usage(out['mux'])
 	return out
 
 
+def _term_dumb():
+	return os.environ.get('TERM', '') in ('', 'dumb')
+
+
+def birdc_session(cmd, reply):
+	"""stdout of `echo <cmd> | birdc -s <sock>` (BIRD 1.6.8). birdc drives readline even though
+	stdin is a pipe, so the prompt, the echo of the command and the bytes that erase the prompt
+	are part of the output and depend on TERM: `\\r      \\r` without a terminal type (cron,
+	systemd) or TERM=dumb, `\\r ESC[K` on xterm/screen. The FIRST line of the reply therefore
+	never starts at the beginning of a line. Without a terminal type readline also scrolls a
+	command longer than 77 columns horizontally and shows `<` plus its last 51 characters."""
+	dumb = _term_dumb()
+	clear = "\r      \r" if dumb else "\r\x1b[K"
+	line = "bird> " + cmd
+	if dumb and len(line) > 77:
+		line = "bird> \r<" + line[len(line) - 51:]
+	return "BIRD 1.6.8 ready.\n" + line + "\n" + "bird> " + clear + reply + "bird> " + clear
+
+
+def bird_sock():
+	return _p('client', 'var', 'bird.ctl')
+
+
+def tunnel_addrs(mux, dev):
+	"""(IPv4, IPv6) the mux gives the client on its tap, shaped like the real ones in the client's
+	var/up-down.log (tap54: 100.118.128.3 and 2804:269c:ff00:36:1::3)."""
+	devid = int(re.sub(r"\D", "", dev) or 0)
+	host = 2 + h('tunnel-addr', mux) % 5
+	return "100.{}.128.{}".format(64 + devid, host), "2804:269c:ff00:{:x}:1::{}".format(devid, host)
+
+
+def _since(t, now):
+	"""BIRD's default time format: %T for the last 20 hours, else %F."""
+	return time.strftime("%H:%M:%S" if 0 <= now - t < 20 * 3600 else "%Y-%m-%d", time.gmtime(t))
+
+
 def tool_peering(argv):
+	client = _p('client', 'peering')
 	if not argv or argv[0] not in ('openvpn', 'bgp', 'bgp6', 'prefix', 'proxy', 'app'):
 		journal('peering', argv, ok=True, usage=True)
-		print("usage: peering openvpn|bgp|bgp6|prefix|proxy|app")
+		sys.stdout.write(USAGE_TOP.replace('@PROG@', client))
 		return 0
 	sub, rest = argv[0], argv[1:]
 	m2d = mux2dev()
@@ -343,84 +547,116 @@ def tool_peering(argv):
 
 	if sub == 'openvpn':
 		if not rest:
-			journal('peering', argv, ok=True, usage=True); print("usage: peering openvpn <status|log mux|up mux|down mux>"); return 0
+			journal('peering', argv, ok=True, usage=True); sys.stdout.write(USAGE_OPENVPN); return 0
 		if not as_root():
 			journal('peering', argv, ok=False, errors=['not root']); print("OpenVPN requires root access."); return 1
 		if rest[0] == 'status':
 			journal('peering', argv, ok=True)
 			for mux in sorted(m2d):
-				print("{} {} {}".format(mux, m2d[mux], tun[mux]))
+				if tun[mux] == 'up':
+					print("{} {} up {} {}".format(mux, m2d[mux], *tunnel_addrs(mux, m2d[mux])))
+				else:
+					print("{} {} down".format(mux, m2d[mux]))
 			return 0
+		if rest[0] not in ('up', 'down', 'log'):
+			journal('peering', argv, ok=True, usage=True); sys.stdout.write(USAGE_OPENVPN); return 0
 		return blocked('peering', argv, 'a dry run never brings a tunnel up or down')
 
 	if sub == 'bgp':
 		if not as_root():
 			journal('peering', argv, ok=False, errors=['not root']); print("The BIRD BGP daemon requires root access."); return 1
 		if not rest:
-			journal('peering', argv, ok=True, usage=True); print("usage: bgp <cli|start|status|stop|adv mux>"); return 0
+			journal('peering', argv, ok=True, usage=True); sys.stdout.write(USAGE_BGP); return 0
 		bird_up = load('bird.json', {'running': True}).get('running', True)
+		if rest[0] in ('cli', 'start', 'stop'):
+			return blocked('peering', argv, 'a dry run never starts, stops or opens a CLI to BIRD')
+		if bird_up:
+			sys.stderr.write(bird_sock() + ":\n")           # `fuser "$bird_sock" > /dev/null` names the file on stderr
 		if rest[0] == 'status':
 			journal('peering', argv, ok=True)
 			if not bird_up:
 				print("BIRD is down"); return 0
-			print("BIRD 1.6.8 ready.")
-			print("name     proto    table    state  since       info")
-			print("device1  Device   master   up     2024-01-01  ")
+			row = "{:<8} {:<8} {:<8} {:<5}  {:<10}  {}\n"
+			reply = "name     proto    table    state  since       info\n"
 			for mux in sorted(m2d):
+				if mux in NOT_IN_BIRD_CONF:
+					continue
 				if tun[mux] == 'up':
-					print("{:<8} BGP      rtup     up     2024-01-01  Established   ".format(mux))
+					reply += row.format(mux, 'BGP', 'rtup', 'up', BIRD_SINCE, "{:<14}".format('Established'))
 				else:
-					print("{:<8} BGP      rtup     start  2024-01-01  Active        Socket: Network is unreachable".format(mux))
+					reply += row.format(mux, 'BGP', 'rtup', 'start', BIRD_SINCE, "{:<14}{}".format('Active', 'Socket: Network is unreachable'))
+			for name, proto, table in (('kernel1', 'Kernel', 'rtup'), ('static1', 'Static', 'rtup'), ('device1', 'Device', 'master'), ('direct1', 'Direct', 'igptable')):
+				reply += row.format(name, proto, table, 'up', BIRD_SINCE, '')
+			sys.stdout.write(birdc_session("show protocols", reply))
 			return 0
 		if rest[0] == 'adv':
 			if len(rest) < 2:
-				journal('peering', argv, ok=True, usage=True); print("usage: bgp <cli|start|status|stop|adv mux>"); return 0
+				journal('peering', argv, ok=True, usage=True); sys.stdout.write(USAGE_BGP); return 0
 			mux = rest[1]
 			if mux not in m2d:
 				journal('peering', argv, ok=False, errors=['unknown mux']); print("error [unknown mux: {}]".format(mux)); return 1
 			if not bird_up:
-				journal('peering', argv, ok=False, errors=['bird down']); sys.stderr.write("Unable to connect to server control socket: No such file or directory\n"); return 1
+				journal('peering', argv, ok=False, errors=['bird down'])
+				sys.stderr.write("Unable to connect to server control socket ({}): No such file or directory\n".format(bird_sock())); return 1
 			journal('peering', argv, ok=True)
 			with locked():
 				ann = load('announced.json', {})
-			print("BIRD 1.6.8 ready.")
+				hist = load('announce_history.json', {})
+			now = vnow()
+			cmd = "show route export {} all".format(mux)
+			if mux in NOT_IN_BIRD_CONF:
+				sys.stdout.write(birdc_session(cmd, "{} is not a protocol\n".format(mux))); return 0
+			if tun[mux] != 'up':
+				# BGP session not Established: the protocol is not up and BIRD answers "Protocol is
+				# down" as soon as its table holds a network (route files outlive a withdraw)
+				sys.stdout.write(birdc_session(cmd, "Protocol is down\n" if (ann or hist) else "")); return 0
+			reply = ""
 			for pfx in sorted(ann):
 				if mux in ann[pfx]:
 					a = ann[pfx][mux]
-					print("{:<18} unreachable [static1 00:00:00] * (200)".format(pfx))
-					print("\tType: static unicast univ")
-					print("\tBGP.origin: IGP")
-					print("\tBGP.as_path: " + " ".join(['47065'] * a.get('prepend', 0) + [str(x) for x in a.get('poison', [])]))
-					print("\tBGP.local_pref: 100")
+					path = a['as_path'] if 'as_path' in a else [47065] * a.get('prepend', 0)
+					reply += "{:<18} unreachable [static1 {}] * (200)\n".format(pfx, _since(a.get('t', now), now))
+					reply += "\tType: static unicast univ\n"
+					reply += "\tBGP.origin: IGP\n"
+					reply += "\tBGP.as_path: " + " ".join(str(x) for x in path) + "\n"
+					reply += "\tBGP.next_hop: {}\n".format(tunnel_addrs(mux, m2d[mux])[0])
+					reply += "\tBGP.local_pref: 100\n"
 					if a['communities']:
-						print("\tBGP.community: " + " ".join("({})".format(c) for c in a['communities']))
+						reply += "\tBGP.community: " + " ".join("({})".format(c) for c in a['communities']) + "\n"
 					if a['large']:
-						print("\tBGP.large_community: " + " ".join("({})".format(c.replace(',', ', ')) for c in a['large']))
+						reply += "\tBGP.large_community: " + " ".join("({})".format(c.replace(',', ', ')) for c in a['large']) + "\n"
+			sys.stdout.write(birdc_session(cmd, reply))
 			return 0
-		return blocked('peering', argv, 'a dry run never starts, stops or opens a CLI to BIRD')
+		journal('peering', argv, ok=True, usage=True); sys.stdout.write(USAGE_BGP); return 0
 
 	# ---- prefix
+	def usage(e=None, **kw):
+		journal('peering', argv, ok=True, usage=True, warnings=[kw.get('why', 'usage printed, exit 0, NOTHING DONE')])
+		if e is not None and e.stderr:
+			sys.stderr.write(e.stderr)
+		sys.stdout.write(USAGE_PREFIX.replace('@MUX@', e.mux if e is not None else 'all'))
+		return 0
 	if len(rest) < 2:
-		journal('peering', argv, ok=True, usage=True, warnings=['usage printed, exit 0, NOTHING DONE'])
-		sys.stdout.write(USAGE_PREFIX); return 0
+		return usage()
 	if not as_root():
 		journal('peering', argv, ok=False, errors=['not root']); print("The BIRD BGP daemon requires root access."); return 1
 	with locked():
 		try:
 			parsed = parse_prefix_cmd(rest, m2d, list(prefixes()))
-		except Usage:
-			journal('peering', argv, ok=True, usage=True, warnings=['usage printed, exit 0, NOTHING DONE'])
-			sys.stdout.write(USAGE_PREFIX); return 0
+		except Usage as e:
+			return usage(e)
 		except Die as e:
 			journal('peering', argv, ok=False, errors=[str(e).split("\n")[-1]])
 			print(str(e)); return 1
+		except BashError as e:
+			journal('peering', argv, ok=False, errors=[str(e)])
+			sys.stderr.write(str(e) + "\n"); return 1
 		faults = load('faults.json', {})
 		if parsed['cmd'] == 'announce' and faults.get('announce_noop_n', 0) > 0:
 			# what the real client does with arguments it does not understand: usage text, exit 0, nothing done
 			faults['announce_noop_n'] -= 1
 			save('faults.json', faults)
-			journal('peering', argv, ok=True, usage=True, warnings=['injected fault: usage printed, exit 0, NOTHING DONE'])
-			sys.stdout.write(USAGE_PREFIX); return 0
+			return usage(why='injected fault: usage printed, exit 0, NOTHING DONE')
 		key = 'announce_fail_n' if parsed['cmd'] == 'announce' else 'withdraw_fail_n'
 		if faults.get(key, 0) > 0:
 			faults[key] -= 1
@@ -436,7 +672,7 @@ def tool_peering(argv):
 			hang = False
 		if not hang and not load('bird.json', {'running': True}).get('running', True):
 			journal('peering', argv, ok=False, errors=['bird down'], parsed=parsed)
-			sys.stderr.write("Unable to connect to server control socket: No such file or directory\n"); return 1
+			sys.stderr.write("Unable to connect to server control socket ({}): No such file or directory\n".format(bird_sock())); return 1
 		if not hang:
 			warns = []
 			ann = load('announced.json', {})
@@ -446,6 +682,11 @@ def tool_peering(argv):
 			pfx = parsed['prefix']
 			if parsed['cmd'] == 'announce':
 				n_c = len(parsed['communities'])
+				# `-c 1,2,3` passes the script's checks; BIRD then fails the export filter at run
+				# time ("Can't add/delete non-pair") and rejects the route: exit 0, nothing exported
+				bad_c = [c for c in parsed['communities'] if not re.fullmatch(r"[0-9]+,[0-9]+", c)]
+				if bad_c:
+					warns.append('community {} is not a pair: BIRD rejects the route in the export filter, NOTHING is exported'.format(bad_c[0]))
 				if n_c > limits.get('max_communities', 20):
 					warns.append('AUP: {} communities attached, limit {}: all communities are filtered'.format(n_c, limits.get('max_communities', 20)))
 				if parsed['large'] and not limits.get('large_communities_allowed', False):
@@ -466,8 +707,14 @@ def tool_peering(argv):
 						warns.append('AUP: {} announced {} times in 24 h (> 144 = one per 10 minutes)'.format(pfx, len(day)))
 					hist[pfx] = times[-500:]
 				for mux in targets:
+					if bad_c:
+						ann.get(pfx, {}).pop(mux, None)
+						continue
 					ann.setdefault(pfx, {})[mux] = {'communities': parsed['communities'], 'large': parsed['large'],
-						'prepend': parsed['prepend'], 'poison': parsed['poison'], 't': now, 'dataplane': parsed['dataplane']}
+						'prepend': parsed['prepend'], 'poison': parsed['poison'], 't': now, 'dataplane': parsed['dataplane'],
+						'as_path': as_path_of(parsed)}
+				if pfx in ann and not ann[pfx]:
+					del ann[pfx]
 				save('announce_history.json', hist)
 			else:
 				for mux in targets:
@@ -478,7 +725,9 @@ def tool_peering(argv):
 					del ann[pfx]
 			save('announced.json', ann)
 			journal('peering', argv, ok=True, warnings=warns, parsed=parsed, n_communities=len(parsed['communities']))
-			print("BIRD 1.6.8 ready.\nReading configuration from {}\nReconfigured".format(_p('client', 'configs', 'bird', 'bird.conf')))
+			cfgfile = _p('client', 'configs', 'bird', 'bird.conf')
+			sys.stdout.write(birdc_session('configure "{}"'.format(cfgfile), "Reading configuration from {}\nReconfigured\n".format(cfgfile)))
+			sys.stdout.flush()
 			return 0
 	# injected hang: block (really) until killed by the caller's timeout
 	while True:

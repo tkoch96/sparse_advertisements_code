@@ -1,0 +1,23 @@
+usage: bgp <cli|start|status|stop|adv mux>
+
+cli         Start a BIRD command line interface for interacting with
+            the BGP router directly.  Type '?' in the BIRD interface
+            to see a list of possible commands.  Use at your own
+            risk.
+
+start       Start the BIRD router and establish BGP sessions.  BIRD
+            is configured to establish BGP sessions with all PEERING
+            muxes through OpenVPN tunnels.  Use OpenVPN to create
+            tunnels to the muxes you want BIRD to establish BGP
+            sessions with.
+
+status      Show status of BGP sessions.  Sessions in Idle state are
+            waiting for their respective OpenVPN tunnels to be
+            established.  Sessions in the Established state are
+            exchanging routes.
+
+stop        Stop the BIRD daemon and close BGP sessions.
+
+adv mux     Show prefixes being advertised to mux, after export
+            filters.
+

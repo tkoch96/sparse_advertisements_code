@@ -38,13 +38,21 @@ def client_status(cfg):
 	return res
 
 
+def birdc_lines(text):
+	"""Lines of `echo <cmd> | birdc` output without what readline adds. birdc prints its prompt and
+	erases it with a carriage return right before the FIRST line of the reply, so that line does not
+	start at the beginning of a line (captures: tests_onnet/fixtures/real_client/)."""
+	return [re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", row.rstrip('\r').rsplit('\r', 1)[-1]) for row in text.split('\n')]
+
+
 def exported(cfg, mux):
 	"""Prefixes the client reports as exported at `mux` (None when the client cannot say)."""
 	peering = os.path.join(cfg['paths']['peering_client'], 'peering')
 	rc, out, err = _run(['sudo', '-n', peering, 'bgp', 'adv', mux], cfg['peering']['cmd_timeout_s'])
 	if rc != 0:
 		return None
-	return sorted(set(re.findall(r'^\s*(\d+\.\d+\.\d+\.\d+/\d+|[0-9a-fA-F:]+/\d+)\s', out, flags=re.M)))
+	found = [re.match(r'\s*(\d+\.\d+\.\d+\.\d+/\d+|[0-9a-fA-F:]+/\d+)\s', row) for row in birdc_lines(out)]
+	return sorted(set(m.group(1) for m in found if m))
 
 
 def our_prefixes(cfg):

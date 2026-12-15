@@ -95,7 +95,7 @@ def run(cfg, skip=()):
 		rc, out, err = _wa._run(['sudo', '-n', peering, 'bgp', 'status'], pe['cmd_timeout_s'])
 		if rc != 0:
 			return False, 'exit {}: {}'.format(rc, (err or out).strip()[:200])
-		est = set(re.findall(r'^(\S+)\s+BGP\s+\S+\s+up\s+.*Established', out, flags=re.M))
+		est = set(m.group(1) for m in (re.match(r'(\S+)\s+BGP\s+\S+\s+up\s+\S+(?: \S+)?\s+Established', row) for row in _wa.birdc_lines(out)) if m)
 		want = sites_wanted(cfg)
 		bad = [m for m in want if m not in est]
 		return (bool(want) and not bad, '{} of {} sessions Established'.format(len(want) - len(bad), len(want)) + (': NOT {}'.format(bad) if bad else ''))

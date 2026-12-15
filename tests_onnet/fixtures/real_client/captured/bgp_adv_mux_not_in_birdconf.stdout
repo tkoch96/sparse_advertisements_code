@@ -1,0 +1,4 @@
+BIRD 1.6.8 ready.
+bird> show route export isi01 all
+bird>       isi01 is not a protocol
+bird>       

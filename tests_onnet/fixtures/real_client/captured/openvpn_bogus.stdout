@@ -1,0 +1,10 @@
+usage: peering openvpn <status|log mux|up mux|down mux>
+
+status      Show the status of configured OpenVPN tunnels.
+
+log mux     Show log file for mux.
+
+up mux      Bring tunnel to mux up.
+
+down mux    Bring tunnel to mux down.
+

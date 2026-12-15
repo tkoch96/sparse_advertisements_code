@@ -1,0 +1,77 @@
+Usage: peering prefix announce|withdraw [-m mux [-M]]
+                                        [-P prepend] [-o origin]
+                                        [-p poison] ... [-p poison]
+                                        [-c ASN,COMM] ... [-c ASN,COMM]
+                                        [-l ASN,X,Y] ... [-l ASN,X,Y]
+                                        [-R]
+                                        prefix
+
+Options can be specified in any order, but announce|withdraw must
+be the first argument and prefix must be the last.
+
+announce    Announce prefix to one or all muxes.
+withdraw    Withdraw prefix to one or all muxes.
+
+-m mux      Control to which mux the prefix should be announced
+            or withdrawn.  [default: all]
+
+-p asn      Prepend announcement to include the given ASN in the AS-path
+            and trigger BGP loop prevention. Also known as BGP poisoning.
+            Can be used multiple times to poison multiple ASNs. Sets -P
+            to 1 if not specified, and enforces the origin ASN (-o) is
+            prepended after the poisons. [default: do not poison]
+
+-P N        Prepend origin (given with -o) N times.  [default: 0]
+
+-o asn      Prepend announcement to include the given ASN as the
+            origin of the announcement. Sets -P to 1 if not specified.
+            [default: unchanged (47065)]
+
+-c ASN,COMM Attach community ASN,COMM to the announcement.  Can be used
+            multiple times to attach multiple communities.  Only
+            PEERING-operated ASes are allowed for ASN.  Both ASN and
+            COMM are limited to 16-bit numbers.
+
+            Communities in the range 47065,0--2000 have special meaning:
+
+            - Community 47065,0 indicates that an announcement should be
+              announced to remote peers through AL2S.
+            - Communities 47065,X (1 <= X <= 1000) indicate that the
+              announcement should be exported to peer X.
+            - Communities 47065,1000+X (1 <= X <= 1000) indicate that
+              the announcement should not be exported to the peer X.
+
+            Announcements through each peer only see their filtering
+            community.  The default behavior is to announce to all
+            peers.  See https://peering.ee.columbia.edu/peers for the
+            list of peers and their IDs.
+
+            Special communities in the range 65535,65281--65284 defined
+            in RFCs 1997 and 3765 are filtered and have no effect.
+
+            A maximum of 20 communities (not including the special
+            communities above) is allowed in any announcement.  If the
+            number of communities exceeds 20, all communities will be
+            filtered.
+
+-l ASN,F,V  Attach large community ASN,F,V to the announcement.  Can be
+            used multiple times to attach multiple large communities.
+            (Large communities are filtered by default and allowed upon
+            request.)
+
+-R          Do not configure the data plane.  We setup a working data
+            plane by adding the .1 address of announced prefixes to the
+            loopback interface and setting outgoing packets to use
+            table 20000, which is populated by BIRD.  This flag skips
+            configuration of the data plane, and is particularly useful
+            if using the app submodule to avoid conflicting routing
+            rules.
+
+-M          Change the announcement's next-hop, configuring a mux to
+            redirect packets into the user's container.  Must be used
+            with -m and a mux running a container.
+
+prefix      Choose the prefix to operate on.  Make sure the prefix
+            has been allocated to you, or your announcement will be
+            filtered by PEERING muxes.
+

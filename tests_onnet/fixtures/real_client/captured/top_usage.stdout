@@ -1,0 +1,14 @@
+usage: ./peering openvpn|bgp|bgp6|prefix|proxy|app
+
+openvpn     Control OpenVPN tunnels
+
+bgp         Control IPv4 BGP router (BIRD)
+
+bgp6        Control IPv6 BGP router (BIRD6)
+
+prefix      Control prefix announcements
+
+proxy       Control proxy for containers
+
+app         Create and delete namespaces/bridges for applications
+

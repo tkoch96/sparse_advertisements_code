@@ -1,0 +1,50 @@
+BIRD 1.6.8 ready.
+bird> show protocols
+bird> [Kname     proto    table    state  since       info
+amsterdam01 Pipe     rtup     up     18:25:40    => sink_amsterdam01
+clemson01 Pipe     rtup     up     18:25:40    => sink_clemson01
+gatech01 Pipe     rtup     up     18:25:40    => sink_gatech01
+grnet01  Pipe     rtup     up     18:25:40    => sink_grnet01
+neu01    Pipe     rtup     up     18:25:40    => sink_neu01
+saopaulo01 Pipe     rtup     up     18:25:40    => sink_saopaulo01
+seattle01 Pipe     rtup     up     18:25:40    => sink_seattle01
+ufmg01   Pipe     rtup     up     18:25:40    => sink_ufmg01
+utah01   Pipe     rtup     up     18:25:40    => sink_utah01
+vtramsterdam Pipe     rtup     up     18:25:40    => sink_vtramsterdam
+vtratlanta Pipe     rtup     up     18:25:41    => sink_vtratlanta
+vtrbangalore Pipe     rtup     up     18:25:40    => sink_vtrbangalore
+vtrchicago Pipe     rtup     up     18:25:40    => sink_vtrchicago
+vtrdallas Pipe     rtup     up     18:25:40    => sink_vtrdallas
+vtrdelhi Pipe     rtup     up     18:25:40    => sink_vtrdelhi
+vtrfrankfurt Pipe     rtup     up     18:25:40    => sink_vtrfrankfurt
+vtrhonolulu Pipe     rtup     up     18:25:40    => sink_vtrhonolulu
+vtrjohannesburg Pipe     rtup     up     18:25:40    => sink_vtrjohannesburg
+vtrlondon Pipe     rtup     up     18:25:40    => sink_vtrlondon
+vtrlosangelas Pipe     rtup     up     18:25:40    => sink_vtrlosangelas
+vtrmadrid Pipe     rtup     up     18:25:40    => sink_vtrmadrid
+vtrmanchester Pipe     rtup     up     18:25:40    => sink_vtrmanchester
+vtrmelbourne Pipe     rtup     up     18:25:40    => sink_vtrmelbourne
+vtrmexico Pipe     rtup     up     18:25:40    => sink_vtrmexico
+vtrmiami Pipe     rtup     up     18:25:40    => sink_vtrmiami
+vtrmumbai Pipe     rtup     up     18:25:40    => sink_vtrmumbai
+vtrnewyork Pipe     rtup     up     18:25:40    => sink_vtrnewyork
+vtrosaka Pipe     rtup     up     18:25:40    => sink_vtrosaka
+vtrparis Pipe     rtup     up     18:25:40    => sink_vtrparis
+vtrsantiago Pipe     rtup     up     18:25:40    => sink_vtrsantiago
+vtrsaopaulo Pipe     rtup     up     18:25:40    => sink_vtrsaopaulo
+vtrseattle Pipe     rtup     up     18:25:40    => sink_vtrseattle
+vtrseoul Pipe     rtup     up     18:25:40    => sink_vtrseoul
+vtrsilicon Pipe     rtup     up     18:25:40    => sink_vtrsilicon
+vtrsingapore Pipe     rtup     up     18:25:40    => sink_vtrsingapore
+vtrstockholm Pipe     rtup     up     18:25:40    => sink_vtrstockholm
+vtrsydney Pipe     rtup     up     18:25:40    => sink_vtrsydney
+vtrtelaviv Pipe     rtup     up     18:25:40    => sink_vtrtelaviv
+vtrtokyo Pipe     rtup     up     18:25:40    => sink_vtrtokyo
+vtrtoronto Pipe     rtup     up     18:25:40    => sink_vtrtoronto
+vtrwarsaw Pipe     rtup     up     18:25:40    => sink_vtrwarsaw
+wisc01   Pipe     rtup     up     18:25:40    => sink_wisc01
+bgpattrs Pipe     pre      up     18:25:40    => rtup
+static1  Static   pre      up     18:25:40    
+device1  Device   master   up     18:25:40    
+direct1  Direct   igptable up     18:25:40    
+bird> [K

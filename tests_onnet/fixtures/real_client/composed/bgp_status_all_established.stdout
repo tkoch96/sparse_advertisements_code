@@ -1,0 +1,50 @@
+BIRD 1.6.8 ready.
+bird> show protocols
+bird>       name     proto    table    state  since       info
+amsterdam01 BGP      rtup     up     2024-05-23  Established   
+clemson01 BGP      rtup     up     2024-05-23  Established   
+gatech01 BGP      rtup     up     2024-05-23  Established   
+grnet01  BGP      rtup     up     2024-05-23  Established   
+neu01    BGP      rtup     up     2024-05-23  Established   
+saopaulo01 BGP      rtup     up     2024-05-23  Established   
+seattle01 BGP      rtup     up     2024-05-23  Established   
+ufmg01   BGP      rtup     up     2024-05-23  Established   
+utah01   BGP      rtup     up     2024-05-23  Established   
+vtramsterdam BGP      rtup     up     2024-05-23  Established   
+vtratlanta BGP      rtup     up     2024-05-23  Established   
+vtrbangalore BGP      rtup     up     2024-05-23  Established   
+vtrchicago BGP      rtup     up     2024-05-23  Established   
+vtrdallas BGP      rtup     up     2024-05-23  Established   
+vtrdelhi BGP      rtup     up     2024-05-23  Established   
+vtrfrankfurt BGP      rtup     up     2024-05-23  Established   
+vtrhonolulu BGP      rtup     up     2024-05-23  Established   
+vtrjohannesburg BGP      rtup     up     2024-05-23  Established   
+vtrlondon BGP      rtup     up     2024-05-23  Established   
+vtrlosangelas BGP      rtup     up     2024-05-23  Established   
+vtrmadrid BGP      rtup     up     2024-05-23  Established   
+vtrmanchester BGP      rtup     up     2024-05-23  Established   
+vtrmelbourne BGP      rtup     up     2024-05-23  Established   
+vtrmexico BGP      rtup     up     2024-05-23  Established   
+vtrmiami BGP      rtup     up     2024-05-23  Established   
+vtrmumbai BGP      rtup     up     2024-05-23  Established   
+vtrnewyork BGP      rtup     up     2024-05-23  Established   
+vtrosaka BGP      rtup     up     2024-05-23  Established   
+vtrparis BGP      rtup     up     2024-05-23  Established   
+vtrsantiago BGP      rtup     up     2024-05-23  Established   
+vtrsaopaulo BGP      rtup     up     2024-05-23  Established   
+vtrseattle BGP      rtup     up     2024-05-23  Established   
+vtrseoul BGP      rtup     up     2024-05-23  Established   
+vtrsilicon BGP      rtup     up     2024-05-23  Established   
+vtrsingapore BGP      rtup     up     2024-05-23  Established   
+vtrstockholm BGP      rtup     up     2024-05-23  Established   
+vtrsydney BGP      rtup     up     2024-05-23  Established   
+vtrtelaviv BGP      rtup     up     2024-05-23  Established   
+vtrtokyo BGP      rtup     up     2024-05-23  Established   
+vtrtoronto BGP      rtup     up     2024-05-23  Established   
+vtrwarsaw BGP      rtup     up     2024-05-23  Established   
+wisc01   BGP      rtup     up     2024-05-23  Established   
+kernel1  Kernel   rtup     up     2024-05-23  
+static1  Static   rtup     up     2024-05-23  
+device1  Device   master   up     2024-05-23  
+direct1  Direct   igptable up     2024-05-23  
+bird>       

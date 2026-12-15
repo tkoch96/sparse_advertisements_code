@@ -1,0 +1,5 @@
+BIRD 1.6.8 ready.
+bird> configure "@CLIENT@/configs/bird/bird.conf"
+bird> [KReading configuration from @CLIENT@/configs/bird/bird.conf
+Reconfigured
+bird> [K

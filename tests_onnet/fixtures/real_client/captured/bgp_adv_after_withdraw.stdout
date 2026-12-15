@@ -1,0 +1,10 @@
+BIRD 1.6.8 ready.
+bird> show route export vtrmiami all
+bird>       184.164.238.0/24   unreachable [static1 18:25:41] * (200)
+	Type: static unicast univ
+	BGP.origin: IGP
+	BGP.as_path: 
+	BGP.next_hop: 100.87.128.5
+	BGP.local_pref: 100
+	BGP.community: (20473,6000)
+bird>       
