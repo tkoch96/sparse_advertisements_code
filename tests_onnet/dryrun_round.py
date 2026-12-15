@@ -112,7 +112,10 @@ except BaseException as e:
 	rti, edits = {}, []
 rows = {'right': 0, 'wrong': 0, 'unanswered': 0, 'no_route': 0}
 per_adv = []
+# what the testbed was really asked to announce: the realisable version of each advertisement
+announced_sets = dict(rw._realise_advs(list(enumerate(advs)))) if hasattr(rw, '_realise_advs') else dict(enumerate(advs))
 for i, a in enumerate(advs):
+	a = announced_sets[i]
 	r = {'right': 0, 'wrong': 0, 'unanswered': 0, 'no_route': 0}
 	got = rti.get(i, {})
 	for ug in real_dep['ugs']:

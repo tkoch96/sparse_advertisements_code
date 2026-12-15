@@ -1004,6 +1004,31 @@ class RealWorld_Measure_Wrapper:
 				filtered_advs.append((prefix_i, all_available_options))
 		return filtered_advs
 
+	def _realise_advs(self, advs):
+		r = getattr(self, '_realiser', False)
+		if r is False:
+			r = None
+			mode = (os.environ.get('SCULPTOR_ONNET_BACKEND') or '').strip().lower()
+			if mode in ('live', 'dryrun') or os.environ.get('SCULPTOR_ONNET_REALISABILITY'):
+				from onnet import communities as _cm
+				spec = _cm.spec_from_env(mode if mode in ('live', 'dryrun') else None)
+				if spec:
+					r = _cm.from_spec(spec, extra_popps=[(str(p[0]), str(p[1])) for p in self.popps])
+			self._realiser = r
+			self.rounded_advs = {'asked': 0, 'rounded': 0, 'ingresses_dropped': 0}
+		if r is None:
+			return advs
+		out = []
+		for prefix_i, popps in advs:
+			keep = set(r.realise([(str(p[0]), str(p[1])) for p in popps]))
+			new = [p for p in popps if (str(p[0]), str(p[1])) in keep]
+			self.rounded_advs['asked'] += 1
+			if len(new) != len(popps):
+				self.rounded_advs['rounded'] += 1
+				self.rounded_advs['ingresses_dropped'] += len(popps) - len(new)
+			out.append((prefix_i, new))
+		return out
+
 	def measure_advs(self, advs, **kwargs):
 		#### advs is a list of (prefix_i, integer) tuples, each integer tuple corresponds to a PoPP tuple
 		#### return prefix_i -> ug -> PoPP for all relevant UGs
@@ -1011,6 +1036,10 @@ class RealWorld_Measure_Wrapper:
 		self.check_load_ae()
 
 		self.check_update_deployment_upon_modify()
+		# [onnet] the testbed announces only realisable advertisements (community limit, unaddressable
+		# ingresses: onnet/communities.py). What is asked for is rounded HERE, the one entry point of
+		# every real-mode measurement, so what is announced, recorded and learned is the same set.
+		advs = self._realise_advs(advs)
 
 		routed_through_ingress = {}
 		self.calls_to_update_deployment = []

@@ -14,19 +14,28 @@ import os, sys, json, argparse
 
 
 def main(argv=None):
+	if (argv if argv is not None else sys.argv[1:])[:1] == ["run"]:
+		from onnet import run as _run
+		return _run.main((argv if argv is not None else sys.argv[1:])[1:])
 	ap = argparse.ArgumentParser(prog='python -m onnet', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	ap.add_argument('--dryrun', metavar='SANDBOX')
 	ap.add_argument('--config', metavar='FILE')
-	ap.add_argument('command', choices=['preflight', 'withdraw-all', 'deadman', 'announced', 'config', 'dryrun-build'])
+	ap.add_argument('command', choices=['preflight', 'withdraw-all', 'deadman', 'announced', 'config', 'dryrun-build', 'smoke-test', 'selftest', 'run'])
 	ap.add_argument('args', nargs='*')
 	ap.add_argument('--blanket', action='store_true')
 	ap.add_argument('--hours', type=float)
 	ap.add_argument('--world')
 	ap.add_argument('--set', action='append', default=[])
 	ap.add_argument('--json', action='store_true')
+	ap.add_argument('--hold-s', type=float, default=None, help='smoke-test: withdraw after this many seconds instead of waiting for Enter')
+	ap.add_argument('--quick', action='store_true', help='selftest: skip the long steps')
 	a = ap.parse_args(argv)
 
 	from onnet import config as _config
+	if a.command == 'selftest':
+		import subprocess
+		root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+		return subprocess.call([os.path.join(root, 'tests_onnet', 'selftest.sh')] + (['--quick'] if a.quick else []))
 	if a.command == 'dryrun-build':
 		from onnet.dryrun import sandbox as _sb
 		ov = {}
@@ -69,6 +78,41 @@ def main(argv=None):
 		out = {m: _wa.exported(cfg, m) for m, (dev, up) in sorted(st.items()) if up}
 		print(json.dumps({m: v for m, v in out.items() if v or v is None}, indent=1))
 		return 0
+	if a.command == 'smoke-test':
+		# one prefix at one site: announce, show what the client exports, wait, withdraw, show again
+		import time as _time
+		from onnet import withdraw_all as _wa, netguard as _ng
+		_ng.require('smoke-test (announces one prefix at one site)')
+		if not a.args:
+			print("usage: python -m onnet smoke-test <mux> [prefix] [--hold-s SECONDS]"); return 2
+		mux = a.args[0]
+		prefix = a.args[1] if len(a.args) > 1 else (cfg['peering']['prefixes_v4'] or [None])[0]
+		if prefix is None or prefix not in _wa.our_prefixes(cfg):
+			print("{} is not one of the experiment's prefixes ({})".format(prefix, sorted(_wa.our_prefixes(cfg)))); return 2
+		st = _wa.client_status(cfg)
+		if not st.get(mux, (None, False))[1]:
+			print("the tunnel to {} is not up (up: {})".format(mux, sorted(m for m, v in st.items() if v[1]))); return 2
+		peering = os.path.join(cfg['paths']['peering_client'], 'peering')
+		t = cfg['peering']['cmd_timeout_s']
+		seen = gone = False
+		try:
+			rc, out, err = _wa._run(['sudo', '-n', peering, 'prefix', 'announce', '-m', mux, prefix], t)
+			print("announce {} at {}: {}".format(prefix, mux, 'ok' if rc == 0 else 'FAILED (exit {}) {}'.format(rc, (err or out).strip()[:300])), flush=True)
+			exp = _wa.exported(cfg, mux)
+			seen = bool(exp) and prefix in exp
+			print("the client exports at {}: {}".format(mux, exp), flush=True)
+			if a.hold_s is None:
+				input("Check {} at a looking glass now. Press Enter to withdraw. ".format(prefix))
+			else:
+				_time.sleep(a.hold_s)
+		finally:
+			rc, out, err = _wa._run(['sudo', '-n', peering, 'prefix', 'withdraw', '-m', mux, prefix], t)
+			print("withdraw {} at {}: {}".format(prefix, mux, 'ok' if rc == 0 else 'FAILED (exit {}) {}'.format(rc, (err or out).strip()[:300])), flush=True)
+			exp = _wa.exported(cfg, mux)
+			gone = exp is not None and prefix not in exp
+			print("the client exports at {}: {}".format(mux, exp), flush=True)
+		print("smoke-test: {}".format('PASS' if seen and gone else 'FAIL (announced seen: {}, gone after withdraw: {})'.format(seen, gone)))
+		return 0 if seen and gone else 1
 	if a.command == 'deadman':
 		from onnet import deadman as _dm
 		sub = a.args[0] if a.args else 'status'

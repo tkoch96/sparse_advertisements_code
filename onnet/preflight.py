@@ -92,6 +92,11 @@ def run(cfg, skip=()):
 					'expires {} (in {:.1f} days; need {})'.format(na.strftime('%Y-%m-%d'), days, CERT_MARGIN_DAYS)
 			return True, 'valid until {} ({:.0f} days)'.format(na.strftime('%Y-%m-%d'), days)
 		return f
+	def c_sudo():
+		# every client, tcpdump and scamper call is `sudo <cmd>` with no terminal: a password prompt would hang the round
+		r = subprocess.run(['sudo', '-n', 'true'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+		return r.returncode == 0, 'sudo -n true: exit {} {}'.format(r.returncode, r.stderr.decode(errors='replace').strip()[:120])
+	_check(rows, 'sudo works without a password', c_sudo)
 	_check(rows, 'PEERING client certificate valid', c_cert('client_cert', 'client'))
 	_check(rows, 'PEERING CA certificate valid', c_cert('ca_cert', 'CA'))
 	_check(rows, 'PEERING client key present', lambda: (os.path.exists(_config.client_file(cfg, 'client_key')), _config.client_file(cfg, 'client_key')))
@@ -190,6 +195,27 @@ def run(cfg, skip=()):
 				extra += ', {:,} per day under the daily spending limit of {:,}'.format(int((float(day_cap) - float(spent or 0)) // max(per_adv, 1)), int(float(day_cap)))
 		return ok, 'key accepted by {}; balance {:,} credits (need {:,}); spent in the past day: {}{}'.format(at['server'], bal, at['min_credit_balance'], spent, extra)
 	_check(rows, 'RIPE Atlas key valid and credits sufficient', c_atlas)
+
+	def c_atlas_quota():
+		# static: what one measurement round asks of Atlas, against the account limits in the config
+		import math
+		n_probes = _n_probes(cfg)
+		if not n_probes:
+			return False, 'no probes in deployment.probe_snapshot: cannot size the run'
+		chunks = int(math.ceil(n_probes / 1000.0))               # Atlas: at most 1000 probes per measurement
+		n_pref = max(1, len(cfg['peering']['prefixes_v4']))
+		conc = n_pref * chunks
+		per_adv = n_probes * int(at['credits_per_traceroute'])
+		n_adv = int(at['expected_advertisements'])
+		day_results = int(at['daily_results_limit']) // n_probes
+		day_credits = 1000000 // max(per_adv, 1)
+		per_day = max(1, min(day_results, day_credits))
+		ok = conc <= int(at['max_concurrent_measurements']) and per_day >= 1
+		return ok, ('one round = {} prefixes x {} measurement(s) of <= 1000 probes = {} concurrent measurements (limit {}); '
+			'a run of {:,} advertisements (atlas.expected_advertisements) costs about {:,} credits and, at {} advertisements per day '
+			'({:,} results/day and 1,000,000 credits/day), takes at least {} days of quota').format(n_pref, chunks, conc,
+			at['max_concurrent_measurements'], n_adv, n_adv * per_adv, per_day, int(at['daily_results_limit']), int(math.ceil(n_adv / float(per_day))))
+	_check(rows, 'RIPE Atlas quotas fit one round; cost of a full run', c_atlas_quota)
 
 	def c_snapshot():
 		fn = cfg['deployment']['probe_snapshot']

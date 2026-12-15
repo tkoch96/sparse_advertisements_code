@@ -218,6 +218,8 @@ def tool_sudo(argv):
 	if not a:
 		return blocked('sudo', argv, 'no command')
 	cmd = a[0]
+	if cmd == 'true' and len(a) == 1:
+		return 0                      # `sudo -n true`: the preflight asks whether sudo needs a password
 	m = meta()
 	fakebin = m['fakebin']
 	if os.path.isabs(cmd):

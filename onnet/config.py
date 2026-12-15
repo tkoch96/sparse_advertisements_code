@@ -34,6 +34,7 @@ DEFAULTS = {
 	'atlas': {
 		'api_key_env': 'RIPE_ATLAS_API_KEY', 'api_key_file': '', 'server': 'atlas.ripe.net',
 		'daily_traceroute_cap': 15000, 'min_credit_balance': 1000000, 'credits_per_traceroute': 40,
+		'max_concurrent_measurements': 100, 'daily_results_limit': 100000, 'expected_advertisements': 750,
 		'create_max_waits': 2, 'create_wait_s': 3600, 'max_wait_s': 720, 'poll_s': 30,
 	},
 	'deployment': {'probe_snapshot': ''},
