@@ -1,0 +1,59 @@
+# Configuration of SCULPTOR's on-Internet path (PEERING + RIPE Atlas + pinger).
+#
+# Copy to onnet/live_config.toml (untracked) and fill in. Nothing secret goes in this file: the
+# RIPE Atlas key is read from the environment variable named below (or from a mode-600 file).
+# A dry run derives its own configuration from this one: same keys, paths replaced by the sandbox.
+# Check it with:  python -m onnet config   and   python -m onnet preflight
+
+[paths]
+peering_measurements    = "~/onnet/peering_measurements"     # git checkout (branch onnet-dryrun)
+resilient_advertisement = "~/onnet/Resilient_Advertisement"  # git checkout (branch onnet-dryrun)
+state_dir               = "~/onnet/pm_state"                  # data/ cache/ tmp/ of peering_measurements; not in git
+peering_client          = "~/peering_measurements/client"     # PEERING client checkout: peering, certs/, prefixes.txt
+pinger_bin              = "~/pinger/target/release/pinger"
+
+[peering]
+client_cert = "certs/client.crt"       # relative to peering_client
+client_key  = "certs/client.key"
+ca_cert     = "certs/ca.crt"
+# the /24s PEERING allocated to the experiment: must all be in <peering_client>/prefixes.txt
+prefixes_v4 = ["184.164.238.0/24", "184.164.239.0/24", "184.164.240.0/24", "184.164.241.0/24", "184.164.242.0/24",
+               "184.164.243.0/24", "184.164.246.0/24", "184.164.247.0/24", "184.164.234.0/24", "184.164.235.0/24"]
+prefixes_v6 = []
+# the sites of the experiment (mux names); their tunnels and BGP sessions must be up
+muxes = ["vtramsterdam", "vtrlondon", "vtrmiami"]
+# PEERING filters ALL communities of an announcement that carries more than its limit (the client's
+# usage text says 20). SCULPTOR's per-peer announcements need more: ask PEERING for the limit of
+# your experiment and put the approved number here. An announcement above it is refused locally.
+max_communities = 20
+large_communities_allowed = false      # large communities (peers with 32-bit ASNs) need PEERING's approval
+rfd_wait_prefix_s   = 3600             # at most one announcement per prefix per hour (route-flap damping)
+rfd_wait_as_s       = 2700
+min_reannounce_s    = 600              # PEERING acceptable use: never re-announce a prefix faster than this
+route_convergence_s = 30
+propagate_s         = 60
+cmd_timeout_s       = 120
+
+[probing]
+pinger_rate_pps = 1000
+pinger_rounds   = 30
+
+[atlas]
+api_key_env  = "RIPE_ATLAS_API_KEY"    # name of the environment variable that holds the key
+api_key_file = ""                      # or a mode-600 file whose first line is the key (never in git)
+server       = "atlas.ripe.net"
+daily_traceroute_cap   = 15000
+min_credit_balance     = 1000000       # preflight fails below this
+credits_per_traceroute = 40            # estimate, used for planning only
+create_max_waits = 2                   # waits of create_wait_s when Atlas refuses to start measurements
+create_wait_s    = 3600
+max_wait_s       = 720
+poll_s           = 30
+
+[deployment]
+probe_snapshot = "~/onnet/pm_state/cache/active_probes.json"   # RIPE's daily probe archive (ftp.ripe.net/ripe/atlas/probes/archive)
+
+[safety]
+deadman_hours    = 3.0                 # a system timer withdraws everything unless the run pushes it back
+min_free_disk_gb = 20
+robust_rounds    = true                # false: the fixed 2024 round instead of the bounded-retry runner

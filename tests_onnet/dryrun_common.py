@@ -1,0 +1,22 @@
+"""Shared by the dry-run drivers in tests_onnet/."""
+import os, glob, pickle
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def pin_sites(n_sites, seed):
+	"""The site draw of 'actual-N' depends on the machine (NumPy stream x candidate order): pin the
+	sites to those of the cached deployment for this seed, so every backend and every machine runs
+	the same deployment. Sets SCULPTOR_POPS; returns the cache file used (or None)."""
+	if os.environ.get('SCULPTOR_POPS'):
+		return None
+	for fn in sorted(glob.glob(os.path.join(ROOT, 'cache', 'deployments', 'actual_deployment_cache_*_seed{}.pkl'.format(seed)))):
+		codes = os.path.basename(fn)[len('actual_deployment_cache_'):].split('_seed')[0].split('-')
+		if len(codes) != n_sites or 'apnic' in fn or 'ripe' in fn:
+			continue
+		dep = pickle.load(open(fn, 'rb'))
+		pops = sorted(set(p[0] for p in dep['popps']))
+		if len(pops) == n_sites:
+			os.environ['SCULPTOR_POPS'] = ",".join(pops)
+			return fn
+	return None

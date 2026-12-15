@@ -17,7 +17,13 @@ Backends (deployment['measurement_backend'], else SCULPTOR_MEASUREMENT_BACKEND, 
             through core.realworld_measure_wrapper.RealWorld_Measure_Wrapper.measure_advs bound to
             core.fake_testbed (traceroutes / pinger rendered, parsed by the real parser, virtual clock
             charged). The wrapper never builds the true-priority lookup structures in this mode.
-  live      resolves, and raises Live_Backend_Not_Available.
+  dryrun    as the shim, but the measurement wrapper is bound to the REAL testbed code
+            (peering_measurements, the Atlas wrapper) through onnet/backend.py, with every external
+            effect faked at the process / HTTP boundary (onnet/dryrun) and the true routing taken
+            from the same testbed world file the shim uses. Only inside onnet/dryrun/isolate.sh.
+  live      an emulated deployment cannot be measured live (its routing truth is invented): raises
+            Live_Backend_Not_Available. Live runs use real-mode deployments (actual_*_prototype)
+            through onnet/backend.py, which has its own gate (docs/onnet/LIVE_RUNBOOK.md).
 
 Knowledge layer: an exact-hit cache per advertised ingress set, shared by every solver object of
 the process (SCULPTOR, PAINTER, AnyOpt, evaluation). Only un-cached columns reach the backend.
@@ -34,7 +40,9 @@ Accounting: every request is tagged (who, tag) by the innermost `with tag(...)` 
 import os, sys, json, time, pickle, atexit, contextlib, shutil, random as _pyrandom
 import numpy as np
 
-BACKENDS = ('emulator', 'shim', 'live')
+BACKENDS = ('emulator', 'shim', 'dryrun', 'live')
+TESTBED_BACKENDS = ('shim', 'dryrun')      # answers come from a testbed through the measurement wrapper
+DPSIZE_PREFIXES = ('shim-', 'dryrun-', 'live-')
 TAGS = ('setup_capacities', 'training_measurement', 'true_objective_logging', 'training_other',
 	'strategy_scoring', 'evaluation', 'failure_evaluation', 'untagged')
 LEGACY_ENV = 'SCULPTOR_ONNET_LEGACY_REAL_PATH'
@@ -74,8 +82,9 @@ def resolve_backend(dpsize=None, deployment=None):
 			raise ValueError("SCULPTOR_MEASUREMENT_BACKEND must be one of {}, got {!r}".format(BACKENDS, env))
 		return env
 	d = str(dpsize if dpsize is not None else (deployment or {}).get('dpsize', ''))
-	if d.startswith('shim-'):
-		return 'shim'
+	for pre in DPSIZE_PREFIXES:
+		if d.startswith(pre):
+			return pre[:-1]
 	if d in _LIVE_DPSIZES:
 		return 'live'
 	return 'emulator'
@@ -84,13 +93,29 @@ def resolve_backend(dpsize=None, deployment=None):
 def split_dpsize(problem_size):
 	"""'shim-actual-N' -> ('actual-N', True); anything else -> (problem_size, False)."""
 	p = str(problem_size)
-	if p.startswith('shim-'):
-		return p[len('shim-'):], True
+	for pre in DPSIZE_PREFIXES:          # 'dryrun-actual-N' / 'live-actual-N' name the same deployment
+		if p.startswith(pre):
+			return p[len(pre):], True
 	return p, False
 
 
+def is_testbed_backend(backend):
+	return backend in TESTBED_BACKENDS
+
+
+def onnet_real_backend():
+	"""'live' / 'dryrun' when the real testbed stack is selected (SCULPTOR_ONNET_BACKEND), else None."""
+	m = (os.environ.get('SCULPTOR_ONNET_BACKEND') or '').strip().lower()
+	return m if m in ('live', 'dryrun') else None
+
+
+_LIVE_MSG = ("measurement backend 'live' cannot be used with an emulated deployment (its routing truth is invented; "
+	"announcing it on PEERING would measure something else). Dry-run it ('dryrun-actual-N' inside onnet/dryrun/isolate.sh), "
+	"or run a real-mode deployment (actual_*_prototype) with SCULPTOR_ONNET_BACKEND=live: docs/onnet/LIVE_RUNBOOK.md.")
+
+
 def seam_wanted(backend, shim_dpsize=False):
-	if backend == 'shim':
+	if backend in TESTBED_BACKENDS:
 		return True
 	if backend == 'emulator':
 		return os.environ.get('SCULPTOR_SEAM_EMULATOR', '0') == '1' or shim_dpsize
@@ -115,7 +140,7 @@ def apply_repro_seeding(backend):
 	emulator runs; SCULPTOR_SEAM_SEED=off disables it. Returns the worker seed or None."""
 	raw = os.environ.get('SCULPTOR_SEAM_SEED')
 	if raw is None:
-		raw = '7' if backend == 'shim' else 'off'
+		raw = '7' if backend in TESTBED_BACKENDS else 'off'
 	if str(raw).lower() in ('off', 'none', '', 'no'):
 		return None
 	seed = int(raw)
@@ -157,7 +182,7 @@ def stamp_deployment(deployment, requested_dpsize, shim_dpsize=False):
 		# charged here, and under the shim the deployment is finished from what was MEASURED.
 		with tag('setup_capacities', who='setup'):
 			learner.learn_sets([list(deployment['popps'])])
-		if backend == 'shim':
+		if backend in TESTBED_BACKENDS:
 			deployment = learner.finish_setup_from_measured_anycast(deployment)
 	finally:
 		np.random.set_state(np_state)
@@ -207,8 +232,7 @@ def get_learner(deployment, create=False, is_worker=False):
 		# pickle): honour the environment
 		backend = resolve_backend(deployment=deployment)
 		if backend == 'live':
-			raise Live_Backend_Not_Available("measurement backend 'live' (PEERING + RIPE Atlas) is not available: "
-				"the adapter is not written (ONNET_UNIFY_PLAN.md step 12). Use 'shim' or 'emulator'.")
+			raise Live_Backend_Not_Available(_LIVE_MSG)
 		if not seam_wanted(backend):
 			return None
 		deployment['measurement_backend'] = backend
@@ -216,8 +240,7 @@ def get_learner(deployment, create=False, is_worker=False):
 		apply_repro_seeding(backend)
 		create = True
 	if backend == 'live':
-		raise Live_Backend_Not_Available("measurement backend 'live' (PEERING + RIPE Atlas) is not available: "
-			"the adapter is not written (ONNET_UNIFY_PLAN.md step 12). Use 'shim' or 'emulator'.")
+		raise Live_Backend_Not_Available(_LIVE_MSG)
 	lr = _LEARNERS.get(seam_dir)
 	if lr is None or lr.backend != backend:
 		lr = _LEARNERS[seam_dir] = Preference_Learner(seam_dir, backend, deployment, create=create, is_worker=is_worker)
@@ -301,7 +324,7 @@ class Preference_Learner:
 		meta = {'ugs': ugs, 'popps': popps, 'backend': self.backend, 'dpsize': dep.get('dpsize')}
 		prios = dep.get('whole_deployment_ingress_priorities') or dep.get('ingress_priorities')
 		perfs = dep['whole_deployment_ug_perfs']
-		if self.backend == 'shim':
+		if self.backend in TESTBED_BACKENDS:
 			if prios is None:
 				raise RuntimeError("[onnet seam] the shim needs an emulated deployment (with ingress_priorities) to build its testbed world")
 			if dep.get('ug_to_ip') is None:
@@ -356,7 +379,7 @@ class Preference_Learner:
 		self.world_ugs, self.world_popps = meta['ugs'], meta['popps']
 		self.tb_dir = meta.get('tb_dir')
 		self._index()
-		if self.is_owner and self.backend == 'shim':
+		if self.is_owner and self.backend in TESTBED_BACKENDS:
 			d = pickle.load(open(os.path.join(self.seam_dir, 'driver_only.pkl'), 'rb'))
 			self._real_ugs, self._real_popps, self._P, self._L = d['real_ugs'], d['real_popps'], d['P'], d['L']
 			self.tb_config = d.get('config', {})
@@ -466,7 +489,7 @@ class Preference_Learner:
 			missing = [k for k in missing if k not in self.cache]
 		if not missing:
 			return
-		if self.backend == 'shim':
+		if self.backend in TESTBED_BACKENDS:
 			raise Worker_Learn_Miss("[onnet seam] process {} (worker {}; the seam is owned by pid {}) needs {} advertisement(s) "
 				"that were never learned. Only the driver measures: it must learn (or prefetch) an advertisement before a "
 				"worker or a forked strategy subprocess evaluates it. First missing: {} ingresses.".format(
@@ -505,7 +528,7 @@ class Preference_Learner:
 	def column(self, sas, active_inds, ugs):
 		"""{ug: winning ingress} for one non-trivial column, in the order of `ugs`, or None when the
 		caller should compute it with the emulator's own loop (emulator backend)."""
-		if self.backend != 'shim':
+		if self.backend not in TESTBED_BACKENDS:
 			return None
 		pm = self._pmap(sas)
 		key = tuple(sorted(pm[i] for i in active_inds))
@@ -592,6 +615,13 @@ class Preference_Learner:
 
 	# ---- shim backend ---------------------------------------------------------------------
 	def _get_rw(self):
+		if self._rw is None and self.backend == 'dryrun':
+			# the REAL testbed code (peering_measurements + Atlas wrapper) behind the same measurement
+			# wrapper; onnet/backend.py refuses to load outside the dry run's network namespace
+			from onnet.dryrun import seam as _dry_seam
+			self._rw, self._world = _dry_seam.attach(self)
+			self._real_ug_index = {ug: i for i, ug in enumerate(self._real_ugs)}
+			self._real_popp_index = {p: i for i, p in enumerate(self._real_popps)}
 		if self._rw is None:
 			from core import fake_testbed as _ft
 			os.environ[_ft.FLAG] = '1'
@@ -744,7 +774,7 @@ class Preference_Learner:
 			'distinct_advertisements_by_who': {w: len(s) for w, s in sorted(self.unique_by_who.items())},
 			'distinct_advertisements': len(self.cache), 'checks': dict(self.checks),
 			'wall_s': round(time.time() - self.t_created, 1)}
-		if self.backend == 'shim' and self._world is not None:
+		if self.backend in TESTBED_BACKENDS and self._world is not None:
 			try:
 				self._world.clock.mark_compute()
 				self._world.clock.save()

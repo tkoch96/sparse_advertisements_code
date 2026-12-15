@@ -1068,7 +1068,7 @@ class Optimal_Adv_Wrapper:
 				self.seam_dir = self._seam.seam_dir
 		else:
 			# the 2024 real-mode path: only reachable on purpose
-			if not (_lp.legacy_real_path() or os.environ.get('SCULPTOR_FAKE_TESTBED', '0') == '1'):
+			if not (_lp.legacy_real_path() or os.environ.get('SCULPTOR_FAKE_TESTBED', '0') == '1' or _lp.onnet_real_backend()):
 				raise _lp.Live_Backend_Not_Available("deployment {!r} is a real-mode (simulated=False) one: measurement backend "
 					"'live' is not available (the PEERING / RIPE Atlas adapter is not written). Set {}=1 to run the "
 					"old 2024 real-mode code path on purpose.".format(deployment.get('dpsize'), _lp.LEGACY_ENV))
@@ -1218,7 +1218,7 @@ class Optimal_Adv_Wrapper:
 		except AttributeError:
 			pass
 
-		if self.simulated and self.measurement_backend == 'shim':
+		if self.simulated and _lp.is_testbed_backend(self.measurement_backend):
 			# [onnet seam] the shim learns routing through the testbed: the lookup structures over the
 			# true priorities are deliberately NOT built, so nothing can read them by accident
 			# (core/frozen_prefix.py falls back to calculate_ground_truth_ingress when they are absent)

@@ -41,10 +41,15 @@ if FAKE_TESTBED:
 	_now = _ft.vtime
 	_sleep = _ft.vsleep
 else:
-	from peering_measurements.advertisement_experiments import Advertisement_Experiments
-	from Resilient_Advertisement.start_measurement import Ilgar_Prober
-	_now = time.time
-	_sleep = time.sleep
+	# [onnet] the real testbed stack, live or dry run, comes through onnet/backend.py: it locates
+	# peering_measurements and the Atlas wrapper from the configuration and refuses to construct
+	# anything unless the live gate (or the dry run's isolation check) passes. Importing this module
+	# stays harmless; the two classes resolve when they are first instantiated.
+	from onnet import backend as _onnet_backend
+	Advertisement_Experiments = _onnet_backend.lazy('Advertisement_Experiments')
+	Ilgar_Prober = _onnet_backend.lazy('Ilgar_Prober')
+	_now = _onnet_backend.now
+	_sleep = _onnet_backend.sleep
 
 PROPAGATE_TIME = 60#60*10
 
@@ -101,6 +106,7 @@ class Advertisement_Experiments_Wrapper:
 		if FAKE_TESTBED:
 			self.rau = _ft.Fake_RIPE_Atlas_Utilities(deployment_info['dpsize'])
 		else:
+			_onnet_backend.prepare()     # [onnet] configuration + gate (live confirmation / dry-run isolation) first
 			self.rau = RIPE_Atlas_Utilities(deployment_info['dpsize'])
 
 		## Tracks whether each RIPE Atlas probe has at least one measurement that day
@@ -1495,6 +1501,9 @@ class RIPE_Atlas_Utilities:
 			probes_fn = 'active_probes_20240331.json'
 		elif self.deployment_of_interest == 'actual_third_prototype':
 			probes_fn = 'active_probes_20240426.json'
+		elif os.environ.get('SCULPTOR_ONNET_PROBE_SNAPSHOT'):
+			# [onnet] deployment.probe_snapshot of the on-Internet configuration (absolute path)
+			probes_fn = os.environ['SCULPTOR_ONNET_PROBE_SNAPSHOT']
 		else:
 			# [onnet] was an UnboundLocalError two lines below (e.g. for actual_first_prototype)
 			raise ValueError("No RIPE Atlas probe snapshot is configured for deployment {!r}".format(self.deployment_of_interest))

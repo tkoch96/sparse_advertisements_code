@@ -153,3 +153,8 @@ figures/integration_tests/
 !experiments/actual_deployment_figures/cache/
 !experiments/actual_deployment_figures/runs/
 !experiments/actual_deployment_figures/figures/
+onnet/live_config.toml
+*.pem
+*.key
+atlas_key*
+atlas_test_key

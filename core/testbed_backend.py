@@ -65,6 +65,10 @@ def default_durations():
 class TestbedError(Exception):
 	"""An operation failed and the caller may retry."""
 
+class TestbedRefused(TestbedError):
+	"""The operation is refused for a reason a retry cannot change (a policy limit, an unknown
+	site): the runner gives up on it at once."""
+
 class TestbedTimeout(TestbedError):
 	"""An operation did not answer within its deadline."""
 
@@ -161,6 +165,8 @@ class Robust_Round_Runner:
 				credit_waits += 1
 				self.stats['credit_waits'] += 1
 				self.p.sleep(self.d['credit_wait_s'], 'credit_wait')
+			except TestbedRefused:
+				raise
 			except TestbedError:
 				if attempt >= self.d['max_retries']:
 					raise
