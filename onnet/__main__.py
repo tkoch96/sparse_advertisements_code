@@ -45,6 +45,8 @@ def main(argv=None):
 		import onnet.withdraw_all, onnet.preflight, onnet.deadman
 		_clock.install(_sb.vclock())
 	else:
+		from onnet import netguard as _ng
+		_ng.require('python -m onnet {} against the real testbed'.format(a.command), 'operator')
 		if a.config:
 			os.environ[_config.CONFIG_ENV] = os.path.abspath(a.config)
 		cfg = _config.load()

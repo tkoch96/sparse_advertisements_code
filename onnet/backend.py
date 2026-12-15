@@ -78,6 +78,11 @@ def sleep(seconds, category=None):
 
 
 def prepare(run_preflight=True):
+	from onnet import netguard as _ng
+	try:
+		_ng.require('starting the on-Internet backend')
+	except _ng.Network_Guard_Refused as e:
+		raise Live_Refused(str(e))
 	"""Select the mode, load the configuration, pass the gates, make the measurement stack
 	importable. Idempotent. Everything that touches PEERING or Atlas goes through here first."""
 	if _STATE['prepared']:

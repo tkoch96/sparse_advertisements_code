@@ -39,7 +39,8 @@ def test_del_ug_perf_last_perf_deletes_ug(tmp_path):
 	assert ug not in aew.ug_perfs
 
 
-def test_first_prototype_has_no_probe_file():
+def test_first_prototype_has_no_probe_file(monkeypatch):
+	monkeypatch.delenv('SCULPTOR_ONNET_PROBE_SNAPSHOT', raising=False)
 	"""Original: UnboundLocalError on probes_fn. Fixed copy: explicit ValueError."""
 	from core.realworld_measure_wrapper import RIPE_Atlas_Utilities
 	with pytest.raises(ValueError):

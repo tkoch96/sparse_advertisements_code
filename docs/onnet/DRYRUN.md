@@ -102,3 +102,79 @@ meant to reach) and `testbed_round_journal.json`.
   everything.
 * The pinger's default run in a dry run of SCULPTOR uses fewer rounds than live to keep the tcpdump
   logs small (`probing.pinger_rounds`); the single-round demonstration uses the live value (30).
+
+## Round 2 checklist
+
+| # | Item | State |
+|---|------|-------|
+| 1 | Formats verified against real artefacts (Atlas, BIRD / client) | done (`25f4a28`) |
+| 2 | Real binaries inside the namespace (`docs/onnet/REALBIN.md`) | done (`25f4a28`) |
+| 3 | Community limit: Vultr model, minimiser, one realisability model for all backends | done (`6d742fb`) |
+| 4 | Equivalence emulator / shim / dry run with realisability | see "Equivalence" below |
+| 5 | Prototype deployments in dry run, 2024 replay | see below |
+| 6 | Full paper-table pipeline in dry run | see below |
+| 7 | Operator commands by hand, `selftest` | see below |
+| 8 | Kill and resume at SCULPTOR level, Atlas daily quota | see below |
+| 9 | First-contact hazards | see below |
+| 10 | Runbook: only what needs the operator or PEERING | see `LIVE_RUNBOOK.md` |
+
+## Incident 2026-12-15: one real scamper run outside the namespace
+
+**What ran.** At 21:40:03 UTC a deployment-loading script (`get_random_deployment('actual_third_prototype')`)
+was started outside `onnet/dryrun/isolate.sh`. Loading a 2024 prototype deployment is not a file
+read: `core/deployment_setup.py: cluster_actual_users_actual_deployment` calls
+`peering_measurements.helpers.measure_latency_ips`, which executed
+`sudo scamper -c 'ping -c 5'` to 1,048 client addresses (about 5 s) from the machine's own
+address. No PEERING interface, tunnel or BGP session existed; nothing was announced; no Atlas call.
+It then cached a deployment with 110 user groups removed on the strength of those pings
+(`cache/deployments/actual_deployment_cache_ripe_atl-chi-dal-lon-mad-mia-new-par-sao-sto.pkl`,
+deleted; nothing in the old checkout was written).
+
+**Why.** The isolation was a property of how runs were started, not of the code: anything started
+without `isolate.sh` had the real network and the real tools.
+
+**What changed.** `onnet/netguard.py` is a single guard used by all three repositories. It passes only
+(a) inside the empty network namespace (`SCULPTOR_DRYRUN_ISOLATED=1` AND the process really has no
+interface but `lo` and no route), (b) in a confirmed live run (`SCULPTOR_LIVE_CONFIRM`), or (c) for
+operator-level actions only, with `SCULPTOR_ONNET_OPERATOR=I-AM-THE-OPERATOR-ON-THE-PEERING-BOX`.
+
+| Where | Level |
+|---|---|
+| import of `peering_measurements` (`config.py`, hence every module and script that imports it) | operator |
+| import of `Resilient_Advertisement/start_measurement.py`; every Atlas API read (`_get`) | operator |
+| `helpers.measure_latency_ips` (scamper) | active |
+| `Pinger_Wrapper.run` (pinger + tcpdump) | active |
+| `Deployment_Measure_Wrapper.advertise_to_peers` (every announce goes through it) | active |
+| `Deployment_Measure_Wrapper._call` (every client / ip command, including withdraw) | operator |
+| `Ilgar_Prober.start_traceroute_measurement` (Atlas creation) | active |
+| `onnet.backend.prepare` (the live / dry-run backend) | active |
+| `python -m onnet <command>` without `--dryrun` | operator |
+| `old_scripts/custom_ping.py` (raw sockets) | active |
+
+"active" = isolated namespace or live confirmation; "operator" additionally accepts the operator
+setting (so preflight and withdraw-all work on the real box before a run is confirmed).
+
+**Audit of every external call** (grep for subprocess / os.system / call( / check_output / Popen /
+requests / urlopen / Atlas requests / raw sockets in the three repositories):
+
+| File | What it runs | Guard |
+|---|---|---|
+| `peering_measurements/{helpers,pinger_wrapper,deployment_measure_wrapper,advertisement_experiments,generic_measurement_utils,measurement_cache,delete_table_rules}.py` | scamper, pinger, tcpdump, `peering`, `ip`, Atlas | import guard + the action guards above |
+| `peering_measurements/{get_next_hops,get_peers_from_routes,jiangchen_nsdi_experiments,painter_specific_advertisement_experiments}.py` | `ip route`, client, mkdir | import `config` first: import guard |
+| `peering_measurements/old_scripts/custom_ping.py` | raw-socket pings | guard added |
+| `peering_measurements/pull_ris_updates.py`, `Resilient_Advertisement/ip_lookup.py` | public HTTP downloads (RIS, RIR files); no probing, nothing imports them | none (not part of any run) |
+| `Resilient_Advertisement/start_measurement.py` | Atlas API | import guard + creation guard |
+| `core/deployment_setup.py:693` | `measure_latency_ips` at deployment LOAD (the incident) | guarded through helpers |
+| `core/realworld_measure_wrapper.py` | the testbed classes, resolved lazily by `onnet.backend` | `backend.prepare` |
+| `core/{optimal_adv_wrapper,realworld_measure_wrapper}.py`, `helpers/helpers.py` | `mkdir` | harmless |
+| `core/netsimplex.py` | `cc` (compiles the flow solver) | harmless |
+| `core/sparse_advertisements_v3.py`, `core/worker_comms.py`, `evaluations/*` | start local worker / evaluation Python processes, `mkdir`, `rm` of own files | harmless (children inherit the same guards) |
+| `onnet/{preflight,withdraw_all,deadman}.py`, `onnet/backend.py:293` | `birdc` / client status, withdraw, `systemd-run` | `python -m onnet` guard, `backend.prepare` |
+| `onnet/dryrun/*` | fakes, local world server, real binaries on loopback | `sandbox.assert_isolated` |
+
+**How to verify.** `tests_onnet/guard_refusal.sh` runs each guarded entry point OUTSIDE the
+namespace with a PATH that holds only decoys for sudo, scamper, tcpdump, pinger, peering, birdc, ip,
+curl (each would write a marker) and no confirmation settings: 12 cases, each must raise and leave no
+marker; one of them is the exact load that caused the incident, one spoofs
+`SCULPTOR_DRYRUN_ISOLATED=1` on the real network. Rule for all work on this code: every Python
+invocation goes through `onnet/dryrun/isolate.sh`.

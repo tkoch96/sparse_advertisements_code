@@ -148,9 +148,14 @@ def test_each_imperfection_shows_up_in_raw_results(tmp_path, cfg, check):
 
 
 def test_real_imports_untouched_without_flag():
-	"""With the flag unset the module asks for the two real testbed imports (absent here)."""
+	"""With the flag unset the module takes the real testbed stack from onnet/backend.py: importing is
+	harmless (nothing is located or constructed), instantiating outside the dry run / a confirmed live
+	run is refused."""
 	import subprocess
 	env = dict(os.environ); env.pop('SCULPTOR_FAKE_TESTBED', None)
-	r = subprocess.run([sys.executable, '-W', 'ignore', '-c', 'import core.realworld_measure_wrapper'],
+	for k in ('SCULPTOR_ONNET_BACKEND', 'SCULPTOR_LIVE_CONFIRM', 'SCULPTOR_DRYRUN_ISOLATED', 'SCULPTOR_ONNET_OPERATOR'):
+		env.pop(k, None)
+	r = subprocess.run([sys.executable, '-W', 'ignore', '-c', 'import core.realworld_measure_wrapper as r, sys\n'
+		'assert "peering_measurements" not in sys.modules\nr.Advertisement_Experiments()'],
 		cwd=H._ROOT, env=env, capture_output=True, text=True)
-	assert r.returncode != 0 and 'peering_measurements' in r.stderr
+	assert r.returncode != 0 and 'Live_Refused' in r.stderr, r.stderr[-600:]

@@ -50,6 +50,7 @@ DURATIONS = {
 	'retry_backoff_s':      (30,    "new policy: first retry delay, doubled per retry"),
 	'max_retries':          (3,     "new policy: retries per operation"),
 	'max_credit_waits':     (2,     "new policy: credit waits per advertisement before giving up"),
+	'max_daily_waits':      (2,     "new policy: a daily Atlas quota (credits or results per day) is waited out until the next UTC day, at most this many times per advertisement"),
 	'min_complete_frac':    (0.5,   "new policy: fraction of requested probes that must report for a measurement to count"),
 }
 
@@ -155,11 +156,18 @@ class Robust_Round_Runner:
 	def _retry(self, what, fn, on_credit=None):
 		delay = self.d['retry_backoff_s']
 		credit_waits = 0
+		daily_waits = 0
 		attempt = 0
 		while True:
 			try:
 				return fn()
-			except OutOfCredits:
+			except OutOfCredits as e:
+				if '[daily_limit]' in str(e) and daily_waits < self.d.get('max_daily_waits', 2):
+					# a per-day quota only comes back at 00:00 UTC: one long wait, not hourly retries
+					daily_waits += 1
+					self.stats['daily_waits'] = self.stats.get('daily_waits', 0) + 1
+					self.p.sleep(86400 - (self.p.now() % 86400) + 120, 'credit_wait')
+					continue
 				if credit_waits >= self.d['max_credit_waits']:
 					raise
 				credit_waits += 1
