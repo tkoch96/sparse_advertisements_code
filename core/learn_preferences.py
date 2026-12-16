@@ -140,7 +140,10 @@ def apply_repro_seeding(backend):
 	emulator runs; SCULPTOR_SEAM_SEED=off disables it. Returns the worker seed or None."""
 	raw = os.environ.get('SCULPTOR_SEAM_SEED')
 	if raw is None:
-		raw = '7' if backend in TESTBED_BACKENDS else 'off'
+		# called only for a deployment that has a seam. The emulator WITH a seam is the reference leg
+		# of a backend comparison: it takes the same default as the testbed backends (it used to be
+		# unseeded, so an "emulator vs dry run" table compared two different training trajectories)
+		raw = '7'
 	if str(raw).lower() in ('off', 'none', '', 'no'):
 		return None
 	seed = int(raw)
@@ -282,6 +285,11 @@ class Preference_Learner:
 		self._rw = None
 		self._world = None
 		self.t_created = time.time()
+		# what the settings fingerprint hashes of the deployment (names, volumes, latencies), kept small
+		try:
+			self._settings_deployment = {k: deployment[k] for k in ('ugs', 'popps', 'ug_to_vol', 'ug_perfs', 'dpsize', 'seam_requested_dpsize') if k in deployment}
+		except Exception:
+			self._settings_deployment = None
 		is_worker = is_worker or _in_ray_worker()
 		owner = None
 		if os.path.exists(self.owner_fn):
@@ -822,7 +830,12 @@ class Preference_Learner:
 				t[f] += r[f]
 		for t in by_tag.values():
 			t['testbed_hours'] = round(t['testbed_hours'], 3)
-		out = {'backend': self.backend, 'seam_dir': self.seam_dir, 'rows': rows, 'by_tag': by_tag, 'total': tot,
+		try:
+			_st, _fp = run_settings(self.backend, getattr(self, '_settings_deployment', None), self.realisability)
+		except Exception as e:
+			_st, _fp = {'error': repr(e)}, 'ERROR'
+		out = {'backend': self.backend, 'seam_dir': self.seam_dir, 'settings': _st, 'settings_fingerprint': _fp,
+			'rows': rows, 'by_tag': by_tag, 'total': tot,
 			'distinct_advertisements_by_who': {w: len(s) for w, s in sorted(self.unique_by_who.items())},
 			'distinct_advertisements': len(self.cache), 'checks': dict(self.checks),
 			'wall_s': round(time.time() - self.t_created, 1)}
@@ -872,6 +885,7 @@ class Preference_Learner:
 
 def format_report(rep):
 	lines = ['[seam] learn_preferences accounting, backend={} ({})'.format(rep['backend'], rep['seam_dir']),
+		'[seam] settings {} backend={} {}'.format(rep.get('settings_fingerprint', '?'), rep['backend'], json.dumps(rep.get('settings', {}), sort_keys=True, default=str)),
 		'[seam] {:<16s} {:<24s} {:>6s} {:>9s} {:>8s} {:>8s} {:>8s} {:>9s} {:>8s}'.format('who', 'tag', 'calls', 'requested',
 			'hits', 'deduced', 'measured', 'tb calls', 'tb hours')]
 	for r in rep['rows'] + [dict(rep['total'], who='TOTAL', tag='')]:
@@ -899,7 +913,7 @@ def write_all_reports(quiet=False):
 # ------------------------------------------------------------------------------------------
 # knobs shared by both backends
 # ------------------------------------------------------------------------------------------
-def true_objective_cadence(backend):
+def true_objective_cadence(backend, seam=False):
 	"""[onnet seam] Q1. SCULPTOR_TRUE_OBJ_CADENCE: how often training computes the TRUE objective of
 	the current advertisement (the convergence metrics, and the catchments that steer the
 	resilience-gradient sampling). Returns None (every iteration, the pre-seam behaviour), an int k
@@ -907,11 +921,74 @@ def true_objective_cadence(backend):
 	current advertisement). Unset: None for the emulator, 'gate' for shim / live."""
 	raw = (os.environ.get('SCULPTOR_TRUE_OBJ_CADENCE') or '').strip().lower()
 	if raw == '':
-		return None if backend == 'emulator' else 'gate'
+		# seam=True: an emulator run with a seam (the reference leg of a comparison) behaves as the
+		# testbed backends do; the plain emulator keeps the pre-seam behaviour
+		return None if (backend == 'emulator' and not seam) else 'gate'
 	if raw in ('gate', 'gate-only', 'gate_only', 'probe'):
 		return 'gate'
 	k = int(raw)
 	return None if k <= 1 else k
+
+
+def belief_memo_default(seam):
+	"""SCULPTOR_BELIEF_MEMO unset: on for the plain emulator (as before), OFF for any run with a seam.
+	The memo's key knows nothing of the measurement backend, the realisability model or the worker
+	seed, and it restores the solver's measured set and random state: a dry run must not start from
+	what an emulator run (or a run under another community limit) left in cache/belief_memo."""
+	raw = os.environ.get('SCULPTOR_BELIEF_MEMO')
+	if raw is None or raw == '':
+		return not seam
+	return raw != '0'
+
+
+def _sha1_file(fn):
+	import hashlib
+	try:
+		return hashlib.sha1(open(os.path.expanduser(fn), 'rb').read()).hexdigest()[:12]
+	except OSError:
+		return 'missing'
+
+
+def run_settings(backend, deployment=None, realisability=None):
+	"""[onnet seam] Everything OUTSIDE the measurement backend that decides the numbers of a run, and
+	its fingerprint. Two runs are comparable cell by cell only when the fingerprints are equal; the
+	backend itself is deliberately not part of it."""
+	import hashlib, sys
+	rs = None
+	if realisability:
+		rs = {'max_communities': realisability.get('max_communities', 20), 'large_allowed': bool(realisability.get('large_allowed', False)),
+			'encoding': realisability.get('encoding', 'auto'), 'peers_csv_sha1': _sha1_file(realisability['peers_csv'])}
+	dep = None
+	if deployment is not None:
+		h = hashlib.sha1()
+		try:
+			h.update(repr(sorted(str(u) for u in deployment['ugs'])).encode())
+			h.update(repr(sorted(str(p) for p in deployment['popps'])).encode())
+			h.update(repr(sorted((str(u), repr(float(v))) for u, v in deployment['ug_to_vol'].items())).encode())
+			h.update(repr(sorted((str(u), sorted((str(p), repr(float(l))) for p, l in d.items())) for u, d in deployment['ug_perfs'].items())).encode())
+			dsha = h.hexdigest()[:12]
+		except Exception as e:
+			dsha = 'unhashable:{}'.format(type(e).__name__)
+		dep = {'dpsize': split_dpsize(deployment.get('seam_requested_dpsize', deployment.get('dpsize', '?')))[0],
+			'n_ugs': len(deployment['ugs']), 'n_popps': len(deployment['popps']), 'sha1': dsha}
+	st = {
+		'worker_seed': os.environ.get('SCULPTOR_ONNET_WORKER_SEED', 'unseeded'),
+		# the driver's own hash seed: a randomised one makes set/dict order differ from run to run
+		'driver_hash_seed': os.environ.get('PYTHONHASHSEED', '') if not sys.flags.hash_randomization else 'RANDOM-{}-{}'.format(os.getpid(), int(time.time())),
+		'true_objective_cadence': str(true_objective_cadence(backend, seam=True)),
+		'belief_memo': bool(belief_memo_default(True)),
+		'failure_eval_topk': os.environ.get('SCULPTOR_FAILURE_EVAL_TOPK', ''),
+		'realisability': rs,
+		'deployment': dep,
+		'deployment_seed': os.environ.get('SCULPTOR_DEPLOYMENT_SEED', ''),
+		'eval_seed': os.environ.get('SCULPTOR_EVAL_SEED', ''),
+		'max_ugs': os.environ.get('SCULPTOR_FAKE_TESTBED_MAX_UGS', ''),
+		'max_iter': os.environ.get('SCULPTOR_MAX_ITER', ''),
+		'n_workers': os.environ.get('SCULPTOR_N_WORKERS', 'default'),
+		'lp': {k: os.environ.get(k, '') for k in ('SCULPTOR_LP_BACKEND', 'SCULPTOR_LP_FAST', 'SCULPTOR_COMPACT_DEP', 'SCULPTOR_DISABLE_PARALLEL_STRATEGIES')},
+	}
+	fp = hashlib.sha1(json.dumps(st, sort_keys=True, default=str).encode()).hexdigest()[:12]
+	return st, fp
 
 
 def failure_eval_topk(which):

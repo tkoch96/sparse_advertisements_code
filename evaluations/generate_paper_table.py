@@ -649,6 +649,10 @@ def run_objective_cell(obj, dpsize, nsim, iters, tag, env_extra=None):
     # every --hotstart papertable cell trained from scratch.
     if env_extra:
         env.update(env_extra)
+    # [onnet seam] a run through a measurement backend (or the emulator with a seam, the reference
+    # leg of a comparison) fixes the hash seed of the cell itself: set/dict order is part of the run
+    if any(str(dpsize).startswith(p) for p in ('shim-', 'dryrun-', 'live-')) or env.get('SCULPTOR_SEAM_EMULATOR') == '1':
+        env.setdefault('PYTHONHASHSEED', '0')
     log_fn = os.path.join(CACHE_DIR, 'table_generate_{}.log'.format(tag))
     argv = [sys.executable, '-u',
             os.path.join(_REPO, 'evaluations',
@@ -737,6 +741,33 @@ def build_table(cov):
     # per-sim values + directions for the win-rate table (Tom 2026-09-15)
     build_table.last = {'raw': raw, 'dirs': dirs}
     return labels, rows
+
+
+def _emit_seam_settings(run_tag, out_dir):
+    """[onnet seam] paper_table_settings.json next to the table: the settings fingerprint each cell
+    printed ('[seam] settings <fingerprint> backend=<b> <json>'). Tables are comparable cell by cell
+    only when the fingerprints are equal (tests_onnet/compare_tables.py refuses otherwise)."""
+    import glob as _glob, json as _json
+    cells = {}
+    for fn in sorted(_glob.glob(os.path.join(CACHE_DIR, 'table_generate_{}*.log'.format(run_tag)))):
+        last = None
+        for line in open(fn, errors='replace'):
+            if line.startswith('[seam] settings '):
+                last = line
+        if last is None:
+            continue
+        parts = last.split(' ', 4)
+        try:
+            cells[os.path.basename(fn)] = {'fingerprint': parts[2], 'backend': parts[3].split('=', 1)[1], 'settings': _json.loads(parts[4])}
+        except Exception as e:
+            cells[os.path.basename(fn)] = {'fingerprint': 'UNPARSED', 'error': repr(e)}
+    fps = sorted(set(c['fingerprint'] for c in cells.values()))
+    out = {'run_id': run_tag, 'fingerprint': fps[0] if len(fps) == 1 else ('NONE' if not fps else 'MIXED:' + '+'.join(fps)), 'cells': cells}
+    os.makedirs(out_dir, exist_ok=True)
+    _json.dump(out, open(os.path.join(out_dir, 'paper_table_settings.json'), 'w'), indent=1, sort_keys=True)
+    print('[settings] fingerprint {} ({}) -> {}'.format(out['fingerprint'],
+        ', '.join(sorted(set(c.get('backend', '?') for c in cells.values()))) or 'no seam: plain emulator, not comparable across backends',
+        os.path.join(out_dir, 'paper_table_settings.json')))
 
 
 def emit_winrate(labels, fmt, out_dir, basename='paper_table_winrate'):
@@ -881,7 +912,7 @@ def _fmt(cell, latex=False, prec=2, with_std=True):
     mean, std, n, best = cell
     if mean is None:
         return '-'
-    s = '{:.{p}f}'.format(mean, p=prec)
+    s = '{:.{p}f}'.format(mean if abs(mean) >= 0.5 * 10 ** -prec else 0.0, p=prec)   # never '-0.00'
     if std is not None and with_std:
         s += (('\\pm{:.{p}f}' if latex else '+/-{:.{p}f}')
               .format(std, p=prec))
@@ -1285,7 +1316,7 @@ def emit(labels, rows, fmt, out_dir, basename='paper_table', rows_b=None, pair_n
             f.write('DIRECTION,' + ','.join(dircol.get(l, '<') for l in labels) + '\n')
             for _key, disp in METHODS:
                 f.write(disp + ',' + ','.join(
-                    '' if c[0] is None else '{:.4f}'.format(c[0])
+                    '' if c[0] is None else '{:.4f}'.format(c[0] if abs(c[0]) >= 5e-5 else 0.0)   # never '-0.0000'
                     for c in rows[disp]) + '\n')
         print('  wrote {}'.format(pth))
         # mean|std|n per cell (Tom 2026-09-12): the paper's named numbers
@@ -1297,7 +1328,7 @@ def emit(labels, rows, fmt, out_dir, basename='paper_table', rows_b=None, pair_n
             for _key, disp in METHODS:
                 f.write(disp + ',' + ','.join(
                     '' if c[0] is None else '{:.6f}|{}|{}'.format(
-                        c[0], '' if c[1] is None else '{:.6f}'.format(c[1]),
+                        c[0] if abs(c[0]) >= 5e-7 else 0.0, '' if c[1] is None else '{:.6f}'.format(c[1]),
                         '' if c[2] is None else c[2])
                     for c in rows[disp]) + '\n')
         print('  wrote {}'.format(pth))
@@ -1684,6 +1715,7 @@ def main():
             emit(labels, rows, a.format, a.out, basename='paper_table_full')
             emit_key(labels, rows, a.format, a.out)
             emit_winrate(labels, a.format, a.out)
+            _emit_seam_settings(run_tag, a.out)
             copy_tables_to_paper(a.out, a.paper_dir)
             if not a.plan_only:
                 # Record the ACHIEVED coverage, never the request (2026-09-06):

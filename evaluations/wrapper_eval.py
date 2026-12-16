@@ -98,6 +98,7 @@ default_metrics = {
 # any pickle key absent from this schema (the trap that ate the 2026-08-23
 # bisect results).
 from core.objective_registry import default_metric_keys as _objective_metric_keys
+from helpers.constants import is_no_route   # [onnet] sentinel classified with a tolerance
 for _k in _objective_metric_keys():
 	default_metrics.setdefault(_k, {i: {} for i in range(N_TO_SIM)})
 
@@ -823,7 +824,7 @@ def assess_resilience_to_flash_crowds_mp(sas, adv, solution, X_vals, Y_vals, inf
 				latency_deltas = []
 				vols = []
 				for old_lat, new_lat, vol in zip(base_soln['lats_by_ug'], soln_adv['lats_by_ug'], sas.ug_vols):
-					if old_lat == NO_ROUTE_LATENCY or new_lat == NO_ROUTE_LATENCY: continue
+					if is_no_route(old_lat) or is_no_route(new_lat): continue
 					latency_deltas.append(new_lat - old_lat)
 					vols.append(vol)
 				### structure this as ug,poppi -> val
@@ -939,7 +940,7 @@ def assess_resilience_to_flash_crowds_actual_deployment(sas, adv_rep, solution, 
 				latency_deltas = []
 				vols = []
 				for old_lat, new_lat, vol in zip(base_soln['lats_by_ug'], soln_adv['lats_by_ug'], sas.ug_vols):
-					if old_lat == NO_ROUTE_LATENCY or new_lat == NO_ROUTE_LATENCY: continue
+					if is_no_route(old_lat) or is_no_route(new_lat): continue
 					old_lat = 0
 					latency_deltas.append(new_lat - old_lat)
 					vols.append(vol)

@@ -48,6 +48,7 @@ import pickle
 import sys
 
 import numpy as np
+from helpers.constants import is_no_route   # [onnet] sentinel classified with a tolerance
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -108,12 +109,12 @@ def stats_from_pickle(pkl_path):
             for ri in sims:
                 for f in (m[key][ri].get(sol) or []):
                     _diff, v, _ug, el, perf1, perf2 = f[:6]
-                    if perf1 == NO_ROUTE_LATENCY:
+                    if is_no_route(perf1):
                         continue            # optimal itself has no route: excluded (as the script does)
                     elems.add(el); vol_all += v
-                    if perf2 != NO_ROUTE_LATENCY:
+                    if (not is_no_route(perf2)):
                         alld.append(perf1 - perf2); allw.append(v)
-                    if perf2 == NO_ROUTE_LATENCY or perf2 >= CONGESTION_CAP_MS:
+                    if is_no_route(perf2) or perf2 >= CONGESTION_CAP_MS:
                         vol_over += v
                     else:
                         diffs.append(perf1 - perf2); wts.append(v)

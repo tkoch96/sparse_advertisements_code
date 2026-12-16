@@ -11,14 +11,21 @@ B=$1; N=$2; IT=$3; shift 3
 TAG=${TAG:-pt${N}_$B}
 CSV=${PEERS_CSV:-$HOME/onnet/pm_state/data/vultr_peers_inferred.csv}
 L=${MAX_COMMUNITIES:-20}
-export PYTHONHASHSEED=0 SCULPTOR_DEPLOYMENT_SEED=${SEED:-31415} SCULPTOR_LP_BACKEND=flow SCULPTOR_LP_FAST=1
+export SCULPTOR_DEPLOYMENT_SEED=${SEED:-31415} SCULPTOR_LP_BACKEND=flow SCULPTOR_LP_FAST=1
 export SCULPTOR_N_WORKERS=${SCULPTOR_N_WORKERS:-2} RAY_ADDRESS=local SCULPTOR_DISABLE_PARALLEL_STRATEGIES=1
 export SCULPTOR_FAILURE_EVAL_TOPK=${SCULPTOR_FAILURE_EVAL_TOPK:-popps:5,pops:3}
-export SCULPTOR_ONNET_REALISABILITY='{"peers_csv": "'$CSV'", "max_communities": '$L', "large_allowed": false, "encoding": "auto"}'
+# MAX_COMMUNITIES=<n> [LARGE=1] is the community limit of the realisability model; MAX_COMMUNITIES=off = no model
+LGJ=false; [ "${LARGE:-0}" = 1 ] && LGJ=true
+if [ "$L" = off ]; then export SCULPTOR_ONNET_REALISABILITY=off
+else export SCULPTOR_ONNET_REALISABILITY='{"peers_csv": "'$CSV'", "max_communities": '$L', "large_allowed": '$LGJ', "encoding": "auto"}'; fi
 export SCULPTOR_DRYRUN_OVERRIDES='{"probing": {"pinger_rounds": '${PINGER_ROUNDS:-3}'}}'
-# same worker seed, belief memo and true-objective cadence for every backend (as tests_onnet/dryrun_sculptor.py);
-# without these the emulator trains on another trajectory than the testbed backends
-export SCULPTOR_ONNET_WORKER_SEED=${SCULPTOR_ONNET_WORKER_SEED:-7} SCULPTOR_BELIEF_MEMO=${SCULPTOR_BELIEF_MEMO:-0} SCULPTOR_TRUE_OBJ_CADENCE=${SCULPTOR_TRUE_OBJ_CADENCE:-gate}
+# Worker seed, hash seed, belief memo and true-objective cadence are NOT set here on purpose: the
+# pipeline itself gives every backend of a seam run the same ones (core/learn_preferences.py) and
+# records them in paper_table_settings.json; tests_onnet/compare_tables.py refuses tables whose
+# fingerprints differ.
+unset PYTHONHASHSEED SCULPTOR_ONNET_WORKER_SEED SCULPTOR_SEAM_SEED SCULPTOR_BELIEF_MEMO SCULPTOR_TRUE_OBJ_CADENCE
+# ABLATE="NAME=value ..." puts single settings back on purpose (to show what one of them changes)
+[ -n "${ABLATE:-}" ] && export $ABLATE
 unset SCULPTOR_SEAM_EMULATOR SCULPTOR_MEASUREMENT_BACKEND SCULPTOR_FAKE_TESTBED SCULPTOR_ONNET_BACKEND
 if [ -z "${SCULPTOR_POPS:-}" ]; then
   export SCULPTOR_POPS=$(onnet/dryrun/isolate.sh $PY -W ignore tests_onnet/dryrun_common.py $N $SCULPTOR_DEPLOYMENT_SEED | tail -1)

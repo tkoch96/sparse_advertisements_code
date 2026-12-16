@@ -32,7 +32,7 @@ step "one full round, robust runner"         '"wrong": 0'          $ISO $PY -W i
 step "one full round, fixed 2024 round"      '"wrong": 0'          $ISO $PY -W ignore tests_onnet/dryrun_round.py --n-sites 3 --n-adv 6 --max-ugs 300 --pinger-rounds 5 --legacy-round --out $O/round_2024
 step "full run: kill -9 and resume"          'RESUME_DRILL PASS'   tests_onnet/resume_drill.sh $O/resume
 if [ $QUICK = 1 ]; then
-  for s in "fault drills" "real binaries on loopback" "emulator = shim = dry run, 3 sites" "2024 replay"; do skip "$s" "--quick"; done
+  for s in "fault drills" "real binaries on loopback" "emulator = shim = dry run, 3 sites" "paper-table pipeline: emulator = shim = dry run" "2024 replay"; do skip "$s" "--quick"; done
 else
   # the stock pinger cannot mark its probes (no --payload) and the wrapper refuses it when a probe-information
   # URL is configured: use the payload build of docs/onnet/REALBIN.md when it is there
@@ -43,6 +43,7 @@ else
     step "real binaries on loopback"         '"reply_site_wrong": 0, "rtt_measured": [1-9]'      onnet/dryrun/realbin_ns.sh --dir $O/realbin/ns $PY -W ignore tests_onnet/dryrun_realbin.py --out $O/realbin --n-sites 3 --max-ugs 100 --n-adv 3 --pinger-rounds 3 --rate 200
   else skip "real binaries on loopback" "no pinger binary"; fi
   step "emulator = shim = dry run, 3 sites"  '"same_final_advertisement": true' bash -c "tests_onnet/run_equivalence.sh 3 12 0 5 20 0 $O/eq3 && cat $O/eq3/compare.txt && grep -q '\"catchment_rows_different\": 0' $O/eq3/compare.txt"
+  step "paper-table pipeline: emulator = shim = dry run"  'PIPELINE_EQUALITY PASS'  tests_onnet/pipeline_equality.sh 3 3 150 $O/pipeline_eq
   if ls $HOME/onnet/runs/replay2024/third_sparse/*.pkl > /dev/null 2>&1; then
     step "2024 replay"                       'REPLAY_2024'         $ISO $PY -W ignore tests_onnet/replay_2024.py --src $HOME/onnet/runs/replay2024/third_sparse --out $O/replay --max-files 20
   else skip "2024 replay" "no copy of the 2024 run directory under ~/onnet/runs/replay2024/third_sparse"; fi

@@ -49,6 +49,7 @@ import pickle, numpy as np, matplotlib.pyplot as plt, copy, itertools, time
 # for_objective(), so nothing is mid-initialisation when this resolves.
 from evaluations.eval_all_solution_types import (
 	_log_mem, _release_memory, _fit_x_to_data, calc_pct_volume_within_latency)
+from helpers.constants import is_no_route   # [onnet] sentinel classified with a tolerance
 # eval phase RAM/timing markers (Tom 2026-08-20). LAZY import: a
 # top-level 'from sparse_advertisements_v3 import _log_mem' here fires
 # the circular-import chain early and the later star-import then sees a
@@ -610,7 +611,7 @@ def run(ctx):
 					diff,vol,ug,element,perf1,perf2,_ = fields
 				ugs[ug] = None
 				actually_all_vol += vol
-				if perf1 == NO_ROUTE_LATENCY: ## the best-case scenario is congested
+				if is_no_route(perf1): ## the best-case scenario is congested
 					vol_best_case_congested += vol
 					perf2 = perf1
 				else:
@@ -641,13 +642,13 @@ def run(ctx):
 						if _bucket is not None:
 							if _bucket == 'noroute':
 								vol_no_route += vol
-						elif perf2 == NO_ROUTE_LATENCY:
+						elif is_no_route(perf2):
 							vol_no_route += vol
 					if _bucket is not None:
 						if _bucket == 'congested':
 							vol_congested += vol
 							this_sim_total_volume_congested += vol
-					elif perf2 == NO_ROUTE_LATENCY:
+					elif is_no_route(perf2):
 						vol_congested += vol
 						this_sim_total_volume_congested += vol
 						perf2=perf2*100

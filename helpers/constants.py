@@ -79,6 +79,15 @@ MAX_LATENCY = 300
 # processes only: trusted rescoring/eval must keep the canonical default so
 # reported numbers stay comparable.
 NO_ROUTE_LATENCY = int(float(_os.environ.get('SCULPTOR_NO_ROUTE_LATENCY', 100*MAX_LATENCY)))
+# [onnet] A user whose whole volume sits on no-route paths is priced at the sentinel, but the price is
+# a floating-point sum over the paths the LP split it across, and degenerate optima split it
+# differently from run to run: 30000.0 in one run, 30000.000000000007 in the next (or 29999.9994 with
+# 2e-8 of the volume routed). Classifying with == flipped ~600 of 2,367 users between two runs of the
+# SAME advertisement (tests_onnet/compare_sentinel_flips.py). Classify with this instead.
+NO_ROUTE_REL_TOL = 1e-6
+def is_no_route(lat):
+	return lat >= NO_ROUTE_LATENCY * (1.0 - NO_ROUTE_REL_TOL)
+
 # Penalty PRICES vs the sentinel MARKER (Tom 2026-08-28): NO_ROUTE_LATENCY
 # stays a huge value used only to MARK unroutable entries in lats arrays
 # (failure/flash evals detect on it). Objective SCALARS and gradient-LP

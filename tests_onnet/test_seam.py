@@ -280,8 +280,50 @@ def test_knob_parsing(clean, monkeypatch):
 	assert lp.failure_eval_topk('popps') == 20 and lp.failure_eval_topk('pops') == 4
 	monkeypatch.delenv('SCULPTOR_SEAM_SEED', raising=False)
 	monkeypatch.delenv('SCULPTOR_ONNET_WORKER_SEED', raising=False)
+	# a deployment with a seam is seeded alike in EVERY backend (the emulator with a seam is the reference
+	# leg of a backend comparison); explicit 'off' still switches it off
+	monkeypatch.setenv('SCULPTOR_SEAM_SEED', 'off')
 	assert lp.apply_repro_seeding('emulator') is None and os.environ.get('SCULPTOR_ONNET_WORKER_SEED') is None
+	monkeypatch.delenv('SCULPTOR_SEAM_SEED', raising=False)
+	assert lp.apply_repro_seeding('emulator') == 7
+	monkeypatch.delenv('SCULPTOR_ONNET_WORKER_SEED', raising=False)
 	assert lp.apply_repro_seeding('shim') == 7 and os.environ['PYTHONHASHSEED'] is not None
+
+
+def test_seam_run_defaults_are_backend_independent(clean, monkeypatch):
+	"""Table-level equality (docs/onnet/DRYRUN.md, "Paper-table equality"): worker seed, true-objective
+	cadence and belief memo of a seam run must not depend on the backend, and the settings
+	fingerprint must be the same for every backend and change with any of them."""
+	from core import learn_preferences as lp
+	for k in ('SCULPTOR_TRUE_OBJ_CADENCE', 'SCULPTOR_BELIEF_MEMO', 'SCULPTOR_SEAM_SEED', 'SCULPTOR_ONNET_WORKER_SEED'):
+		monkeypatch.delenv(k, raising=False)
+	assert lp.true_objective_cadence('emulator') is None                 # plain emulator: as before the seam
+	assert lp.true_objective_cadence('emulator', seam=True) == 'gate' == lp.true_objective_cadence('dryrun', seam=True)
+	assert lp.belief_memo_default(False) is True and lp.belief_memo_default(True) is False
+	monkeypatch.setenv('SCULPTOR_BELIEF_MEMO', '1')
+	assert lp.belief_memo_default(True) is True
+	monkeypatch.delenv('SCULPTOR_BELIEF_MEMO')
+	monkeypatch.setenv('SCULPTOR_ONNET_WORKER_SEED', '7')
+	monkeypatch.setenv('PYTHONHASHSEED', '0')
+	fps = {b: lp.run_settings(b)[1] for b in ('emulator', 'shim', 'dryrun')}
+	if not sys.flags.hash_randomization:
+		assert len(set(fps.values())) == 1, fps
+	base = lp.run_settings('emulator')[0]
+	for k, v in (('SCULPTOR_ONNET_WORKER_SEED', '8'), ('SCULPTOR_TRUE_OBJ_CADENCE', '1'), ('SCULPTOR_BELIEF_MEMO', '1'), ('SCULPTOR_FAILURE_EVAL_TOPK', '3'),
+			('SCULPTOR_N_WORKERS', '5')):
+		monkeypatch.setenv(k, v)
+		st = lp.run_settings('emulator')[0]
+		assert {a: b for a, b in st.items() if a != 'driver_hash_seed'} != {a: b for a, b in base.items() if a != 'driver_hash_seed'}, k
+		monkeypatch.delenv(k) if k != 'SCULPTOR_ONNET_WORKER_SEED' else monkeypatch.setenv(k, '7')
+
+
+def test_no_route_sentinel_is_classified_with_a_tolerance():
+	from helpers.constants import is_no_route, NO_ROUTE_LATENCY
+	# the three values one stranded user took in two runs of the same advertisement, and a 2e-8 blend
+	for v in (30000.0, 30000.000000000007, 29999.999999999993, 29999.99936512909):
+		assert is_no_route(v * NO_ROUTE_LATENCY / 30000.0)
+	for v in (29000.0, 15015.0, 174.12, 0.0):
+		assert not is_no_route(v * NO_ROUTE_LATENCY / 30000.0)
 
 
 def _traj(dpsize, name, tmp_path, extra_env=None, argv=('--seed', '1', '--iters', '12', '--gamma', '0')):
