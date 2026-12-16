@@ -230,11 +230,8 @@ has no handling ("left the experiment" was not built).
 
 ## Paper-table equality (emulator = shim = dry run through `generate_paper_table.py`)
 
-**Where I am (2026-12-16 04:45 UTC).** Root causes found and fixed in `81e150c`; small three-way
-pipeline test passes. Running: `~/onnet/chain5.sh` (status `~/onnet/runs/tbl_eq/status`): ablations,
-3 sites three-way, community-limit tables, 10 sites three-way. To continue after an interruption:
-read the status file, re-run the missing legs with `tests_onnet/pipeline_equality.sh` /
-`tests_onnet/run_paper_table.sh`, fill the tables below.
+**Status (2026-12-16 09:30 UTC): fixed.** Tables are identical cell by cell across emulator, shim and
+dry run at 3 and at 10 sites, with nothing pinned by the caller.
 
 **Symptom (2026-12-15).** 3 sites, limit 20: emulator table against dry-run table, 68 of 407 cells
 different: SCULPTOR's row (latency 123.45 against 59.40 ms) and two site-failure cells of every
@@ -266,6 +263,67 @@ replaces the 10 equality tests in the evaluation code; `generate_paper_table` fi
 a seam cell and writes `paper_table_settings.json` (the `[seam] settings <fingerprint>` line of each
 cell); `tests_onnet/compare_tables.py` refuses tables whose fingerprints differ (exit 3);
 `tests_onnet/pipeline_equality.sh` is the regression test and a step of the selftest.
+
+**Proof.**
+
+| Run | Settings | Result |
+|---|---|---|
+| `pt3` (2026-12-15), emulator against dry run | caller pinned nothing, old defaults | 68 of 407 cells different |
+| `ptc3`, emulator against dry run | seed, memo, cadence exported by hand | 0 of 407 different |
+| ablation: only `SCULPTOR_SEAM_SEED=off` (3 sites, 150 user groups) | against the default | 42 of 407 different |
+| ablation: only `SCULPTOR_TRUE_OBJ_CADENCE=1` | against the default | 29 of 407 different |
+| `pe3u150`: 3 sites, 150 user groups, 3 iterations, three-way | nothing pinned, new defaults | 0 of 814 different, fingerprint `869a087cebf9` |
+| `pf3`: 3 sites, 2,366 user groups, 212 ingresses, three-way | nothing pinned | **0 of 814 different**, fingerprint `47d6ef9b3f14` |
+| `pf10`: 10 sites, 2,076 user groups, 260 ingresses, three-way | nothing pinned | **0 of 814 different**, fingerprint `4eb770c6f05e` |
+
+814 = the four CSV files of a table (full, key, win rate, statistics: 407 cells, 6 strategies x 17
+metrics in the full one) compared emulator against shim and emulator against dry run.
+Wall clock (4 workers at 3 sites, 6 at 10): emulator 1,313 s / shim 1,271 s / dry run 2,768 s at 3
+sites; 1,200 / 1,183 / 3,120 s at 10 sites. The dry run made 312 testbed calls (335 virtual hours)
+at 3 sites and 352 (348 virtual hours) at 10.
+
+Run it: `tests_onnet/pipeline_equality.sh 3 3 150` (9 minutes, in the selftest),
+`SCULPTOR_N_WORKERS=4 tests_onnet/pipeline_equality.sh 3 10 0`,
+`PIN_UGS=2076 SCULPTOR_N_WORKERS=6 tests_onnet/pipeline_equality.sh 10 10 0`.
+
+**Limits of the claim.** Equality needs equal fingerprints: same worker seed, hash seed, cadence,
+memo setting, failure top-k, realisability model, deployment, worker count and LP settings. The
+worker count is in the fingerprint because independence from it was not tested. Run-to-run
+float noise from degenerate LP optima still exists below 0.002 ms per user; the tables no longer
+depend on it, and a cell that rounds to zero is written `0.0000`, never `-0.0000`.
+
+### What the community limit costs (emulator; the other backends give the same table)
+
+"Latency" is the mean over the traffic that is carried; "stranded" is the share of traffic that has
+no capacity left to be carried. Read them together: under limit 20 a low latency belongs to the
+minority of traffic that still gets through.
+
+| Sites | Strategy | Limit 20, no large: latency ms / stranded | Limit 200 + large | No realisability model |
+|---|---|---|---|---|
+| 3 | SCULPTOR | 98.17 / 66.1 % | 52.57 / 0 % | 52.46 / 0 % |
+| 3 | PAINTER | 123.77 / 68.1 % | 52.75 / 0 % | 52.74 / 0 % |
+| 3 | AnyOpt | 47.15 / 55.9 % | 54.97 / 0 % | 54.95 / 0 % |
+| 3 | Anycast | 53.33 / 81.8 % | 58.99 / 0 % | 58.98 / 0 % |
+| 3 | Unicast | 37.62 / 87.1 % | 54.71 / 0 % | 54.69 / 0 % |
+| 3 | One-per-peering | 52.29 / 0 % | 52.25 / 0 % | 52.24 / 0 % |
+| 10 | SCULPTOR | 141.60 / 65.3 % | 34.26 / 0 % | 34.22 / 0 % |
+| 10 | PAINTER | 52.22 / 67.0 % | 35.93 / 0 % | 35.93 / 0 % |
+| 10 | AnyOpt | 38.79 / 62.7 % | 39.29 / 0 % | 39.29 / 0 % |
+| 10 | Anycast | 44.15 / 61.8 % | 52.58 / 0 % | 52.58 / 0 % |
+| 10 | Unicast | 37.51 / 77.2 % | 38.90 / 0 % | 38.90 / 0 % |
+| 10 | One-per-peering | 33.54 / 0 % | 33.38 / 0 % | 33.38 / 0 % |
+
+Objective (latency + g x resilience, lower is better), SCULPTOR: 296,174 / 1,075 / 1,070 at 3 sites;
+295,910 / 534 / 533 at 10 sites.
+
+Why limit 20 is so costly (`tests_onnet/limit_cost.py`): the model announces to exactly the ingresses
+asked for. The testbed has 612 / 562 / 136 sessions at Amsterdam / London / Miami; the deployment
+models 104 / 80 / 28 of them. "Everything in the deployment at this site" is therefore not "no
+communities" but a list of exclusions far above 20, and the announcement is cut to the 19
+best-ranked ingresses per site (57 of 212). Link capacities were sized for all ingresses, so most
+traffic no longer fits. With 200 communities and large communities allowed, 210 of 212 ingresses
+are reachable and the tables equal the unconstrained ones to within 0.1 ms. Tables: `figures/onnet_seam/table_pf{3,10}_emulator`,
+`table_lim{3,10}_200`, `table_lim{3,10}_off`.
 
 ## Incident 2026-12-15: one real scamper run outside the namespace
 

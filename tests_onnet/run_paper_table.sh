@@ -28,7 +28,7 @@ unset PYTHONHASHSEED SCULPTOR_ONNET_WORKER_SEED SCULPTOR_SEAM_SEED SCULPTOR_BELI
 [ -n "${ABLATE:-}" ] && export $ABLATE
 unset SCULPTOR_SEAM_EMULATOR SCULPTOR_MEASUREMENT_BACKEND SCULPTOR_FAKE_TESTBED SCULPTOR_ONNET_BACKEND
 if [ -z "${SCULPTOR_POPS:-}" ]; then
-  export SCULPTOR_POPS=$(onnet/dryrun/isolate.sh $PY -W ignore tests_onnet/dryrun_common.py $N $SCULPTOR_DEPLOYMENT_SEED | tail -1)
+  export SCULPTOR_POPS=$(onnet/dryrun/isolate.sh $PY -W ignore tests_onnet/dryrun_common.py $N $SCULPTOR_DEPLOYMENT_SEED ${PIN_UGS:-} | tail -1)
 fi
 [ -z "$SCULPTOR_POPS" ] && { echo "no cached $N-site deployment for seed $SCULPTOR_DEPLOYMENT_SEED"; exit 2; }
 case $B in
