@@ -228,6 +228,45 @@ Not fixed, in the runbook: `sudo killall tcpdump` kills every tcpdump on the box
 the default route; the client leaves `.1` addresses on `lo`; a user group that stops answering mid-run
 has no handling ("left the experiment" was not built).
 
+## Paper-table equality (emulator = shim = dry run through `generate_paper_table.py`)
+
+**Where I am (2026-12-16 04:45 UTC).** Root causes found and fixed in `81e150c`; small three-way
+pipeline test passes. Running: `~/onnet/chain5.sh` (status `~/onnet/runs/tbl_eq/status`): ablations,
+3 sites three-way, community-limit tables, 10 sites three-way. To continue after an interruption:
+read the status file, re-run the missing legs with `tests_onnet/pipeline_equality.sh` /
+`tests_onnet/run_paper_table.sh`, fill the tables below.
+
+**Symptom (2026-12-15).** 3 sites, limit 20: emulator table against dry-run table, 68 of 407 cells
+different: SCULPTOR's row (latency 123.45 against 59.40 ms) and two site-failure cells of every
+baseline.
+
+**Root causes.**
+
+1. *Backend-dependent defaults of a seam run.* The emulator leg (`SCULPTOR_SEAM_EMULATOR=1`) ran with
+   no worker seed and the true objective computed every iteration; the testbed backends default to
+   worker seed 7 and the `gate` cadence. Evidence: the first pseudo-objective already differs
+   (14724.7 against 15897.9), 36 against 21 true-objective logging calls. With the three settings
+   exported by hand the 12 training iterations and all 407 cells are identical (run `ptc3`).
+2. *Initial-belief memo crossing backends.* `cache/belief_memo/iov_<key>.pkl` restores the solver's
+   measured set and random state; its key has no backend, realisability model or worker seed. The
+   emulator leg printed `[belief-memo] LOADED ... (computed 2026-12-15T22:19:46Z)`: the file the dry
+   run had persisted.
+3. *Exact float equality with the no-route sentinel.* The site-failure statistics branch on
+   `latency == NO_ROUTE_LATENCY`. A stranded user's latency is a float sum over the no-route paths
+   the LP split it across; degenerate optima split it differently from run to run, giving 30000.0
+   or 30000.000000000007 (or 29999.9994 with 2e-8 of the volume routed). Between the two runs the
+   baselines' advertisements were bit-identical, no per-user latency differed by more than 0.002 ms,
+   yet 545 to 685 of about 2,367 users per strategy changed class
+   (`tests_onnet/compare_sentinel_flips.py pt3_emulator pt3_dryrun`). With the tolerance: 0.
+
+**Fixes** (`81e150c`): every backend of a seam run takes the same defaults
+(`core/learn_preferences.py: apply_repro_seeding, true_objective_cadence, belief_memo_default`); the
+memo is off in a seam run and keyed by the settings when forced on; `helpers.constants.is_no_route()`
+replaces the 10 equality tests in the evaluation code; `generate_paper_table` fixes the hash seed of
+a seam cell and writes `paper_table_settings.json` (the `[seam] settings <fingerprint>` line of each
+cell); `tests_onnet/compare_tables.py` refuses tables whose fingerprints differ (exit 3);
+`tests_onnet/pipeline_equality.sh` is the regression test and a step of the selftest.
+
 ## Incident 2026-12-15: one real scamper run outside the namespace
 
 **What ran.** At 21:40:03 UTC a deployment-loading script (`get_random_deployment('actual_third_prototype')`)
