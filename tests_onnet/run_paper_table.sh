@@ -16,6 +16,9 @@ export SCULPTOR_N_WORKERS=${SCULPTOR_N_WORKERS:-2} RAY_ADDRESS=local SCULPTOR_DI
 export SCULPTOR_FAILURE_EVAL_TOPK=${SCULPTOR_FAILURE_EVAL_TOPK:-popps:5,pops:3}
 export SCULPTOR_ONNET_REALISABILITY='{"peers_csv": "'$CSV'", "max_communities": '$L', "large_allowed": false, "encoding": "auto"}'
 export SCULPTOR_DRYRUN_OVERRIDES='{"probing": {"pinger_rounds": '${PINGER_ROUNDS:-3}'}}'
+# same worker seed, belief memo and true-objective cadence for every backend (as tests_onnet/dryrun_sculptor.py);
+# without these the emulator trains on another trajectory than the testbed backends
+export SCULPTOR_ONNET_WORKER_SEED=${SCULPTOR_ONNET_WORKER_SEED:-7} SCULPTOR_BELIEF_MEMO=${SCULPTOR_BELIEF_MEMO:-0} SCULPTOR_TRUE_OBJ_CADENCE=${SCULPTOR_TRUE_OBJ_CADENCE:-gate}
 unset SCULPTOR_SEAM_EMULATOR SCULPTOR_MEASUREMENT_BACKEND SCULPTOR_FAKE_TESTBED SCULPTOR_ONNET_BACKEND
 if [ -z "${SCULPTOR_POPS:-}" ]; then
   export SCULPTOR_POPS=$(onnet/dryrun/isolate.sh $PY -W ignore tests_onnet/dryrun_common.py $N $SCULPTOR_DEPLOYMENT_SEED | tail -1)

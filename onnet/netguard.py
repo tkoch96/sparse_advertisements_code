@@ -41,7 +41,28 @@ def network_is_empty():
 		r = network_report()
 	except Exception:
 		return False           # cannot tell: not isolated
-	return r['interfaces'] == ['lo'] and not r['ipv4_routes'] and not r['ipv6_non_lo_routes']
+	if r['interfaces'] == ['lo'] and not r['ipv4_routes'] and not r['ipv6_non_lo_routes']:
+		return True
+	return _realbin_namespace(r)
+
+
+def _realbin_namespace(r):
+	"""The real-binary round (onnet/dryrun/realbin_ns.sh) runs in a namespace holding `lo` and tap
+	devices it created itself, with routes to those taps only. Accepted only when that launcher's
+	variable is set, EVERY device is `lo`, tapN or the launcher sink tap `wan0` (a machine with a physical, veth or tun device is
+	refused: the PEERING box always has its uplink), and every IPv4 route leaves by a tap."""
+	import re
+	if not os.environ.get('SCULPTOR_REALBIN_DIR'):
+		return False
+	if any(not (re.fullmatch(r"lo|tap[0-9]+|wan0", n)) for n in r['interfaces']):
+		return False
+	try:
+		for l in open('/proc/self/net/route').read().strip().split("\n")[1:]:
+			if l.strip() and not re.fullmatch(r"lo|tap[0-9]+|wan0", l.split()[0]):
+				return False
+	except OSError:
+		return False
+	return True
 
 
 def isolated():

@@ -74,8 +74,8 @@ sudo <peering_client>/peering bgp start
 ## 5. Rehearse with your configuration, offline
 
 ```
-python -m onnet selftest --quick        # about 10 minutes; PASS/FAIL per step
-python -m onnet selftest                # everything, about 40 minutes
+python -m onnet selftest --quick        # about 6 minutes; PASS/FAIL per step
+python -m onnet selftest                # everything, about 21 minutes
 SCULPTOR_ONNET_BACKEND=dryrun onnet/dryrun/isolate.sh python -m onnet run --deployment actual_third_prototype --name rehearsal --iters 8
 ```
 

@@ -255,8 +255,11 @@ def daily_limit_reached():
 	rc, d = run_round('daily_cap', {'atlas': {'daily_result_cap': 100}})
 	r = result(d)
 	st = r['status']
-	ok = r['error'] is None and any(not s['ok'] for s in st) and clean(d)
-	return ok, '{} measured, {} UNMEASURED (daily result limit), prefixes withdrawn'.format(sum(1 for s in st if s['ok']), sum(1 for s in st if not s['ok']))
+	# round 2: the daily result quota is waited out (next UTC day, virtual time) instead of giving up
+	waits = r['runner_stats'].get('daily_waits', 0)
+	ok = r['error'] is None and all(s['ok'] for s in st) and waits >= 1 and r['virtual_clock']['virtual_hours'] > 12 and clean(d)
+	return ok, '{} measured, {} UNMEASURED; daily result limit hit, {} waits for the next UTC day ({} virtual hours), prefixes withdrawn'.format(
+		sum(1 for s in st if s['ok']), sum(1 for s in st if not s['ok']), waits, r['virtual_clock']['virtual_hours'])
 
 
 @drill
@@ -275,7 +278,7 @@ def expired_certificate_refuses_to_start():
 		return None, 'skipped: no real certificates at {}'.format(certs)
 	rc, d = run_round('expired_cert', {'certs_from': certs})
 	r = result(d)
-	ok = r is not None and r['error'] is not None and 'EXPIRED' in r['error'] and n_cmd(d, 'prefix', 'announce') == 0
+	ok = r is not None and r['error'] is not None and ('EXPIRED' in r['error'] or 'FAIL  PEERING client certificate valid' in r['error']) and n_cmd(d, 'prefix', 'announce') == 0
 	return ok, 'preflight FAIL on the real (expired) certificates: the backend did not start'
 
 
@@ -285,8 +288,11 @@ def default_community_limit():
 	r = result(d)
 	st = r['status']
 	n_ref = sum(1 for s in st if not s['ok'] and 'communities' in s['reason'])
-	ok = r['error'] is None and clean(d) and n_ref >= 1
-	return ok, 'with the client default of 20 communities per announcement {} of {} advertisements are refused locally (never sent)'.format(n_ref, len(st))
+	# round 2: an advertisement that does not fit is rounded to the nearest expressible one, not refused
+	ok = r['error'] is None and clean(d) and n_ref == 0 and all(s['ok'] for s in st) and r['max_communities_seen'] <= 20 \
+		and r['catchment_rows']['wrong'] == 0
+	return ok, 'with the client default of 20 communities per announcement: {} of {} advertisements refused, all rounded to fit (most communities on one announcement: {}), {} rows right, {} wrong against the truth of what was announced'.format(
+		n_ref, len(st), r['max_communities_seen'], r['catchment_rows']['right'], r['catchment_rows']['wrong'])
 
 
 only = [x for x in a.only.split(',') if x]

@@ -162,6 +162,7 @@ def test_25_client_deleted_while_parsing_a_later_prefix(tmp_path):
 
 # ---------------------------------------------------------------- defect 18
 def test_18_probe_snapshot_parsed_once(tmp_path, monkeypatch):
+	monkeypatch.delenv("SCULPTOR_ONNET_PROBE_SNAPSHOT", raising=False)   # a configured snapshot wins over the 2024 names
 	os.makedirs(str(tmp_path / 'cache'))
 	rows = [{'id': i, 'address_v4': '10.{}.0.1'.format(i), 'status_name': 'Connected', 'country_code': 'US', 'asn_v4': 65000 + i}
 		for i in range(50)]

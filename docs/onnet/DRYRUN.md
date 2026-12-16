@@ -110,13 +110,123 @@ meant to reach) and `testbed_round_journal.json`.
 | 1 | Formats verified against real artefacts (Atlas, BIRD / client) | done (`25f4a28`) |
 | 2 | Real binaries inside the namespace (`docs/onnet/REALBIN.md`) | done (`25f4a28`) |
 | 3 | Community limit: Vultr model, minimiser, one realisability model for all backends | done (`6d742fb`) |
-| 4 | Equivalence emulator / shim / dry run with realisability | see "Equivalence" below |
-| 5 | Prototype deployments in dry run, 2024 replay | see below |
-| 6 | Full paper-table pipeline in dry run | see below |
-| 7 | Operator commands by hand, `selftest` | see below |
-| 8 | Kill and resume at SCULPTOR level, Atlas daily quota | see below |
-| 9 | First-contact hazards | see below |
-| 10 | Runbook: only what needs the operator or PEERING | see `LIVE_RUNBOOK.md` |
+| 4 | Equivalence emulator / shim / dry run with realisability | done, 3 and 10 sites and the prototype: identical |
+| 5 | Prototype deployments in dry run, 2024 replay | third prototype done; first and second not |
+| 6 | Full paper-table pipeline in dry run | runs end to end at 3 sites; SCULPTOR row not equal to the emulator table (settings not pinned, not re-run); 10 sites not run |
+| 7 | Operator commands by hand, `selftest` | done: SELFTEST PASS |
+| 8 | Kill and resume at SCULPTOR level, Atlas daily quota | done |
+| 9 | First-contact hazards | fixed except four listed below |
+| 10 | Runbook: only what needs the operator or PEERING | done, `LIVE_RUNBOOK.md` |
+
+## Round 2 results
+
+Everything below was run inside `onnet/dryrun/isolate.sh` on 2026-12-15/16 unless it says "read".
+
+### Equivalence (item 4)
+
+`tests_onnet/run_equivalence.sh <sites> <iters> <max_ugs> <pinger_rounds> <max_communities> <large 0|1> <out>`:
+the same SCULPTOR training through emulator, shim and dry run, all three applying the same
+realisability model. In every row: same final advertisement, same trajectory, objective difference 0.0,
+0 catchment rows different, 0 unexplained, every announce command reached exactly the wanted peers.
+
+| Deployment | Limit | User groups / ingresses | Advertisements | Final objective | Rows checked | Announces exact | Wall s (emu / shim / dry) |
+|---|---|---|---|---|---|---|---|
+| 3 sites | 20, no large | 2,366 / 212 | 61 | 214.996078491 | 144,326 | 107 / 107 | 35 / 39 / 133 |
+| 3 sites | 200 + large | 2,366 / 212 | 47 | 51.259693146 | - | - | 15 / 17 / 81 |
+| 10 sites | 20, no large | 2,076 / 260 | 79 | 325.547332764 | 164,004 | 220 / 220 | 71 / 82 / 431 |
+| 10 sites | 200 + large | 2,076 / 260 | 57 | 35.021320343 | 118,332 | 140 / 140 | 27 / 34 / 166 |
+| `actual_third_prototype` (10 sites) | 20, no large | 495 / 484 | 72 | 12.448650360 | 35,045 | 366 / 366 | 47 / 59 / 413 |
+
+The 10-site limit-20 dry run took 52.5 virtual hours, of which 45.2 h were waiting for the next UTC
+day after the Atlas daily result quota (15,000 in the sandbox configuration) ran out; it continued
+and finished with nothing announced and 0 outbound packets.
+
+### Prototype deployments and the 2024 replay (item 5)
+
+- `dryrun-actual_third_prototype` / `shim-actual_third_prototype` (or the plain name with
+  `SCULPTOR_SEAM_EMULATOR=1`) load the 2024 prototype as an emulated deployment whose routing truth is
+  fitted to the 2024 measure-output files (`onnet/prototype.py`); clients are never probed
+  (`SCULPTOR_ONNET_CLIENT_REACHABILITY=recorded`). Fit: 222 files, 973 recorded advertisements,
+  163,904 rows; 349 of 495 user groups have observations; 51,540 of 68,359 observations reproduced
+  (75.4 %). The rest are contradictions inside the 2024 record (7,413 user-group observations where
+  the group's clients disagree; a single preference order cannot reproduce routing that changed
+  between rounds).
+- Real-mode path, the one `live` uses: `python -m onnet run --deployment actual_third_prototype
+  --name onnet_proto3_full --iters 8` in dry run: 495 user groups, 484 ingresses, 10 sites, 12 prefixes,
+  201 s wall, 26.0 virtual hours (22.5 h daily-quota wait), 61 announce commands, 18,240 traceroutes,
+  nothing left announced, error none. Of 396 site announcements asked, 264 were rounded to fit 20
+  communities (20,652 ingress requests dropped): **with a 20-community limit and no large
+  communities, most of what SCULPTOR asks for on the 484-ingress prototype is not expressible.**
+- 2024 replay (`tests_onnet/replay_2024.py`): the 2024 run's 89 measure files / 464 advertisements
+  fed through today's parser and fake: 44,016 client results in both, 39,704 same ingress (90.2 %),
+  4,208 same site other peer, 104 other site; 0 parser errors.
+- Not done: `actual_first_prototype` (no probe snapshot on disk), `actual_second_prototype`
+  (its performance file has another name; not tried).
+
+### Paper-table pipeline (item 6)
+
+`tests_onnet/run_paper_table.sh <emulator|dryrun> 3 10`: `evaluations/generate_paper_table.py` end to end
+(six methods, evaluation, sampled failure evaluation) for one 3-site deployment. Dry run: 3,647 s wall,
+1,012 announce commands, 276 virtual testbed hours. Emulator: 2,344 s.
+`tests_onnet/compare_tables.py`: 339 of 407 table cells identical. The five baselines agree in every
+metric except two PoP-failure cells each. **SCULPTOR's row differs** (latency 123.45 ms emulator against
+59.40 ms dry run): the two runs trained on different trajectories from iteration 0. The pipeline did
+not pin worker seed, belief memo and true-objective cadence the way the equivalence harness does
+(the emulator made 36 true-objective logging calls, the dry run 21). `run_paper_table.sh` now exports
+the three settings; **the pair of tables has not been re-run with them** (about 1 h each), so table-level
+equality is not shown. 10-site tables were not run (hours each, most of it evaluation).
+
+### Operator commands and selftest (item 7)
+
+`tests_onnet/runbook_cli.sh` runs every command of the runbook in a sandbox (config, deadman arm,
+preflight, announced, smoke-test, smoke-test on an unknown mux, a measurement round, withdraw-all,
+withdraw-all --blanket, deadman disarm, and preflight outside the namespace, which must refuse).
+`python -m onnet selftest [--quick]` runs the refusals, the fast tests, the runbook commands, one round
+with each runner, the kill/resume drill, and without `--quick` the fault drills, the real binaries on
+loopback, a 3-site equivalence and a 2024 replay.
+
+Full `tests_onnet/selftest.sh` (what `python -m onnet selftest` executes), 2026-12-16 03:10 UTC, 21 minutes: **SELFTEST PASS**.
+
+| Step | Result |
+|---|---|
+| refusals outside the namespace (12 cases, decoy tools on PATH) | PASS, 5 s |
+| fast tests (162 passed, 2 skipped; 6 tests that need data files absent on this machine deselected) | PASS, 33 s |
+| operator commands of the runbook (12 of 12) | PASS, 83 s |
+| one full round, robust runner / fixed 2024 round | PASS, 30 s / 29 s |
+| full run: kill -9 and resume | PASS, 146 s |
+| fault drills (18 of 18) | PASS, 458 s |
+| real binaries on loopback (payload build of the pinger: 1,500 / 1,500 probes answered, right site, RTT error median 0.07 ms; scamper 32 / 32) | PASS, 149 s |
+| emulator = shim = dry run, 3 sites | PASS, 254 s |
+| 2024 replay (20 files) | PASS, 51 s |
+
+Three drills changed meaning with this round and were updated: the daily Atlas quota is waited out
+(3 waits, 69 virtual hours, everything measured) instead of leaving advertisements unmeasured; an
+advertisement over the community limit is rounded (0 refused, at most 20 communities sent, 240 rows
+right against the truth of what was announced) instead of refused; the expired-certificate drill
+matches the preflight row. The network guard accepts the real-binary namespace (`lo`, tapN and the
+launcher's `wan0` only, with `SCULPTOR_REALBIN_DIR` set); any other device refuses.
+`--quick` takes about 6 minutes. The `pytest -m integration` wrappers start the same scripts and were
+not run separately.
+
+### Kill and resume, daily quota (item 8)
+
+`tests_onnet/resume_drill.sh`: `python -m onnet run` on the prototype (3 sites, 80 user groups) is
+killed with SIGKILL while the client has a prefix announced at three sites. `--resume` withdraws the
+three leftovers before its preflight (which refuses to start while anything of ours is exported),
+hot-starts from the checkpoint, and ends with nothing announced. Before this round `--resume`
+failed at the preflight; fixed in `backend.prepare(recover_journals=...)`.
+Daily quota: `testbed_backend._retry` waits for the next UTC day on `[daily_limit]` (at most twice in a
+row), shown by the 10-site run above.
+
+### First-contact hazards (item 9)
+
+Fixed: client probing at deployment load is guarded and skipped for recorded reachability; a configured
+probe snapshot wins over the 2024 file names; socket paths over the AF_UNIX limit; daily quota;
+RTT across midnight in the ping parser; preflight rows for Atlas quota, cost and sudo; rounding of
+unexpressible advertisements in real mode; `SCULPTOR_ONNET_SEED_RUNDIRS` empty by default.
+Not fixed, in the runbook: `sudo killall tcpdump` kills every tcpdump on the box; scamper leaves by
+the default route; the client leaves `.1` addresses on `lo`; a user group that stops answering mid-run
+has no handling ("left the experiment" was not built).
 
 ## Incident 2026-12-15: one real scamper run outside the namespace
 

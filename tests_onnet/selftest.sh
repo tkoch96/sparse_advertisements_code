@@ -34,9 +34,13 @@ step "full run: kill -9 and resume"          'RESUME_DRILL PASS'   tests_onnet/r
 if [ $QUICK = 1 ]; then
   for s in "fault drills" "real binaries on loopback" "emulator = shim = dry run, 3 sites" "2024 replay"; do skip "$s" "--quick"; done
 else
+  # the stock pinger cannot mark its probes (no --payload) and the wrapper refuses it when a probe-information
+  # URL is configured: use the payload build of docs/onnet/REALBIN.md when it is there
+  PB=$HOME/onnet/runs/realbin_pinger_payload/target/release/pinger
+  [ -z "${REALBIN_PINGER_SRC:-}" ] && [ -x "$PB" ] && export REALBIN_PINGER_SRC=$PB
   step "fault drills"                        'DRILLS_RESULT'       $ISO $PY -W ignore tests_onnet/dryrun_drills.py --out $O/drills
   if [ -x "$HOME/pinger/target/release/pinger" ] || [ -n "${REALBIN_PINGER_SRC:-}" ]; then
-    step "real binaries on loopback"         'REALBIN_RESULT'      onnet/dryrun/realbin_ns.sh --dir $O/realbin/ns $PY -W ignore tests_onnet/dryrun_realbin.py --out $O/realbin --n-sites 3 --max-ugs 100 --n-adv 3 --pinger-rounds 3 --rate 200
+    step "real binaries on loopback"         '"reply_site_wrong": 0, "rtt_measured": [1-9]'      onnet/dryrun/realbin_ns.sh --dir $O/realbin/ns $PY -W ignore tests_onnet/dryrun_realbin.py --out $O/realbin --n-sites 3 --max-ugs 100 --n-adv 3 --pinger-rounds 3 --rate 200
   else skip "real binaries on loopback" "no pinger binary"; fi
   step "emulator = shim = dry run, 3 sites"  '"same_final_advertisement": true' bash -c "tests_onnet/run_equivalence.sh 3 12 0 5 20 0 $O/eq3 && cat $O/eq3/compare.txt && grep -q '\"catchment_rows_different\": 0' $O/eq3/compare.txt"
   if ls $HOME/onnet/runs/replay2024/third_sparse/*.pkl > /dev/null 2>&1; then

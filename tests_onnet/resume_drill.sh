@@ -37,6 +37,8 @@ $ISO $PY -W ignore -m onnet run "${ARGS[@]}" --resume > $O/resume.log 2>&1; rc=$
 $ISO $PY -W ignore -m onnet --dryrun ${RUN}_dry/sandbox announced > $O/announced_at_end.txt 2>&1
 cp $RUN/onnet_run_result*.json $O/ 2>/dev/null
 cp ${RUN}_dry/sandbox/state/*.jsonl $O/ 2>/dev/null
+# the fake world's server belonged to the killed process group's sandbox and outlives the kill: stop it by PID
+for p in $(ps -eo pid,args | grep "onnet.dryrun.world_server $(pwd)/${RUN}_dry/sandbox" | grep -v grep | awk '{print $1}'); do kill $p 2>/dev/null; done
 $PY - "$O" "$RUN" "$rc" "$n_meas_before" <<'PYEOF'
 import sys, json, os, glob, re
 O, RUN, rc, n_before = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])

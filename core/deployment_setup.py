@@ -1835,6 +1835,8 @@ def get_random_deployment(problem_size, **kwargs):
 		from onnet import prototype as _proto
 		os.environ['SCULPTOR_ONNET_CLIENT_REACHABILITY'] = 'recorded'
 		deployment = _proto.emulated_from_2024(load_actual_deployment(_inner, **kwargs), _inner)
+		if not _shim_dpsize:
+			deployment['measurement_backend'] = 'emulator'   # converted: emulated, never the live path of the plain name
 	elif 'actual' in _inner:
 		deployment = load_actual_deployment(_inner, **kwargs)
 	else:

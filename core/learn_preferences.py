@@ -158,7 +158,7 @@ def stamp_deployment(deployment, requested_dpsize, shim_dpsize=False):
 	"""Called by core.deployment_setup.get_random_deployment on a freshly built EMULATED deployment.
 	Returns it untouched (no new keys) unless a seam is wanted; then stamps 'measurement_backend' and
 	'seam_dir', applies SCULPTOR_FAKE_TESTBED_MAX_UGS, and for the shim builds the testbed world."""
-	backend = resolve_backend(dpsize=requested_dpsize)
+	backend = resolve_backend(dpsize=requested_dpsize, deployment=deployment)
 	if backend == 'live' or not deployment.get('simulated', True):
 		return deployment            # live: raised when a solver object is built, not here
 	if not seam_wanted(backend, shim_dpsize):
