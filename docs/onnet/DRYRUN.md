@@ -385,3 +385,53 @@ curl (each would write a marker) and no confirmation settings: 12 cases, each mu
 marker; one of them is the exact load that caused the incident, one spoofs
 `SCULPTOR_DRYRUN_ISOLATED=1` on the real network. Rule for all work on this code: every Python
 invocation goes through `onnet/dryrun/isolate.sh`.
+
+## Announcements from intent (2026-12-16)
+
+`onnet/communities.py` now derives communities from intent, under two switches (spec keys,
+`live_config.toml [peering]`, `run_paper_table.sh` env):
+
+- `intent = "care"` (new default for live and the dry run). Only the deployment's own ingresses at a
+  site (sessions some user group has a route through) must match. Every wanted ingress hears the
+  route, and no unwanted ingress does. All other sessions are "don't care" and may hear it.
+  "Every ingress at this site" then costs 0 communities. New encodings: `none`, and `blacklist`
+  (block unwanted ingresses, plus the route server of each IXP through which one of them would
+  hear the route, using member selection where a wanted peer needs that route server).
+  `intent = "exact"` is the old rule.
+- `ixp_mode = "avoid"`: 20473:6601 on every announcement, and IXP-only ingresses are dropped.
+
+The peering_measurements builder gets the care set from SCULPTOR in-process
+(`register_deployment`) and refuses if its rules differ from SCULPTOR's.
+
+Why IXP avoid is costly: IXP-only ingresses are 90% of each deployment's ingresses (for example
+Amsterdam 100 of 104), and the best ingress for 73-77% of volume. Dropping them strands nobody by
+route, but transit capacity can't carry the load.
+
+`tests_onnet/limit_cost.py` (limit 20, no large communities):
+
+| Model | Anycast keeps (3 sites) | Anycast keeps (8 sites) | Random half-site subsets kept |
+|---|---|---|---|
+| exact | 57 / 212 | 120 / 260 | 49-66 % |
+| care | 212 / 212 | 260 / 260 | 51-67 % |
+| care + avoid IXP | 15 / 212 | 29 / 260 | 7-12 % |
+| exact, limit 200 + large | 210 / 212 | 258 / 260 | 99 % |
+
+10-site paper table, emulator, PIN_UGS=2076 (latency ms / stranded volume / objective):
+
+| Strategy | exact, 20 | care, 20 | care + avoid IXP, 20 | exact, 200 + large | no model |
+|---|---|---|---|---|---|
+| SCULPTOR | 141.60 / 65 % / 295,910 | 34.37 / 0 % / 56,895 | 57.01 / 97 % / 326,493 | 34.26 / 0 % / 534 | 34.22 / 0 % / 533 |
+| PAINTER | 52.22 / 67 % | 35.93 / 0 % / 59,138 | 51.27 / 98 % | 35.93 / 0 % / 627 | 35.93 / 0 % |
+| AnyOpt | 38.79 / 63 % | 39.29 / 0 % / 113,767 | 43.92 / 98 % | 39.29 / 0 % / 55,693 | same |
+| Anycast | 44.15 / 62 % | 52.58 / 0 % / 265,848 | 33.67 / 98 % | 52.58 / 0 % / 266,306 | same |
+| Unicast | 37.51 / 77 % | 38.90 / 0 % / 113,002 | 55.42 / 98 % | 38.90 / 0 % / 53,155 | same |
+| One-per-peering | 33.54 / 0 % | 33.54 / 0 % / 487 | 44.62 / 99 % | 33.38 / 0 % / 464 | same |
+
+With care at limit 20, normal-case latency equals the unconstrained run and nothing is stranded.
+The objective is still about 100x worse for SCULPTOR, because of the resilience term: under
+single-ingress failure, 12.9 % of volume is congested (0 % unconstrained). Some backup
+advertisements (arbitrary subsets of a site's IXP peers) are still cut to what 20 communities
+can express.
+
+Three-way equality under care, 10 sites (`runs/tbl_eq/pfc10`): emulator == shim == dry run,
+0 of 814 cells different (settings 4eb770c6f05e).
