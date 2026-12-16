@@ -15,9 +15,10 @@ export SCULPTOR_DEPLOYMENT_SEED=${SEED:-31415} SCULPTOR_LP_BACKEND=flow SCULPTOR
 export SCULPTOR_N_WORKERS=${SCULPTOR_N_WORKERS:-2} RAY_ADDRESS=local SCULPTOR_DISABLE_PARALLEL_STRATEGIES=1
 export SCULPTOR_FAILURE_EVAL_TOPK=${SCULPTOR_FAILURE_EVAL_TOPK:-popps:5,pops:3}
 # MAX_COMMUNITIES=<n> [LARGE=1] is the community limit of the realisability model; MAX_COMMUNITIES=off = no model
+# INTENT=care|exact (default care: only the deployment's ingresses must match), IXP_MODE=use|avoid (default use)
 LGJ=false; [ "${LARGE:-0}" = 1 ] && LGJ=true
 if [ "$L" = off ]; then export SCULPTOR_ONNET_REALISABILITY=off
-else export SCULPTOR_ONNET_REALISABILITY='{"peers_csv": "'$CSV'", "max_communities": '$L', "large_allowed": '$LGJ', "encoding": "auto"}'; fi
+else export SCULPTOR_ONNET_REALISABILITY='{"peers_csv": "'$CSV'", "max_communities": '$L', "large_allowed": '$LGJ', "encoding": "auto", "intent": "'${INTENT:-care}'", "ixp": "'${IXP_MODE:-use}'"}'; fi
 export SCULPTOR_DRYRUN_OVERRIDES='{"probing": {"pinger_rounds": '${PINGER_ROUNDS:-3}'}}'
 # Worker seed, hash seed, belief memo and true-objective cadence are NOT set here on purpose: the
 # pipeline itself gives every backend of a seam run the same ones (core/learn_preferences.py) and

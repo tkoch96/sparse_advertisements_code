@@ -30,6 +30,22 @@ member-selection scheme. It is never announced to, in any backend.
 The SAME realise() is applied by the SCULPTOR seam for every measurement backend (emulator, shim,
 dry run, live): the optimiser's catchments are those of the realised advertisement, and the testbed
 is only ever asked for realisable ones (core/learn_preferences.py, Realiser).
+
+Intent (spec 'intent'):
+  exact   the announcement must reach exactly `peers` and no other session at the site.
+  care    (default for live / dry run) only the deployment's own ingresses at the site matter (the
+          "care set": sessions some user group has a route through). An encoding is valid when every
+          wanted peer receives the route and no UNWANTED care peer does; sessions outside the care set
+          are "don't care" (no user group in the deployment can enter through them), so they may
+          receive it. "Every ingress of the deployment at this site" then costs 0 communities. Extra
+          candidates: 'none' (no communities) and 'blacklist' (block each unwanted care peer, and the
+          route server of each IXP through which an unwanted care peer would hear it, using the IXP's
+          member selection where a wanted peer needs that route server).
+          The care set is the deployment's ingresses (extra_popps, or register_deployment()).
+IXP mode (spec 'ixp'):
+  use     IXP sessions are ingresses like any other.
+  avoid   never announce to IXP peers: every announcement carries 20473:6601 (or 20473:6000), and an
+          ingress with only IXP sessions is unaddressable (dropped by realise()).
 """
 import os, csv, json
 from onnet.dryrun import vultr_policy as _vp
@@ -87,10 +103,20 @@ def _is32(x):
 	return int(x) > 65535
 
 
+INTENTS, IXP_MODES = ('exact', 'care'), ('use', 'avoid')
+NONIXP = {'provider', 'privatepeer', 'customer'}
+
+
 class Site:
-	def __init__(self, name, sessions, max_communities=20, large_allowed=False, encoding='auto'):
+	def __init__(self, name, sessions, max_communities=20, large_allowed=False, encoding='auto', intent='exact', care=None, ixp='use'):
 		self.name, self.S = name, sessions
 		self.max_communities, self.large_allowed, self.encoding = int(max_communities), bool(large_allowed), encoding
+		if intent not in INTENTS or ixp not in IXP_MODES:
+			raise ValueError('intent {!r} / ixp {!r}'.format(intent, ixp))
+		if intent == 'care' and care is None:
+			raise ValueError("intent 'care' needs the deployment's ingresses at {} (extra_popps or register_deployment())".format(name))
+		self.intent, self.ixp = intent, ixp
+		self.care = None if intent == 'exact' else frozenset(str(p) for p in care if str(p) in sessions)
 		self.ixps = sorted(set(i for s in sessions.values() for i in s['rs_ixps']), key=int)
 		self._enc, self._real = {}, {}
 
@@ -109,6 +135,8 @@ class Site:
 			return False
 		if _is32(peer) and not self.large_allowed:
 			return False                 # needs 20473:6099:X (or an IXP community with a 32-bit half)
+		if self.ixp == 'avoid':
+			return bool(s['types'] & NONIXP)
 		if s['types'] & set(DIRECT):
 			return True
 		return self.rs_ixp(peer) is not None and not _is32(peer)
@@ -144,20 +172,74 @@ class Site:
 				out += [('c', '{},{}'.format(i, p)) for p in ps]
 		return out
 
+	def _rs_select(self, ixp, members):
+		"""At the route server of `ixp`: block everyone but `members` (None: no known scheme)."""
+		t = _scheme(ixp)
+		if t == 1:
+			return [('c', '0,{}'.format(ixp))] + [('c', '{},{}'.format(ixp, p)) for p in members]
+		if t == 2:
+			return [('c', '65000,0')] + [('c', '64960,{}'.format(p)) for p in members]
+		if t == 3:
+			return [('c', '65001,{}'.format(p)) for p in members]
+		if t == 4:
+			return [('c', '{},0'.format(ixp))] + [('c', '{},{}'.format(ixp, p)) for p in members]
+		return None
+
+	def _blacklist(self, T, U):
+		"""Everyone by default; block the unwanted care peers U on their direct sessions, and each route
+		server through which one of them would hear the route (member selection where a wanted
+		route-server-only peer needs it). None if an IXP without a known scheme would need it."""
+		out = [self._block(p) for p in sorted(U, key=int) if self.S[p]['types'] & set(DIRECT)]
+		want_rs = {}
+		for p in T:
+			if not self.S[p]['types'] & set(DIRECT):
+				want_rs.setdefault(self.rs_ixp(p), []).append(p)
+		bad_ixps = sorted(set(i for p in U if 'routeserver' in self.S[p]['types'] for i in self.S[p]['rs_ixps']), key=int)
+		for i in bad_ixps:
+			if i in want_rs:
+				sel = self._rs_select(i, sorted(want_rs[i], key=int))
+				if sel is None:
+					return None
+				out += sel
+			else:
+				out.append(self._block(i))
+		return out
+
 	def candidates(self, peers):
 		T = set(peers)
 		direct = sorted((p for p in T if self.S[p]['types'] & set(DIRECT)), key=int)
 		rs = sorted((p for p in T if not self.S[p]['types'] & set(DIRECT)), key=int)
-		rsp = self._rs_part(rs)
+		alladdr = all(self.addressable(p) for p in T)
+		rsp = self._rs_part(rs) if alladdr else None
+		care = self.care if self.care is not None else frozenset(self.S)
+		U = (care | T) - T                          # sessions that must NOT receive the route
 		cands = []
+		if self.intent == 'care' and self.encoding == 'auto':
+			if not U:
+				cands.append(('none', [('c', '20473,6601')] if self.ixp == 'avoid' else []))
+			if self.ixp == 'avoid':
+				cands.append(('blacklist', [self._block(p) for p in sorted(U, key=int) if self.S[p]['types'] & NONIXP] + [('c', '20473,6601')]))
+			else:
+				b = self._blacklist(T, U)
+				if b is not None:
+					cands.append(('blacklist', b))
+		if not alladdr:
+			return cands
 		if self.encoding in ('auto', 'whitelist'):
 			cands.append(('whitelist', [('c', '20473,6000')] + [self._allow(p) for p in direct] + rsp))
 		if self.encoding in ('auto', 'mixed'):
-			m = [self._block(p) for p in sorted(self.S, key=int) if p not in T and self.S[p]['types'] & {'provider', 'privatepeer', 'customer'}]
+			m = [self._block(p) for p in sorted(U, key=int) if self.S[p]['types'] & NONIXP]
 			m.append(('c', '20473,6601'))
-			m += [self._allow(p) for p in direct if not self.S[p]['types'] & {'provider', 'privatepeer', 'customer'}]
+			m += [self._allow(p) for p in direct if not self.S[p]['types'] & NONIXP]
 			cands.append(('mixed', m + rsp))
 		return cands
+
+	def ok(self, got, peers):
+		"""Does the receiver set `got` carry out the intent `peers`?"""
+		T = set(peers)
+		if self.intent == 'exact':
+			return got == T
+		return T <= got and not (got & (self.care - T))
 
 	def encode(self, peers):
 		"""-> {'name', 'communities': [...], 'large': [...], 'n': count toward the limit} or None."""
@@ -165,14 +247,16 @@ class Site:
 		if key in self._enc:
 			return self._enc[key]
 		best = None
-		if key and all(self.addressable(p) for p in key):
+		# exact: every peer must be singled out, so each must be addressable. care: a peer that needs
+		# no community of its own (e.g. everyone at the site is wanted) is fine; the checker decides.
+		if key and all(p in self.S for p in key) and (self.intent == 'care' or all(self.addressable(p) for p in key)):
 			for name, items in self.candidates(key):
 				c = [v for k, v in items if k == 'c']
 				l = [v for k, v in items if k == 'l']
 				if (l and not self.large_allowed) or len(c) + len(l) > self.max_communities:
 					continue
 				got, _ = _vp.receivers(self.S, c, l, max_communities=self.max_communities, large_allowed=self.large_allowed)
-				if got != set(key):
+				if not self.ok(got, key):
 					continue
 				if best is None or len(c) + len(l) < best['n']:
 					best = {'name': name, 'communities': c, 'large': l, 'n': len(c) + len(l)}
@@ -183,6 +267,9 @@ class Site:
 		"""-> tuple of the peers announced to (subset of `peers`, in rank order; may be empty)."""
 		key = frozenset(peers)
 		if key in self._real:
+			return self._real[key]
+		if self.intent == 'care' and key and self.encode(sorted(key, key=self.rank)) is not None:
+			self._real[key] = tuple(sorted(key, key=self.rank))
 			return self._real[key]
 		T = sorted((p for p in key if self.addressable(p)), key=self.rank)
 		while T and self.encode(T) is None:
@@ -199,15 +286,30 @@ class Site:
 
 class Realiser:
 	"""All sites of one session table under one pair of limits."""
-	def __init__(self, peers_csv, max_communities=20, large_allowed=False, encoding='auto', extra_popps=None):
-		self.spec = {'peers_csv': peers_csv, 'max_communities': int(max_communities), 'large_allowed': bool(large_allowed), 'encoding': encoding}
+	def __init__(self, peers_csv, max_communities=20, large_allowed=False, encoding='auto', extra_popps=None, intent='exact', ixp='use'):
+		self.spec = {'peers_csv': peers_csv, 'max_communities': int(max_communities), 'large_allowed': bool(large_allowed), 'encoding': encoding,
+			'intent': intent, 'ixp': ixp}
+		if extra_popps is None and intent == 'care':
+			extra_popps = registered_deployment()
+			other = _DEPLOYMENT['spec']
+			mine = {'max_communities': int(max_communities), 'large_allowed': bool(large_allowed), 'intent': intent, 'ixp': ixp}
+			if extra_popps is not None and other is not None and other != mine:
+				# the builder would encode under different rules than SCULPTOR planned with
+				raise ValueError('realisability model of the builder {} != the one SCULPTOR registered {}'.format(mine, other))
+		self.care = None
+		if extra_popps is not None:
+			self.care = {}
+			for pop, peer in extra_popps:
+				self.care.setdefault(str(pop), set()).add(str(peer))
 		self.sessions = load_sessions(peers_csv, extra_popps)
 		self.sites = {}
 
 	def site(self, name):
 		s = self.sites.get(name)
 		if s is None:
-			s = self.sites[name] = Site(name, self.sessions.get(name, {}), self.spec['max_communities'], self.spec['large_allowed'], self.spec['encoding'])
+			care = None if self.care is None else self.care.get(name, set())
+			s = self.sites[name] = Site(name, self.sessions.get(name, {}), self.spec['max_communities'], self.spec['large_allowed'], self.spec['encoding'],
+				self.spec['intent'], care, self.spec['ixp'])
 		return s
 
 	def realise(self, popps):
@@ -233,8 +335,26 @@ def from_env(extra_popps=None):
 	return from_spec(json.loads(v), extra_popps)
 
 
+_DEPLOYMENT = {'popps': None, 'spec': None}
+
+
+def register_deployment(popps, spec=None):
+	"""The deployment's ingresses for this process: the care set of every Realiser built without
+	extra_popps (the peering_measurements builder that turns `peers at a site` into communities on
+	the live / dry-run path). from_spec() registers them whenever it is given them."""
+	_DEPLOYMENT['popps'] = None if popps is None else sorted(set((str(p[0]), str(p[1])) for p in popps))
+	_DEPLOYMENT['spec'] = None if popps is None or spec is None else {k: spec.get(k) for k in ('max_communities', 'large_allowed', 'intent', 'ixp')}
+
+
+def registered_deployment():
+	return _DEPLOYMENT['popps']
+
+
 def from_spec(spec, extra_popps=None):
-	return Realiser(os.path.expanduser(spec['peers_csv']), spec.get('max_communities', 20), spec.get('large_allowed', False), spec.get('encoding', 'auto'), extra_popps)
+	if extra_popps is not None:
+		register_deployment(extra_popps, dict(spec, intent=spec.get('intent', 'exact'), ixp=spec.get('ixp', 'use')))
+	return Realiser(os.path.expanduser(spec['peers_csv']), spec.get('max_communities', 20), spec.get('large_allowed', False), spec.get('encoding', 'auto'), extra_popps,
+		spec.get('intent', 'exact'), spec.get('ixp', 'use'))
 
 
 def default_spec():
@@ -252,7 +372,8 @@ def default_spec():
 		return None
 	src = ov.get('pm_data_from') or os.path.join(cfg['paths']['state_dir'], 'data')
 	return {'peers_csv': os.path.join(src, 'vultr_peers_inferred.csv'), 'max_communities': int(pe['max_communities']),
-		'large_allowed': bool(pe['large_communities_allowed']), 'encoding': pe.get('community_encoding', 'auto')}
+		'large_allowed': bool(pe['large_communities_allowed']), 'encoding': pe.get('community_encoding', 'auto'),
+		'intent': pe.get('community_intent', 'care'), 'ixp': pe.get('ixp_mode', 'use')}
 
 
 def spec_from_env(backend=None):

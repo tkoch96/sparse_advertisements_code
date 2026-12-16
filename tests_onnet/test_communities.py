@@ -110,3 +110,76 @@ def test_real_session_table_anycast_like_sets(csvfn):
 	direct = sorted((p for p in s.S if s.addressable(p) and 'ixp_direct' in s.S[p]['types']), key=int)[:40]
 	r = s.realise(direct)
 	assert len(r) == 19 and _receivers(s, s.encode(r)) == set(r)
+
+
+# ---- intent 'care': only the deployment's ingresses matter -------------------------------------
+CARE = [('s', p) for p in ('174', '1299', '64512', '2119', '8220')]
+
+
+def _care_site(csvfn, L=20, large=True, ixp='use', care=CARE):
+	return cm.Realiser(csvfn, L, large, 'auto', extra_popps=care, intent='care', ixp=ixp).site('s')
+
+
+def _care_ok(s, e, T):
+	got = _receivers(s, e)
+	return set(T) <= got and not (got & (s.care - set(T)))
+
+
+def test_care_all_ingresses_is_no_communities(csvfn):
+	s = _care_site(csvfn)
+	e = s.encode([p for _, p in CARE])
+	assert e['name'] == 'none' and e['n'] == 0
+	assert _receivers(s, e) == set(s.S)                 # everybody at the site hears it; only the care set matters
+
+
+def test_care_every_subset_is_realised_whole_and_cheaply(csvfn):
+	s = _care_site(csvfn, L=6)
+	care = sorted(p for _, p in CARE)
+	rng = random.Random(2)
+	for _ in range(200):
+		T = rng.sample(care, rng.randint(1, len(care)))
+		assert s.realise(T) == tuple(sorted(T, key=s.rank)), T
+		e = s.encode(T)
+		assert e['n'] <= 6 and _care_ok(s, e, T), (T, e)
+
+
+def test_care_blacklist_blocks_route_servers_of_unwanted_peers(csvfn):
+	s = _care_site(csvfn)
+	e = s.encode(['174', '1299', '64512', '2119'])       # everything but the route-server-only 8220
+	assert e['name'] == 'blacklist' and e['communities'] == ['64600,6777']    # no wanted peer needs that route server: block it whole
+	assert _care_ok(s, e, ['174', '1299', '64512', '2119']) and '8220' not in _receivers(s, e)
+
+
+def test_care_never_exceeds_exact(csvfn):
+	ex, ca = _site(csvfn), _care_site(csvfn)
+	care = sorted(p for _, p in CARE)
+	for k in range(1, len(care) + 1):
+		for T in [care[:k], care[-k:]]:
+			assert ca.encode(T)['n'] <= ex.encode(T)['n']
+
+
+def test_ixp_avoid_drops_ixp_only_ingresses_and_always_tags_6601(csvfn):
+	s = _care_site(csvfn, ixp='avoid')
+	assert not s.addressable('2119') and not s.addressable('8220') and s.addressable('174')
+	r = s.realise(['174', '2119', '8220', '64512'])
+	assert r == ('174', '64512')
+	e = s.encode(r)
+	got = _receivers(s, e)
+	assert e['n'] <= 3 and {'174', '64512'} <= got and not got & {'2119', '1267', '8220', '9002', '20326', '25369', '6939', '1299'}
+
+
+def test_care_needs_the_deployment(csvfn):
+	cm.register_deployment(None)
+	with pytest.raises(ValueError):
+		cm.Realiser(csvfn, 20, True, intent='care').site('s')
+	cm.register_deployment(CARE)
+	assert cm.Realiser(csvfn, 20, True, intent='care').site('s').care == frozenset(p for _, p in CARE)
+	cm.register_deployment(None)
+
+
+def test_builder_refuses_rules_other_than_sculptors(csvfn):
+	cm.from_spec({'peers_csv': csvfn, 'max_communities': 20, 'large_allowed': True, 'intent': 'care', 'ixp': 'use'}, extra_popps=CARE)
+	cm.Realiser(csvfn, 20, True, intent='care', ixp='use')                    # same rules: fine
+	with pytest.raises(ValueError):
+		cm.Realiser(csvfn, 20, True, intent='care', ixp='avoid')
+	cm.register_deployment(None)
