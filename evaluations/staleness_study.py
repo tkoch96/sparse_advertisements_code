@@ -139,6 +139,9 @@ if _REPO_ROOT not in sys.path:
 os.chdir(_REPO_ROOT)
 
 STRATEGIES = ['sparse', 'painter', 'anyopt', 'anycast', 'one_per_pop', 'one_per_peering']
+# the other objectives (--objectives all); lower is better for all of them
+EXTRA_COLS = ['lat_nocap_ms', 'steady_sentinel_ms', 'popp_fail_latency_ms', 'popp_fail_congested', 'popp_fail_sentinel_ms',
+              'lat_res_objective', 'pop_fail_latency_ms', 'pop_fail_congested']
 REF_STRATEGY = 'one_per_peering'
 
 # OVH site codes (ovh_daily_loads.csv 'location') -> (lat, lon)
@@ -342,17 +345,68 @@ def drifted_deployment(sas, base_dep, drift, ug_f=None, poppi_f=None):
     return dep
 
 
-def eval_adv_under(sas, base_dep, adv, dep):
+def sentinel_latency(sas, ret):
+    """volume-weighted mean of lats_by_ug with congested / unrouted volume charged at the sentinel
+    (what generate_paper_table's latency+resilience objective uses)."""
+    lats = np.asarray(ret['lats_by_ug'], dtype=float).flatten()
+    vols = np.asarray(sas.whole_deployment_ug_vols, dtype=float).flatten()
+    return float((lats * vols).sum() / max(vols.sum(), 1e-12))
+
+
+def failure_metrics(sas, adv, scenarios):
+    """mean over failure scenarios (each a list of popp indices to fail) of routed latency, congested share and
+    sentinel-charged latency, under the deployment currently loaded in sas."""
+    from helpers.helpers import threshold_a
+    lat, cong, sent = [], [], []
+    for failed in scenarios:
+        a = np.copy(adv)
+        a[list(failed), :] = 0
+        ret = sas.solve_lp_with_failure_catch(threshold_a(a))
+        m = lp_metrics(sas, ret)
+        lat.append(m['latency_ms']); cong.append(m['congested_frac']); sent.append(sentinel_latency(sas, ret))
+    if not lat:
+        return {'latency_ms': float('nan'), 'congested_frac': float('nan'), 'sentinel_ms': float('nan')}
+    return {'latency_ms': float(np.nanmean(lat)), 'congested_frac': float(np.nanmean(cong)), 'sentinel_ms': float(np.nanmean(sent))}
+
+
+def extra_objectives(sas, adv, strat, steady_ret):
+    """the other objectives of the paper table for one advertisement under the loaded deployment:
+    latency without capacities (every UG at its best reachable ingress), PoPP-failure and PoP-failure latency and
+    congestion (top-K / all sites, scenarios fixed on day 0), and the latency + gamma * resilience objective."""
+    out = {}
+    vols = np.asarray(sas.whole_deployment_ug_vols, dtype=float).flatten()
+    bl = G['best_lats'].get(strat)
+    if bl is not None:
+        from helpers.constants import NO_ROUTE_LATENCY
+        ok = bl < 0.5 * NO_ROUTE_LATENCY
+        out['lat_nocap_ms'] = float((bl[ok] * vols[ok]).sum() / max(vols[ok].sum(), 1e-12))
+    out['steady_sentinel_ms'] = sentinel_latency(sas, steady_ret)
+    sc = G['scenarios'].get(strat, {})
+    if sc.get('popps'):
+        fm = failure_metrics(sas, adv, sc['popps'])
+        out.update(popp_fail_latency_ms=fm['latency_ms'], popp_fail_congested=fm['congested_frac'], popp_fail_sentinel_ms=fm['sentinel_ms'])
+        out['lat_res_objective'] = out['steady_sentinel_ms'] + G['gamma'] * fm['sentinel_ms']
+    if sc.get('pops'):
+        fm = failure_metrics(sas, adv, sc['pops'])
+        out.update(pop_fail_latency_ms=fm['latency_ms'], pop_fail_congested=fm['congested_frac'])
+    return out
+
+
+def eval_adv_under(sas, base_dep, adv, dep, strat=None):
     """evaluate a fixed advertisement and the one-per-peering reference under deployment dep."""
     from helpers.helpers import threshold_a
     sas.update_deployment(dep)
     sas.clear_lp_caches()          # LP cache keys on adv only (TODO-VERIFY a)
-    m = lp_metrics(sas, sas.solve_lp_with_failure_catch(threshold_a(adv)))
+    ret = sas.solve_lp_with_failure_catch(threshold_a(adv))
+    m = lp_metrics(sas, ret)
     rm = lp_metrics(sas, sas.solve_lp_with_failure_catch(np.eye(sas.n_popps)))   # re-solve oracle == one_per_peering
-    return {'latency_ms': m['latency_ms'], 'noroute_frac': m['noroute_frac'],
-            'congested_frac': m['congested_frac'], 'objective': m['objective'],
-            'ref_latency_ms': rm['latency_ms'], 'ref_congested_frac': rm['congested_frac'],
-            'ref_objective': rm['objective']}
+    out = {'latency_ms': m['latency_ms'], 'noroute_frac': m['noroute_frac'],
+           'congested_frac': m['congested_frac'], 'objective': m['objective'],
+           'ref_latency_ms': rm['latency_ms'], 'ref_congested_frac': rm['congested_frac'],
+           'ref_objective': rm['objective']}
+    if strat is not None and G.get('objectives') == 'all':
+        out.update(extra_objectives(sas, adv, strat, ret))
+    return out
 
 
 def eval_task(task):
@@ -427,7 +481,7 @@ def eval_sample_task(task):
             ug_f = ug_factors_from_ingress(sas, factors, catch[strat])
             pf = factors
         dep = drifted_deployment(sas, base_dep, drift, ug_f=ug_f, poppi_f=pf)
-        r = eval_adv_under(sas, base_dep, adv, dep)
+        r = eval_adv_under(sas, base_dep, adv, dep, strat=strat)
         r.update({'strategy': strat, 'horizon': h, 'sample': si,
                   'mean_factor': float(factors.mean()), 'max_factor': float(factors.max()),
                   'seconds': round(time.time() - t0, 1)})
@@ -476,6 +530,9 @@ def main():
     ap.add_argument('--variant', choices=['detrended', 'raw'], default='detrended')
     ap.add_argument('--unit', choices=['ug', 'ingress'], default='ug',
                     help='sample mode: independent draw per UG, or per ingress (UGs follow their day-0 ingress)')
+    ap.add_argument('--objectives', choices=['steady', 'all'], default='steady',
+                    help='all: also latency without capacity, PoPP / PoP failure latency and congestion, latency + gamma x resilience')
+    ap.add_argument('--failures', type=int, default=26, help='--objectives all: top-K PoPP failure scenarios by carried volume (day 0)')
     ap.add_argument('--couple', choices=['ref', 'own'], default='ref',
                     help='per-ingress drift: couple UGs by the one-per-peering catchment (ref, same field for every strategy) or by each strategy\'s own day-0 catchment (own)')
     ap.add_argument('--quick', action='store_true', help='smoke test: horizons 1,30,365 and 5 samples')
@@ -615,10 +672,31 @@ def main_sample(args, horizons, clip):
         ref = day0_catchments(sas, {'_ref': np.eye(sas.n_popps)})['_ref']
         catch = {strat: ref for strat in advs}
 
+    G['objectives'] = args.objectives
+    G['best_lats'], G['scenarios'], G['gamma'] = {}, {}, float(getattr(sas, 'gamma', 4.0) or 4.0)
+    if args.objectives == 'all':
+        from helpers.helpers import threshold_a
+        sas.update_deployment(base_dep)
+        sas.clear_lp_caches()
+        vols = np.asarray(sas.whole_deployment_ug_vols, dtype=float).flatten()
+        pops = sorted({p[0] for p in sas.popps})
+        for strat, adv in advs.items():
+            ta = threshold_a(adv)
+            G['best_lats'][strat] = np.asarray(sas.calculate_user_choice(ta, mode='best')[0], dtype=float).flatten()
+            _, catch0 = sas.calculate_user_choice(ta)
+            carried = np.zeros(sas.n_popps)
+            for ugi, lst in catch0.items():
+                for poppi, frac in lst:
+                    carried[poppi] += frac * vols[ugi]
+            top = [int(i) for i in np.argsort(-carried, kind='stable')[:args.failures] if carried[i] > 0]
+            G['scenarios'][strat] = {'popps': [[i] for i in top],
+                                     'pops': [[sas.popp_to_ind[p] for p in sas.popps if p[0] == pop] for pop in pops]}
+        print('[objectives] all: latency without capacity, top-{} PoPP failures and {} PoP failures per strategy, '
+              'latency + {:g} x resilience'.format(args.failures, len(pops), G['gamma']), flush=True)
     # day 0: the undrifted evaluation, once per strategy
     day0 = {}
     for strat, adv in advs.items():
-        day0[strat] = eval_adv_under(sas, base_dep, adv, base_dep)
+        day0[strat] = eval_adv_under(sas, base_dep, adv, base_dep, strat=strat)
         print('[day0] {:>16s}: lat {:.1f} ms, congested {:.3f}, obj {:.3f} (ref obj {:.3f})'.format(
             strat, day0[strat]['latency_ms'], day0[strat]['congested_frac'], day0[strat]['objective'],
             day0[strat]['ref_objective']), flush=True)
@@ -667,7 +745,7 @@ def read_rows(fn):
 def summarise(rows, advs, horizons, args, t0):
     derive(rows)
     cols = ['strategy', 'horizon', 'sample', 'latency_ms', 'congested_frac', 'noroute_frac', 'objective',
-            'ref_latency_ms', 'ref_congested_frac', 'ref_objective', 'obj_rel_day0', 'degradation', 'gap_to_ref',
+            'ref_latency_ms', 'ref_congested_frac', 'ref_objective', 'obj_rel_day0', 'degradation', 'gap_to_ref'] + EXTRA_COLS + [
             'mean_factor', 'max_factor', 'seconds']
     rows.sort(key=lambda r: (r['strategy'], r['horizon'], r['sample']))
     with open(os.path.join(args.out, 'staleness.csv'), 'w', newline='') as f:
@@ -676,7 +754,8 @@ def summarise(rows, advs, horizons, args, t0):
         w.writerows(rows)
 
     # summary: mean and 95% CI over samples per strategy x horizon
-    keys = ['latency_ms', 'congested_frac', 'noroute_frac', 'objective', 'ref_objective', 'obj_rel_day0', 'degradation', 'gap_to_ref']
+    keys = ['latency_ms', 'congested_frac', 'noroute_frac', 'objective', 'ref_objective', 'obj_rel_day0', 'degradation', 'gap_to_ref'] + \
+        [c for c in EXTRA_COLS if any(c in r for r in rows)]
     by = {}
     for r in rows:
         if r['horizon'] == 0:
