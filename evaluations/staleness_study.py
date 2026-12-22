@@ -395,11 +395,23 @@ def extra_objectives(sas, adv, strat, steady_ret):
     return out
 
 
+def drop_persistent_models():
+    """core/frozen_prefix_persistent keeps one HiGHS model per (sas, adv shape, scenarios, levers) and copies
+    whole_deployment_ug_to_vol into it at construction; it is NOT keyed on volumes, so after update_deployment
+    the model must be rebuilt or the frozen_prefix objective ignores the drift."""
+    try:
+        import core.frozen_prefix_persistent as fpp
+        fpp._MODELS.clear()
+    except Exception:
+        pass
+
+
 def eval_adv_under(sas, base_dep, adv, dep, strat=None, ref_measured=None):
     """evaluate a fixed advertisement and the one-per-peering reference under deployment dep."""
     from helpers.helpers import threshold_a
     sas.update_deployment(dep)
     sas.clear_lp_caches()          # LP cache keys on adv only (TODO-VERIFY a)
+    drop_persistent_models()       # frozen_prefix's persistent LP captured day-0 volumes
     ret = sas.solve_lp_with_failure_catch(threshold_a(adv))
     m = lp_metrics(sas, ret)
     rm = lp_metrics(sas, sas.solve_lp_with_failure_catch(np.eye(sas.n_popps)))   # re-solve oracle == one_per_peering
