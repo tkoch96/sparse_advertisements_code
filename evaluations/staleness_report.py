@@ -112,9 +112,9 @@ def main():
                         ax.step(np.r_[-1e-3, np.maximum(x, 1e-3)], np.r_[0, np.arange(1, len(x) + 1) / len(x)], where='post', color=COL[s], lw=1.6, label=name)
                     else:
                         ax.step(np.r_[1e-3, np.maximum(x, 1e-3)], np.r_[0, np.arange(1, len(x) + 1) / len(x)], where='post', color=COL[s], lw=1.6, label=name)
-                ax.set_xscale('log'); ax.set_xlim(1e-3, 1e3); ax.set_ylim(0, 1.02); ax.grid(alpha=0.3, which='both', lw=0.5)
+                ax.set_xscale('log'); ax.set_xlim(1e-3, 1e5); ax.set_ylim(0, 1.02); ax.grid(alpha=0.3, which='both', lw=0.5)
                 ax.set_title('{} day{} out'.format(h, '' if h == 1 else 's'), fontsize=10)
-                ax.set_xticks([1e-3, 1e-2, 1e-1, 1, 10, 100, 1000]); ax.set_xticklabels(['0', '0.01', '0.1', '1', '10', '100', '1000'], fontsize=8)
+                ax.set_xticks([1e-3, 1e-1, 1, 10, 100, 1000, 1e4, 1e5]); ax.set_xticklabels(["0", "0.1", "1", "10", "100", "1e3", "1e4", "1e5"], fontsize=8)
             xl = 'worse than day 0 (%)' if kind in ('rel', 'obj') else 'worse than freshly solved (% of optimum)' if kind == 'fresh' else 'more congested traffic than day 0 (points)'
             for ax in axs[-1]:
                 ax.set_xlabel(xl, fontsize=9)

@@ -559,3 +559,39 @@ costs SCULPTOR 0.3%, PAINTER 2%, AnyOpt 5% congested traffic at 10 sites. Conver
 second-order effect next to the capacity-slack assumption; every number above is conditional on capacities at
 1.1 x anycast load. Next: a capacity-scale sweep (1.1, 1.5, 2.0) in the study, and the same study on the
 testbed-realised (limit-20, best-effort) advertisements.
+
+## Staleness across all paper-table objectives (2026-12-22, evening)
+
+`evaluations/staleness_study.py --objectives all` (50 OVH drift samples per
+horizon, 10 sites lim10_200 and 3 sites, per-UG and per-ingress drift) and
+`evaluations/staleness_report.py` → `figures/stale_all_*`,
+`figures/stale_all_report_{10site,3site}/` (CDF grid per objective,
+`time_to_rebalance.csv`). Bundle on the storage box:
+`onnet_tables/staleness_all_20261222.tgz` (md5 e8518c3e08b72d445b74fad506352101).
+
+Days until the objective is ≥5% worse than on day 0 (10 sites, per-UG drift,
+10%-risk / median over samples):
+
+| objective | OPP | PAINTER | Anycast | Unicast | SCULPTOR | AnyOpt |
+|---|---|---|---|---|---|---|
+| latency, no capacities | >365 | >365 | >365 | >365 | >365 | >365 |
+| steady LP (lat + congestion penalty) | 103/270 | 32/55 | ≤1/2 | 19/48 | 49/140 | 17/43 |
+| steady LP vs freshly re-solved | >365 | 34/62 | ≤1/2 | 25/50 | 180/342 | 20/49 |
+| single-PoPP-failure latency | 49/137 | 17/42 | 180/>365 | 45/>365 | 35/69 | 90/>365 |
+| single-PoPP-failure congested (+5 pts) | 102/212 | 32/55 | 4/12 | 25/49 | 75/147 | 18/44 |
+| site-failure congested (+5 pts) | 18/45 | 16/41 | 6/16 | 4/9 | 3/5 | 5/17 |
+| latency + γ·resilience (paper) | 46/127 | 11/27 | ≤1/≤1 | ≤1/3 | 33/57 | 4/13 |
+
+Per-ingress (correlated) drift shortens everything by roughly 2–4x
+(paper objective: SCULPTOR 7/38 d, PAINTER 2/19, AnyOpt 2/7, OPP 8/49).
+
+Reading: latency alone never moves (routes are frozen; only weights drift).
+Every objective that charges congestion is a cliff, not a slope: it is flat
+until the first link overflows, then the sentinel term dominates and the
+paper objective is hundreds to tens of thousands of percent worse. So "time
+to rebalance" is the time to first overflow, which is set by (a) how much
+slack a strategy leaves on its busiest links and (b) which failure scenario
+is being charged. SCULPTOR has the most steady-state slack of the sparse
+strategies, but loses it fastest under site failure (it packs the surviving
+sites tightly), so its lead shrinks on the paper objective. All numbers
+conditional on capacity = 1.1 × anycast load.
