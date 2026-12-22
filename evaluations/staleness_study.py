@@ -141,7 +141,8 @@ os.chdir(_REPO_ROOT)
 STRATEGIES = ['sparse', 'painter', 'anyopt', 'anycast', 'one_per_pop', 'one_per_peering']
 # the other objectives (--objectives all); lower is better for all of them
 EXTRA_COLS = ['lat_nocap_ms', 'steady_sentinel_ms', 'popp_fail_latency_ms', 'popp_fail_congested', 'popp_fail_sentinel_ms',
-              'lat_res_objective', 'pop_fail_latency_ms', 'pop_fail_congested']
+              'lat_res_objective', 'pop_fail_latency_ms', 'pop_fail_congested',
+              'measured_objective', 'ref_measured_objective']   # --value measured: the trained objective itself
 REF_STRATEGY = 'one_per_peering'
 
 # OVH site codes (ovh_daily_loads.csv 'location') -> (lat, lon)
@@ -251,6 +252,8 @@ def build_solver(run_pkl, verbose=False):
     from helpers.helpers import deployment_to_prefixes
     from core.sparse_advertisements_v3 import Sparse_Advertisement_Eval
     import evaluations.wrapper_eval as we   # gamma=4, capacity=True, lambduh=0 (lines 26-31)
+    from core import hard_objectives
+    hard_objectives.register()               # extension LPs (max_util, frac_beyond_optimal, frozen_prefix, ...) selectable by name
 
     d = pickle.load(open(run_pkl, 'rb'))
     deployment = d['deployment'][0]
@@ -392,7 +395,7 @@ def extra_objectives(sas, adv, strat, steady_ret):
     return out
 
 
-def eval_adv_under(sas, base_dep, adv, dep, strat=None):
+def eval_adv_under(sas, base_dep, adv, dep, strat=None, ref_measured=None):
     """evaluate a fixed advertisement and the one-per-peering reference under deployment dep."""
     from helpers.helpers import threshold_a
     sas.update_deployment(dep)
@@ -406,6 +409,13 @@ def eval_adv_under(sas, base_dep, adv, dep, strat=None):
            'ref_objective': rm['objective']}
     if strat is not None and G.get('objectives') == 'all':
         out.update(extra_objectives(sas, adv, strat, ret))
+    if G.get('value') == 'measured':
+        # the objective the solution was trained for, as the paper table reports it
+        # (Sparse_Advertisement_Eval.measured_objective: minimized; includes gamma x resilience where the objective has it)
+        out['measured_objective'] = float(sas.measured_objective(threshold_a(adv)))
+        if ref_measured is None:
+            ref_measured = float(sas.measured_objective(np.eye(sas.n_popps)))
+        out['ref_measured_objective'] = ref_measured
     return out
 
 
@@ -472,6 +482,7 @@ def eval_sample_task(task):
     n = sas.n_ug if unit == 'ug' else sas.n_popps
     factors = np.clip(np.power(2.0, pool[rng.randint(0, len(pool), size=n)]), clip[0], clip[1])
     rows = []
+    ref_m = None   # the re-solved reference is the same for every strategy when the drift field does not depend on the strategy
     for strat, adv in advs.items():
         t0 = time.time()
         if unit == 'ug':
@@ -481,7 +492,9 @@ def eval_sample_task(task):
             ug_f = ug_factors_from_ingress(sas, factors, catch[strat])
             pf = factors
         dep = drifted_deployment(sas, base_dep, drift, ug_f=ug_f, poppi_f=pf)
-        r = eval_adv_under(sas, base_dep, adv, dep, strat=strat)
+        r = eval_adv_under(sas, base_dep, adv, dep, strat=strat, ref_measured=ref_m)
+        if ref_m is None and (unit == 'ug' or G.get('couple', 'ref') == 'ref'):
+            ref_m = r.get('ref_measured_objective')
         r.update({'strategy': strat, 'horizon': h, 'sample': si,
                   'mean_factor': float(factors.mean()), 'max_factor': float(factors.max()),
                   'seconds': round(time.time() - t0, 1)})
@@ -530,6 +543,8 @@ def main():
     ap.add_argument('--variant', choices=['detrended', 'raw'], default='detrended')
     ap.add_argument('--unit', choices=['ug', 'ingress'], default='ug',
                     help='sample mode: independent draw per UG, or per ingress (UGs follow their day-0 ingress)')
+    ap.add_argument('--value', choices=['steady', 'measured'], default='steady',
+                    help='measured: also record sas.measured_objective (the objective the pickle was trained for) per strategy and for the re-solved one-per-peering reference')
     ap.add_argument('--objectives', choices=['steady', 'all'], default='steady',
                     help='all: also latency without capacity, PoPP / PoP failure latency and congestion, latency + gamma x resilience')
     ap.add_argument('--failures', type=int, default=26, help='--objectives all: top-K PoPP failure scenarios by carried volume (day 0)')
@@ -673,6 +688,8 @@ def main_sample(args, horizons, clip):
         catch = {strat: ref for strat in advs}
 
     G['objectives'] = args.objectives
+    G['value'] = args.value
+    G['couple'] = getattr(args, 'couple', 'ref')
     G['best_lats'], G['scenarios'], G['gamma'] = {}, {}, float(getattr(sas, 'gamma', 4.0) or 4.0)
     if args.objectives == 'all':
         from helpers.helpers import threshold_a

@@ -24,7 +24,9 @@ METRICS = [('objective', 'steady LP objective (latency + congestion penalty)', '
            ('popp_fail_congested', 'congested share under single-PoPP failure', 'pts'),
            ('pop_fail_latency_ms', 'latency under site failure', 'rel'),
            ('pop_fail_congested', 'congested share under site failure', 'pts'),
-           ('lat_res_objective', 'latency + gamma x resilience (paper objective)', 'rel')]
+           ('lat_res_objective', 'latency + gamma x resilience (paper objective)', 'rel'),
+           ('measured_objective', 'the objective the solution was trained for (final objective value, minimized)', 'min'),
+           ('measured_vs_fresh', 'trained objective vs freshly re-solved one-per-peering (extra gap)', 'minfresh')]
 
 
 def read(fn):
@@ -53,6 +55,13 @@ def degradations(rows, col, kind):
             o0 = d0['objective']; v = 100.0 * (o0 - r['objective']) / abs(o0)
         elif kind == 'fresh':
             v = 100.0 * ((r['ref_objective'] - r['objective']) - (d0['ref_objective'] - d0['objective'])) / abs(r['ref_objective'])
+        elif kind == 'min':
+            m0 = d0.get(col, float('nan')); v = 100.0 * (r.get(col, float('nan')) - m0) / abs(m0) if m0 == m0 and m0 != 0 else float('nan')
+        elif kind == 'minfresh':
+            if 'ref_measured_objective' in r and r['ref_measured_objective'] == r['ref_measured_objective']:
+                v = 100.0 * ((r['measured_objective'] - r['ref_measured_objective']) - (d0['measured_objective'] - d0['ref_measured_objective'])) / abs(r['ref_measured_objective'])
+            else:
+                v = float('nan')
         elif kind == 'rel':
             m0 = d0.get(col, float('nan')); v = 100.0 * (r.get(col, float('nan')) - m0) / abs(m0) if m0 == m0 and m0 != 0 else float('nan')
         else:
@@ -96,7 +105,9 @@ def main():
         label, d = item.split('=', 1)
         rows = read(os.path.join(d, 'staleness.csv'))
         hs = sorted({r['horizon'] for r in rows if r['horizon'] > 0})
-        present = [m for m in METRICS if m[0] in ('objective', 'objective_vs_fresh') or any(m[0] in r and r[m[0]] == r[m[0]] for r in rows)]
+        present = [m for m in METRICS if m[0] in ('objective', 'objective_vs_fresh')
+                   or (m[0] == 'measured_vs_fresh' and any('ref_measured_objective' in r and r['ref_measured_objective'] == r['ref_measured_objective'] for r in rows))
+                   or any(m[0] in r and r[m[0]] == r[m[0]] for r in rows)]
         n = len(rows) // max(len({r['strategy'] for r in rows}), 1)
         for col, title, kind in present:
             deg = degradations(rows, col, kind)
@@ -112,9 +123,9 @@ def main():
                         ax.step(np.r_[-1e-3, np.maximum(x, 1e-3)], np.r_[0, np.arange(1, len(x) + 1) / len(x)], where='post', color=COL[s], lw=1.6, label=name)
                     else:
                         ax.step(np.r_[1e-3, np.maximum(x, 1e-3)], np.r_[0, np.arange(1, len(x) + 1) / len(x)], where='post', color=COL[s], lw=1.6, label=name)
-                ax.set_xscale('log'); ax.set_xlim(1e-3, 1e5); ax.set_ylim(0, 1.02); ax.grid(alpha=0.3, which='both', lw=0.5)
+                ax.set_xscale('log'); ax.set_xlim(1e-3, 1e3); ax.set_ylim(0, 1.02); ax.grid(alpha=0.3, which='both', lw=0.5)
                 ax.set_title('{} day{} out'.format(h, '' if h == 1 else 's'), fontsize=10)
-                ax.set_xticks([1e-3, 1e-1, 1, 10, 100, 1000, 1e4, 1e5]); ax.set_xticklabels(["0", "0.1", "1", "10", "100", "1e3", "1e4", "1e5"], fontsize=8)
+                ax.set_xticks([1e-3, 1e-2, 1e-1, 1, 10, 100, 1000]); ax.set_xticklabels(['0', '0.01', '0.1', '1', '10', '100', '1000'], fontsize=8)
             xl = 'worse than day 0 (%)' if kind in ('rel', 'obj') else 'worse than freshly solved (% of optimum)' if kind == 'fresh' else 'more congested traffic than day 0 (points)'
             for ax in axs[-1]:
                 ax.set_xlabel(xl, fontsize=9)
