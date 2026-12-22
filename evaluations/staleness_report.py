@@ -26,7 +26,8 @@ METRICS = [('objective', 'steady LP objective (latency + congestion penalty)', '
            ('pop_fail_congested', 'congested share under site failure', 'pts'),
            ('lat_res_objective', 'latency + gamma x resilience (paper objective)', 'rel'),
            ('measured_objective', 'the objective the solution was trained for (final objective value, minimized)', 'min'),
-           ('measured_vs_fresh', 'trained objective vs freshly re-solved one-per-peering (extra gap)', 'minfresh')]
+           ('measured_vs_fresh', 'trained objective vs freshly re-solved one-per-peering (extra gap)', 'minfresh'),
+           ('measured_rel_opp', 'trained objective relative to re-solved OPP: change in obj/OPP since day 0', 'ratio')]
 
 
 def read(fn):
@@ -61,6 +62,12 @@ def degradations(rows, col, kind):
             if 'ref_measured_objective' in r and r['ref_measured_objective'] == r['ref_measured_objective']:
                 v = 100.0 * ((r['measured_objective'] - r['ref_measured_objective']) - (d0['measured_objective'] - d0['ref_measured_objective'])) / abs(r['ref_measured_objective'])
             else:
+                v = float('nan')
+        elif kind == 'ratio':
+            # objective as a multiple of the freshly re-solved OPP objective; degradation = growth of that multiple
+            try:
+                v = 100.0 * ((r['measured_objective'] / r['ref_measured_objective']) / (d0['measured_objective'] / d0['ref_measured_objective']) - 1.0)
+            except (KeyError, ZeroDivisionError):
                 v = float('nan')
         elif kind == 'rel':
             m0 = d0.get(col, float('nan')); v = 100.0 * (r.get(col, float('nan')) - m0) / abs(m0) if m0 == m0 and m0 != 0 else float('nan')
@@ -106,7 +113,7 @@ def main():
         rows = read(os.path.join(d, 'staleness.csv'))
         hs = sorted({r['horizon'] for r in rows if r['horizon'] > 0})
         present = [m for m in METRICS if m[0] in ('objective', 'objective_vs_fresh')
-                   or (m[0] == 'measured_vs_fresh' and any('ref_measured_objective' in r and r['ref_measured_objective'] == r['ref_measured_objective'] for r in rows))
+                   or (m[0] in ('measured_vs_fresh', 'measured_rel_opp') and any('ref_measured_objective' in r and r['ref_measured_objective'] == r['ref_measured_objective'] for r in rows))
                    or any(m[0] in r and r[m[0]] == r[m[0]] for r in rows)]
         n = len(rows) // max(len({r['strategy'] for r in rows}), 1)
         for col, title, kind in present:
