@@ -64,6 +64,37 @@ class Testbed_Unavailable(RuntimeError):
 	pass
 
 
+class Advertisement_Budget_Exhausted(RuntimeError):
+	"""SCULPTOR_ADV_BUDGET measured advertisements were spent (training + evaluation + failure evaluation)."""
+	pass
+
+
+BUDGET_ENV = 'SCULPTOR_ADV_BUDGET'      # total measured advertisements a run may spend, all phases; unset / 0 = unlimited
+LEDGER_ENV = 'SCULPTOR_ADV_LEDGER'      # a jsonl file that gets one summary line per run (a counter across runs)
+REAL_CLASSES = ('exact', 'leaked', 'dropped', 'mixed', 'empty')
+
+
+def adv_budget():
+	try:
+		return int(os.environ.get(BUDGET_ENV) or 0)
+	except ValueError:
+		return 0
+
+
+def popp_weights(deployment):
+	"""{(site, peer): volume whose lowest-latency ingress it is}: the weight the best-effort realisation
+	uses to pick the closest realisable announcement, and the priority of a measurement."""
+	perfs = deployment.get('whole_deployment_ug_perfs') or deployment['ug_perfs']
+	vols = deployment.get('whole_deployment_ug_to_vol') or deployment['ug_to_vol']
+	w = {}
+	for ug, d in perfs.items():
+		if not d:
+			continue
+		best = min(d, key=d.get)
+		w[(str(best[0]), str(best[1]))] = w.get((str(best[0]), str(best[1])), 0.0) + float(vols.get(ug, 0.0))
+	return w
+
+
 # ------------------------------------------------------------------------------------------
 # resolution
 # ------------------------------------------------------------------------------------------
@@ -282,6 +313,13 @@ class Preference_Learner:
 		self.checks = {'rows_checked': 0, 'rows_wrong': 0, 'rows_unanswered': 0, 'rows_deduced_after': 0, 'rows_guessed': 0,
 			'advs_with_wrong_rows': 0, 'advs_unmeasured': 0, 'deployment_edits': 0}
 		self.reader_oracle = {'lookups': 0, 'distinct': set()}
+		# the advertisement ledger: every distinct intent the run asked for, how it was realised, and
+		# the measurement budget spent per phase (write_report -> accounting.json['advertisements'])
+		self.real_info = {}
+		self.ledger_seen = set()
+		self.ledger_fn = os.path.join(seam_dir, 'advertisements.jsonl')
+		self.ledger = {'intents': 0, 'by_class': {c: {'n': 0, 'w_dropped': 0.0, 'w_leaked': 0.0} for c in REAL_CLASSES},
+			'by_tag_class': {}, 'failure_scenarios': {}, 'budget': adv_budget(), 'budget_exhausted': False}
 		self._rw = None
 		self._world = None
 		self.t_created = time.time()
@@ -333,10 +371,11 @@ class Preference_Learner:
 		# [onnet] which advertisements the testbed can realise (community limit, unaddressable
 		# ingresses): a property of the testbed, the same for every backend (onnet/communities.py)
 		meta['realisability'] = None
+		meta['popp_weights'] = popp_weights(dep)
 		if os.environ.get('SCULPTOR_ONNET_REALISABILITY') or self.backend in ('dryrun', 'live'):
 			from onnet import communities as _cm
 			meta['realisability'] = _cm.spec_from_env(self.backend)
-		self._set_realiser(meta['realisability'])
+		self._set_realiser(meta['realisability'], meta['popp_weights'])
 		prios = dep.get('whole_deployment_ingress_priorities') or dep.get('ingress_priorities')
 		perfs = dep['whole_deployment_ug_perfs']
 		if self.backend in TESTBED_BACKENDS:
@@ -393,7 +432,7 @@ class Preference_Learner:
 		meta = pickle.load(open(self.meta_fn, 'rb'))
 		self.world_ugs, self.world_popps = meta['ugs'], meta['popps']
 		self.tb_dir = meta.get('tb_dir')
-		self._set_realiser(meta.get('realisability'))
+		self._set_realiser(meta.get('realisability'), meta.get('popp_weights'))
 		self._index()
 		if self.is_owner and self.backend in TESTBED_BACKENDS:
 			d = pickle.load(open(os.path.join(self.seam_dir, 'driver_only.pkl'), 'rb'))
@@ -401,25 +440,41 @@ class Preference_Learner:
 			self.tb_config = d.get('config', {})
 
 	# ---- realisable advertisements ----------------------------------------------------------
-	def _set_realiser(self, spec):
+	def _set_realiser(self, spec, weights=None):
 		self.realisability = spec
 		self.realiser = None
 		self._real_cache = {}
+		self.popp_weights = weights or {}
 		if spec:
 			from onnet import communities as _cm
-			self.realiser = _cm.from_spec(spec, extra_popps=[(str(p[0]), str(p[1])) for p in self.world_popps])
+			self.realiser = _cm.from_spec(spec, extra_popps=[(str(p[0]), str(p[1])) for p in self.world_popps], weights=weights)
+
+	def weight_of(self, key):
+		"""Volume whose best ingress is in the advertisement: its priority when measurements are rationed."""
+		wp = self.world_popps
+		return sum(self.popp_weights.get((str(wp[i][0]), str(wp[i][1])), 0.0) for i in key)
 
 	def realise_key(self, key):
 		"""key: sorted tuple of world ingress indices -> the sorted tuple the testbed announces to
-		when asked for `key` (the same tuple when no realisability model is set). Idempotent."""
+		when asked for `key` (the same tuple when no realisability model is set). Under the best-effort
+		policy the result may contain ingresses that are not in `key` (they hear the route too).
+		Idempotent: realising a realised key returns it."""
 		if getattr(self, 'realiser', None) is None:
 			return key
 		r = self._real_cache.get(key)
 		if r is None:
 			wp = self.world_popps
-			got = set(self.realiser.realise([(str(wp[i][0]), str(wp[i][1])) for i in key]))
-			r = self._real_cache[key] = tuple(i for i in key if (str(wp[i][0]), str(wp[i][1])) in got)
+			info = self.realiser.realise_info([(str(wp[i][0]), str(wp[i][1])) for i in key])
+			got = set(info['realised'])
+			r = tuple(sorted(i for i, p in enumerate(wp) if (str(p[0]), str(p[1])) in got))
+			self._real_cache[key] = r
+			self._real_cache.setdefault(r, r)
+			self.real_info[key] = info
 		return r
+
+	def realise_info(self, key):
+		self.realise_key(key)
+		return self.real_info.get(key)
 
 	def realise_a(self, sas, a):
 		"""The thresholded advertisement with every column replaced by its realisable version."""
@@ -433,14 +488,58 @@ class Preference_Learner:
 				continue
 			key = tuple(sorted(pm[i] for i in inds))
 			r = self.realise_key(key)
-			if len(r) != len(key):
+			if r != key:
 				if out is None:
 					out = a.copy()
 				keep = set(r)
+				inv = self._inv_pmap(sas)
 				for i in inds:
 					if pm[i] not in keep:
 						out[i, prefix_i] = 0
+				for w in keep - set(key):
+					j = inv.get(w)
+					if j is not None:
+						out[j, prefix_i] = 1
 		return a if out is None else out
+
+	def _inv_pmap(self, sas):
+		m = getattr(sas, '_seam_inv_pmap', None)
+		if m is None or m[0] is not sas.popps:
+			m = sas._seam_inv_pmap = (sas.popps, {w: j for j, w in enumerate(self._pmap(sas))})
+		return m[1]
+
+	# ---- failure scenarios the testbed can emulate ---------------------------------------
+	def failure_emulable(self, sas, a, failed_inds):
+		"""Can the testbed emulate `failed_inds` (solver indices) failing under advertisement `a`?
+		A failure is emulated by re-announcing every column without the failed ingresses. It is
+		emulable when each such column realises to exactly the deployed column minus the failed
+		ingresses: nothing else dropped, and the failed ingress not leaking back in (e.g. through a
+		route server that cannot be closed). The same answer in every backend."""
+		if getattr(self, 'realiser', None) is None:
+			return True
+		pm = self._pmap(sas)
+		failed = set(pm[i] for i in failed_inds)
+		a = np.asarray(a)
+		for prefix_i in range(a.shape[1]):
+			inds = np.where(a[:, prefix_i])[0]
+			base = tuple(sorted(pm[i] for i in inds))
+			if not failed & set(base):
+				continue
+			deployed = set(self.realise_key(base))
+			want = tuple(sorted(deployed - failed))
+			if len(want) < 2:
+				continue                       # trivial column: no announcement to make
+			if set(self.realise_key(want)) != set(want):
+				return False
+		return True
+
+	def note_failure_scenarios(self, which, n_total, n_emulable, vol_total, vol_emulable):
+		d = self.ledger['failure_scenarios'].setdefault(which, {'calls': 0, 'scenarios': 0, 'emulable': 0, 'vol': 0.0, 'vol_emulable': 0.0})
+		d['calls'] += 1
+		d['scenarios'] += int(n_total)
+		d['emulable'] += int(n_emulable)
+		d['vol'] += float(vol_total)
+		d['vol_emulable'] += float(vol_emulable)
 
 	def _index(self):
 		self.ug_index = {ug: i for i, ug in enumerate(self.world_ugs)}
@@ -490,10 +589,36 @@ class Preference_Learner:
 		out = []
 		for prefix_i in range(a.shape[1]):
 			inds = np.where(a[:, prefix_i])[0]
-			key = self.realise_key(tuple(sorted(pm[i] for i in inds))) if len(inds) else ()
+			intent = tuple(sorted(pm[i] for i in inds))
+			key = self.realise_key(intent) if len(inds) else ()
 			if len(key) >= 2:
 				out.append((prefix_i, key))
+				self._ledger_intent(intent)
 		return out
+
+	def _ledger_intent(self, intent):
+		"""Record a distinct intent once: how the testbed realises it (class, deviation volume)."""
+		if not self.is_owner or intent in self.ledger_seen or len(intent) < 2:
+			return
+		self.ledger_seen.add(intent)
+		who, tg = current()
+		info = self.real_info.get(intent) or {'class': 'exact', 'dropped': [], 'leaked': [], 'w_dropped': 0.0, 'w_leaked': 0.0, 'n': None}
+		L = self.ledger
+		L['intents'] += 1
+		c = L['by_class'][info['class']]
+		c['n'] += 1
+		c['w_dropped'] += info['w_dropped']
+		c['w_leaked'] += info['w_leaked']
+		tc = L['by_tag_class'].setdefault(tg, {k: 0 for k in REAL_CLASSES})
+		tc[info['class']] += 1
+		try:
+			with open(self.ledger_fn, 'a') as f:
+				f.write(json.dumps({'who': who, 'tag': tg, 'n_intent': len(intent), 'n_realised': len(self.realise_key(intent)),
+					'class': info['class'], 'n_dropped': len(info['dropped']), 'n_leaked': len(info['leaked']),
+					'w_dropped': round(info['w_dropped'], 3), 'w_leaked': round(info['w_leaked'], 3), 'n_communities': info.get('n'),
+					'weight': round(self.weight_of(intent), 3)}) + "\n")
+		except OSError:
+			pass
 
 	# ---- the call ------------------------------------------------------------------------
 	def request(self, sas, a):
@@ -527,7 +652,10 @@ class Preference_Learner:
 
 	def learn_sets(self, popp_sets):
 		"""Learn advertisements given as lists of ingress tuples (no solver object needed)."""
-		keys = [self.realise_key(tuple(sorted(self.popp_index[p] for p in s))) for s in popp_sets if len(s) >= 2]
+		intents = [tuple(sorted(self.popp_index[p] for p in s)) for s in popp_sets if len(s) >= 2]
+		keys = [self.realise_key(k) for k in intents]
+		for k in intents:
+			self._ledger_intent(k)
 		keys = [k for k in keys if len(k) >= 2]
 		if not self.is_owner or not keys:
 			return
@@ -570,6 +698,22 @@ class Preference_Learner:
 				pass
 
 	def _learn(self, keys, rec):
+		# priority: the advertisements that carry the most traffic first, so that a rationed budget
+		# buys the measurements that matter most to the objective (ties: lexicographic key, stable)
+		budget = self.ledger['budget']
+		if budget:
+			keys = sorted(keys, key=lambda k: (-self.weight_of(k), k))
+			spent = sum(r['advs_measured'] + r['advs_deduced'] for r in self.acct.values())
+			room = budget - spent
+			if room < len(keys):
+				keep, rest = keys[:max(room, 0)], keys[max(room, 0):]
+				if keep:
+					self._learn(keep, rec)
+				self.ledger['budget_exhausted'] = True
+				self.ledger['budget_refused'] = self.ledger.get('budget_refused', 0) + len(rest)
+				self.write_report(quiet=True)
+				raise Advertisement_Budget_Exhausted("[onnet seam] {} measured advertisements spent (SCULPTOR_ADV_BUDGET={}); {} more wanted by {}".format(
+					spent + len(keep), budget, len(rest), current()))
 		if self.backend == 'emulator':
 			for k in keys:
 				self.cache[k] = True
@@ -834,8 +978,15 @@ class Preference_Learner:
 			_st, _fp = run_settings(self.backend, getattr(self, '_settings_deployment', None), self.realisability)
 		except Exception as e:
 			_st, _fp = {'error': repr(e)}, 'ERROR'
+		adv = dict(self.ledger)
+		adv['measured_total'] = tot['advs_measured']            # THE global counter: every phase, this run
+		adv['measured_by_phase'] = {tg: v['advs_measured'] for tg, v in by_tag.items()}
+		adv['deduced_total'] = tot['advs_deduced']
+		adv['distinct_learned'] = len(self.cache)
+		adv['by_class'] = {c: {'n': v['n'], 'w_dropped': round(v['w_dropped'], 3), 'w_leaked': round(v['w_leaked'], 3)} for c, v in adv['by_class'].items()}
+		adv['failure_scenarios'] = {w: dict(d, vol=round(d['vol'], 3), vol_emulable=round(d['vol_emulable'], 3)) for w, d in adv['failure_scenarios'].items()}
 		out = {'backend': self.backend, 'seam_dir': self.seam_dir, 'settings': _st, 'settings_fingerprint': _fp,
-			'rows': rows, 'by_tag': by_tag, 'total': tot,
+			'rows': rows, 'by_tag': by_tag, 'total': tot, 'advertisements': adv,
 			'distinct_advertisements_by_who': {w: len(s) for w, s in sorted(self.unique_by_who.items())},
 			'distinct_advertisements': len(self.cache), 'checks': dict(self.checks),
 			'wall_s': round(time.time() - self.t_created, 1)}
@@ -871,6 +1022,19 @@ class Preference_Learner:
 					os.replace(fn + '.tmp', fn)
 				except OSError:
 					pass
+		led = os.environ.get(LEDGER_ENV)
+		if led:
+			try:
+				if os.path.dirname(led):
+					os.makedirs(os.path.dirname(led), exist_ok=True)
+				a = rep['advertisements']
+				with open(led, 'a') as f:
+					f.write(json.dumps({'t': time.time(), 'seam_dir': self.seam_dir, 'backend': self.backend, 'settings': rep.get('settings_fingerprint'),
+						'measured_total': a['measured_total'], 'measured_by_phase': a['measured_by_phase'], 'intents': a['intents'],
+						'by_class': {c: v['n'] for c, v in a['by_class'].items()}, 'budget': a['budget'], 'budget_exhausted': a['budget_exhausted'],
+						'testbed_hours': rep.get('testbed', {}).get('testbed_hours')}) + "\n")
+			except OSError:
+				pass
 		if not quiet:
 			print(format_report(rep), flush=True)
 		return rep
@@ -895,6 +1059,16 @@ def format_report(rep):
 	lines.append('[seam] distinct advertisements learned: {}; catchment rows checked {} / wrong {} / unanswered {} / deduced afterwards {}; '
 		'deployment edits {}; un-prefetched oracle lookups by readers: {}'.format(rep['distinct_advertisements'], c['rows_checked'],
 			c['rows_wrong'], c.get('rows_unanswered', 0), c.get('rows_deduced_after', 0), c['deployment_edits'], rep['reader_oracle_lookups']['lookups']))
+	a = rep.get('advertisements')
+	if a:
+		cls = ", ".join('{} {}'.format(c, v['n']) for c, v in a['by_class'].items() if v['n'])
+		lines.append('[seam] advertisements: {} measured in all ({}); {} distinct intents realised as: {}; volume on dropped ingresses {:.0f}, on leaked {:.0f}{}'.format(
+			a['measured_total'], ", ".join('{} {}'.format(k, v) for k, v in sorted(a['measured_by_phase'].items())), a['intents'], cls or 'none',
+			sum(v['w_dropped'] for v in a['by_class'].values()), sum(v['w_leaked'] for v in a['by_class'].values()),
+			'; BUDGET {} EXHAUSTED'.format(a['budget']) if a.get('budget_exhausted') else (' (budget {})'.format(a['budget']) if a.get('budget') else '')))
+		for w, d in sorted(a['failure_scenarios'].items()):
+			lines.append('[seam] failure scenarios ({}): {} of {} emulable on the testbed, carrying {:.1f}% of the failed traffic'.format(
+				w, d['emulable'], d['scenarios'], 100.0 * d['vol_emulable'] / max(d['vol'], 1e-12)))
 	if 'testbed' in rep and 'testbed_hours' in rep['testbed']:
 		t = rep['testbed']
 		lines.append('[seam] virtual testbed clock: {} h total ({} h of it solver compute), {} calls, {} advertisements, {} traceroutes'.format(

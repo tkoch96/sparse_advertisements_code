@@ -435,3 +435,62 @@ can express.
 
 Three-way equality under care, 10 sites (`runs/tbl_eq/pfc10`): emulator == shim == dry run,
 0 of 814 cells different (settings 4eb770c6f05e).
+
+## Advertisement ledger, best-effort realisation, emulable failures (2026-12-22)
+
+**Ledger (every seam run).** `accounting.json['advertisements']` and `advertisements.jsonl` in the seam
+dir: measured advertisements in all and per phase (training_measurement, true_objective_logging,
+strategy_scoring, evaluation, failure_evaluation, ...), every distinct intent with how the testbed
+realised it (class exact / leaked / dropped / mixed, deviating ingresses, their traffic weight,
+communities used). `SCULPTOR_ADV_LEDGER=<file>` appends one line per run across runs.
+`SCULPTOR_ADV_BUDGET=N` caps measured advertisements across all phases: each batch is measured in
+order of the traffic it carries (volume whose best ingress is in the announcement) and the run stops
+with `Advertisement_Budget_Exhausted` once N is spent, ledger written. Priority ordering applies only
+under a budget, so unbudgeted runs are unchanged.
+
+**Best-effort realisation (`policy: besteffort`, default under intent care).** When the intent has no
+exact encoding within the limit, the realiser picks the closest announcement by traffic weight among:
+cutting wanted ingresses (the old behaviour), a partial blacklist that leaves open what cannot be
+closed (unwanted ingresses leak in), or no communities. Weights = volume whose best ingress it is,
+registered with the deployment (`register_deployment(popps, spec, weights)`), so the
+peering_measurements builder makes the same choice.
+
+**Emulable failure scenarios.** A failure is emulated on the testbed by re-announcing without the
+failed ingress. Where that announcement cannot be made exactly (the failed peer also hears the route
+through a route server that cannot be closed within the limit) the scenario is skipped in every
+backend alike and counted in the ledger with the traffic it carries. 10 sites, limit 20, intent care:
+122 of 260 single-ingress scenarios are not emulable (93 Amsterdam, 18 Singapore, 11 Toronto: peers
+on route servers AS206221 / AS55518 / AS24115 / AS57369 with no known member-selection scheme), and
+they carry about 50% of the traffic; all 48 site failures are emulable. Over the 6 strategies: 948 of
+1,560 scenarios emulable, 58% of the failed traffic.
+
+**10-site table at limit 20** (`table_lim10_be`, emulator, PIN_UGS=2076; latency / PoPP-fail latency /
+% congested under PoPP failure / objective):
+
+| Strategy | care, strict (Dec 16) | care, best effort + emulable-only failures | limit 200 + large (all scenarios) |
+|---|---|---|---|
+| SCULPTOR | 34.37 / 36.14 / 12.9 % / 56,895 | 34.41 / 35.40 / 0 % / 535 | 34.26 / 35.83 / 0 % / 534 |
+| PAINTER | 35.93 / 39.03 / 13.9 % / 59,138 | 35.93 / 37.72 / 0 % / 637 | 35.93 / 38.78 / 0 % / 627 |
+| AnyOpt | 39.29 / 40.71 / 19.9 % / 113,767 | 39.29 / 41.85 / 0 % / 920 | 39.29 / 41.60 / 8.7 % / 55,693 |
+| Unicast | 38.90 / 40.31 / 15.4 % / 113,002 | 38.90 / 41.51 / 0 % / 955 | 38.90 / 41.00 / 6.2 % / 53,155 |
+| Anycast | 52.58 / 48.99 / 12.5 % / 265,848 | 52.58 / 49.38 / 4.8 % / 274,316 | 52.58 / 49.62 / 6.3 % / 266,306 |
+| One-per-peering | 33.54 / 34.69 / 0 % / 487 | 33.39 / 34.28 / 0 % / 460 | 33.38 / 34.42 / 0 % / 464 |
+
+The 12.9% failure-case congestion of Dec 16 was the strict realiser cutting "site minus failed peer"
+announcements to 19 peers; it is gone. But the limit-20 failure columns now cover only the emulable
+scenarios (58% of failed traffic), which is why AnyOpt and Unicast show 0% congestion here and 6-9% at
+limit 200: a selection effect, not an improvement. Advertisements measured in this run: 854 (573
+training, 123 failure evaluation, 120 other training, 28 true-objective logging, 8 strategy scoring);
+856 intents, 854 exact, 2 leaked.
+
+**Decision pending (Tom):** for the paper table under a 20-community testbed, report failure
+resilience over all scenarios from the model (as the unlimited table does) and use the testbed only to
+validate the emulable 58%, or report the emulable subset only (as this table does).
+
+**OVH link drift (`runs/ovh/` on VULTR_Analysis, `tests_onnet/../runs/ovh_link_drift.py`).** From the
+2024 parse of OVH's weather map (3,767 links, June 2020 to July 2023), 222 busy long-lived links kept.
+Change in a link's 7-day-smoothed daily p95 load after h days, network trend removed (median / 90th
+percentile / share beyond 25%): 7 d 3% / 12% / 3%; 9 d 3% / 14% / 4%; 30 d 6% / 24% / 10%; 90 d
+10% / 39% / 20%; 365 d 18% / 68% / 39%. Transit and IXP links drift more than private peers. Gate for
+the AnyOpt plan: 9 days of staleness is about one point of median drift more than 7; convergence time
+is not where the comparison turns. Plans: docs/onnet/STALENESS_PLAN.md, docs/onnet/ANYOPT_PLAN.md.

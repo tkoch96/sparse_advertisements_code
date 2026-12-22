@@ -183,3 +183,48 @@ def test_builder_refuses_rules_other_than_sculptors(csvfn):
 	with pytest.raises(ValueError):
 		cm.Realiser(csvfn, 20, True, intent='care', ixp='avoid')
 	cm.register_deployment(None)
+
+
+# ---- best-effort policy: the closest realisable announcement ------------------------------------
+# 20326 and 25369 hear the route only through route server 206221, whose member selection is unknown:
+# wanting one of them means the other hears it too
+CARE2 = [('s', p) for p in ('174', '1299', '3356', '20326', '25369')]
+
+
+def test_besteffort_leaks_a_peer_that_cannot_be_excluded(csvfn):
+	s = cm.Realiser(csvfn, 20, True, 'auto', extra_popps=CARE2, intent='care').site('s')
+	i = s.realise_info(['174', '1299', '3356', '20326'])          # "site minus 25369"
+	assert i['class'] == 'leaked' and i['leaked'] == ['25369'] and set(i['realised']) == {'174', '1299', '3356', '20326', '25369'}
+	assert s.encode(i['realised'])['name'] == 'none'
+	strict = cm.Realiser(csvfn, 20, True, 'auto', extra_popps=CARE2, intent='care', policy='strict').site('s')
+	i2 = strict.realise_info(['174', '1299', '3356', '20326'])
+	assert i2['class'] == 'dropped' and i2['dropped'] == ['20326']   # strict: drop the one that needs the route server
+
+
+def test_besteffort_weights_decide_between_dropping_and_leaking(csvfn):
+	want = ['174', '1299', '3356', '20326']
+	heavy_leak = {('s', '25369'): 100.0, ('s', '20326'): 1.0}
+	s = cm.Realiser(csvfn, 20, True, 'auto', extra_popps=CARE2, intent='care', weights=heavy_leak).site('s')
+	i = s.realise_info(want)
+	assert i['class'] == 'dropped' and i['dropped'] == ['20326'] and i['w_dropped'] == 1.0
+	light_leak = {('s', '25369'): 0.1, ('s', '20326'): 50.0}
+	s = cm.Realiser(csvfn, 20, True, 'auto', extra_popps=CARE2, intent='care', weights=light_leak).site('s')
+	i = s.realise_info(want)
+	assert i['class'] == 'leaked' and i['w_leaked'] == 0.1
+
+
+def test_realised_set_is_itself_encodable_and_idempotent(csvfn):
+	care = [('s', p) for p in ('174', '1299', '3356', '64512', '2119', '8220', '9002')]
+	R = cm.Realiser(csvfn, 3, False, 'auto', extra_popps=care, intent='care')
+	s = R.site('s')
+	rng = random.Random(5)
+	peers = [p for _, p in care]
+	for _ in range(100):
+		T = rng.sample(peers, rng.randint(1, len(peers)))
+		i = s.realise_info(T)
+		if i['class'] == 'empty':
+			continue
+		assert s.encode(i['realised']) is not None and s.realise(i['realised']) == i['realised']
+		assert set(i['realised']) == (set(T) - set(i['dropped'])) | set(i['leaked'])
+	info = R.realise_info([('s', '174'), ('s', '1299'), ('s', '3356')])
+	assert set(info) >= {'realised', 'class', 'dropped', 'leaked', 'w_dropped', 'w_leaked', 'n', 'sites'}

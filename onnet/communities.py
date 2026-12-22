@@ -42,6 +42,15 @@ Intent (spec 'intent'):
           route server of each IXP through which an unwanted care peer would hear it, using the IXP's
           member selection where a wanted peer needs that route server).
           The care set is the deployment's ingresses (extra_popps, or register_deployment()).
+Policy (spec 'policy', care intent only):
+  strict      an intent with no valid encoding is cut down to the largest prefix (rank order) that has one.
+  besteffort  (default) the realisable announcement closest to the intent is chosen among: that cut
+              (wanted ingresses DROPPED), a partial blacklist that leaves open what cannot be closed
+              (unwanted ingresses LEAKED: they hear the route too), and no communities at all.
+              Closest = least volume on the deviating ingresses (weights = volume whose best ingress
+              it is, from register_deployment(); 1 per ingress without weights), then fewest tags.
+  realise_info() reports the class (exact / leaked / dropped / mixed / empty), the deviating ingresses
+  and their weight: the statistic the shim keeps per advertisement for post analysis.
 IXP mode (spec 'ixp'):
   use     IXP sessions are ingresses like any other.
   avoid   never announce to IXP peers: every announcement carries 20473:6601 (or 20473:6000), and an
@@ -103,13 +112,19 @@ def _is32(x):
 	return int(x) > 65535
 
 
-INTENTS, IXP_MODES = ('exact', 'care'), ('use', 'avoid')
+INTENTS, IXP_MODES, POLICIES = ('exact', 'care'), ('use', 'avoid'), ('strict', 'besteffort')
 NONIXP = {'provider', 'privatepeer', 'customer'}
 
 
 class Site:
-	def __init__(self, name, sessions, max_communities=20, large_allowed=False, encoding='auto', intent='exact', care=None, ixp='use'):
+	def __init__(self, name, sessions, max_communities=20, large_allowed=False, encoding='auto', intent='exact', care=None, ixp='use',
+			policy='besteffort', weights=None):
 		self.name, self.S = name, sessions
+		if policy not in POLICIES:
+			raise ValueError('policy {!r}'.format(policy))
+		self.policy = policy if intent == 'care' else 'strict'
+		self.weights = {str(k): float(v) for k, v in (weights or {}).items()}
+		self._info = {}
 		self.max_communities, self.large_allowed, self.encoding = int(max_communities), bool(large_allowed), encoding
 		if intent not in INTENTS or ixp not in IXP_MODES:
 			raise ValueError('intent {!r} / ixp {!r}'.format(intent, ixp))
@@ -205,6 +220,39 @@ class Site:
 				out.append(self._block(i))
 		return out
 
+	def _blacklist_partial(self, T, U):
+		"""Like _blacklist, but what cannot be closed is left open: a route server whose IXP has no
+		member-selection scheme while a wanted peer needs it, or a 32-bit IXP / peer without large
+		communities. -> (items, leaked_through) where the leak is resolved by receivers()."""
+		out = []
+		for p in sorted(U, key=int):
+			if self.S[p]['types'] & set(DIRECT) and (not _is32(p) or self.large_allowed):
+				out.append(self._block(p))
+		want_rs = {}
+		for p in T:
+			if not self.S[p]['types'] & set(DIRECT):
+				want_rs.setdefault(self.rs_ixp(p), []).append(p)
+		bad_ixps = sorted(set(i for p in U if 'routeserver' in self.S[p]['types'] for i in self.S[p]['rs_ixps']), key=int)
+		for i in bad_ixps:
+			if i in want_rs:
+				sel = self._rs_select(i, sorted(want_rs[i], key=int))
+				if sel is not None:
+					out += sel
+			elif not _is32(i) or self.large_allowed:
+				out.append(self._block(i))
+		return out
+
+	def _weight(self, peers):
+		return sum(self.weights.get(p, 1.0) for p in peers)
+
+	def _receivers_of(self, items):
+		c = [v for k, v in items if k == 'c']
+		l = [v for k, v in items if k == 'l']
+		if (l and not self.large_allowed) or len(c) + len(l) > self.max_communities:
+			return None, None
+		got, _ = _vp.receivers(self.S, c, l, max_communities=self.max_communities, large_allowed=self.large_allowed)
+		return got, {'communities': c, 'large': l, 'n': len(c) + len(l)}
+
 	def candidates(self, peers):
 		T = set(peers)
 		direct = sorted((p for p in T if self.S[p]['types'] & set(DIRECT)), key=int)
@@ -263,19 +311,72 @@ class Site:
 		self._enc[key] = best
 		return best
 
-	def realise(self, peers):
-		"""-> tuple of the peers announced to (subset of `peers`, in rank order; may be empty)."""
-		key = frozenset(peers)
-		if key in self._real:
-			return self._real[key]
-		if self.intent == 'care' and key and self.encode(sorted(key, key=self.rank)) is not None:
-			self._real[key] = tuple(sorted(key, key=self.rank))
-			return self._real[key]
+	def _strict(self, key):
 		T = sorted((p for p in key if self.addressable(p)), key=self.rank)
 		while T and self.encode(T) is None:
 			T.pop()
-		self._real[key] = tuple(T)
-		return self._real[key]
+		return tuple(T)
+
+	def realise(self, peers):
+		"""-> tuple of the peers announced to, in rank order (may be empty). Strict: a subset of `peers`.
+		Best effort (care intent): the deployment ingresses that receive the chosen announcement, which
+		may include unwanted ones that could not be excluded."""
+		return self.realise_info(peers)['realised']
+
+	def realise_info(self, peers):
+		"""-> {'realised': tuple, 'class': exact|leaked|dropped|mixed|empty, 'dropped': [...], 'leaked': [...],
+		'w_dropped', 'w_leaked', 'n': communities used, 'name': encoding}"""
+		key = frozenset(str(p) for p in peers)
+		hit = self._info.get(key)
+		if hit is not None:
+			return hit
+		T = sorted(key, key=self.rank) if all(p in self.S for p in key) else sorted((p for p in key if p in self.S), key=self.rank)
+		e = self.encode(T) if (self.intent == 'care' and T) else None
+		if e is None and self.intent == 'exact' and T:
+			r = self._strict(key)
+			e = self.encode(r) if r else None
+			return self._finish(key, r, e)
+		if e is not None:
+			return self._finish(key, tuple(T), e)
+		if self.policy == 'strict' or not T:
+			r = self._strict(key)
+			return self._finish(key, r, self.encode(r) if r else None)
+		# best effort: the closest realisable announcement
+		care = self.care if self.care is not None else frozenset(self.S)
+		U = care - set(T)
+		opts = []
+		r = self._strict(key)
+		if r:
+			opts.append((set(r), self.encode(r), 'cut'))
+		for name, items in (('blacklist_partial', self._blacklist_partial(T, U)), ('none', [('c', '20473,6601')] if self.ixp == 'avoid' else [])):
+			got, enc = self._receivers_of(items)
+			if got is None:
+				continue
+			if self.ixp == 'avoid':
+				got = set(p for p in got if self.S[p]['types'] & NONIXP)
+			enc['name'] = name
+			opts.append((got & care, enc, name))
+		best = None
+		for got, enc, name in opts:
+			cost = (self._weight(set(T) - got) + self._weight(got & U), enc['n'], len(got & U))
+			if best is None or cost < best[0]:
+				best = (cost, got, enc)
+		_, got, enc = best
+		realised = tuple(sorted(got, key=self.rank))
+		self._enc.setdefault(frozenset(realised), dict(enc))
+		return self._finish(key, realised, enc)
+
+	def _finish(self, key, realised, enc):
+		got = set(realised)
+		dropped = sorted(key - got, key=int)
+		leaked = sorted(got - key, key=int)
+		cls = 'empty' if not got else 'exact' if not dropped and not leaked else 'leaked' if not dropped else 'dropped' if not leaked else 'mixed'
+		info = {'realised': tuple(realised), 'class': cls, 'dropped': dropped, 'leaked': leaked,
+			'w_dropped': self._weight(dropped), 'w_leaked': self._weight(leaked),
+			'n': None if enc is None else enc['n'], 'name': None if enc is None else enc.get('name')}
+		self._info[key] = info
+		self._real[key] = info['realised']
+		return info
 
 	def community_str(self, peers):
 		e = self.encode(peers)
@@ -286,13 +387,19 @@ class Site:
 
 class Realiser:
 	"""All sites of one session table under one pair of limits."""
-	def __init__(self, peers_csv, max_communities=20, large_allowed=False, encoding='auto', extra_popps=None, intent='exact', ixp='use'):
+	def __init__(self, peers_csv, max_communities=20, large_allowed=False, encoding='auto', extra_popps=None, intent='exact', ixp='use',
+			policy='besteffort', weights=None):
 		self.spec = {'peers_csv': peers_csv, 'max_communities': int(max_communities), 'large_allowed': bool(large_allowed), 'encoding': encoding,
-			'intent': intent, 'ixp': ixp}
+			'intent': intent, 'ixp': ixp, 'policy': policy}
+		if weights is None:
+			weights = _DEPLOYMENT['weights'] if extra_popps is None else None
+		self.weights = {}
+		for k, v in (weights or {}).items():
+			self.weights.setdefault(str(k[0]), {})[str(k[1])] = float(v)
 		if extra_popps is None and intent == 'care':
 			extra_popps = registered_deployment()
 			other = _DEPLOYMENT['spec']
-			mine = {'max_communities': int(max_communities), 'large_allowed': bool(large_allowed), 'intent': intent, 'ixp': ixp}
+			mine = {'max_communities': int(max_communities), 'large_allowed': bool(large_allowed), 'intent': intent, 'ixp': ixp, 'policy': policy}
 			if extra_popps is not None and other is not None and other != mine:
 				# the builder would encode under different rules than SCULPTOR planned with
 				raise ValueError('realisability model of the builder {} != the one SCULPTOR registered {}'.format(mine, other))
@@ -309,18 +416,33 @@ class Realiser:
 		if s is None:
 			care = None if self.care is None else self.care.get(name, set())
 			s = self.sites[name] = Site(name, self.sessions.get(name, {}), self.spec['max_communities'], self.spec['large_allowed'], self.spec['encoding'],
-				self.spec['intent'], care, self.spec['ixp'])
+				self.spec['intent'], care, self.spec['ixp'], self.spec['policy'], self.weights.get(name))
 		return s
 
 	def realise(self, popps):
 		"""popps: iterable of (site, peer) -> sorted list of the (site, peer) actually announced to."""
+		return sorted(self.realise_info(popps)['realised'])
+
+	def realise_info(self, popps):
+		"""Per-site realise_info() merged: realised list, worst class, deviating (site, peer)s, weights, tags."""
 		by = {}
 		for pop, peer in popps:
 			by.setdefault(str(pop), []).append(str(peer))
-		out = []
+		out = {'realised': [], 'class': 'exact', 'dropped': [], 'leaked': [], 'w_dropped': 0.0, 'w_leaked': 0.0, 'n': 0, 'sites': {}}
+		rank = {'exact': 0, 'leaked': 1, 'dropped': 2, 'mixed': 3, 'empty': 4}
 		for pop, peers in by.items():
-			out += [(pop, p) for p in self.site(pop).realise(peers)]
-		return sorted(out)
+			i = self.site(pop).realise_info(peers)
+			out['realised'] += [(pop, p) for p in i['realised']]
+			out['dropped'] += [(pop, p) for p in i['dropped']]
+			out['leaked'] += [(pop, p) for p in i['leaked']]
+			out['w_dropped'] += i['w_dropped']
+			out['w_leaked'] += i['w_leaked']
+			out['n'] += i['n'] or 0
+			out['sites'][pop] = i['class']
+			if rank[i['class']] > rank[out['class']]:
+				out['class'] = i['class']
+		out['realised'].sort()
+		return out
 
 
 SPEC_ENV = 'SCULPTOR_ONNET_REALISABILITY'
@@ -335,26 +457,30 @@ def from_env(extra_popps=None):
 	return from_spec(json.loads(v), extra_popps)
 
 
-_DEPLOYMENT = {'popps': None, 'spec': None}
+_DEPLOYMENT = {'popps': None, 'spec': None, 'weights': None}
 
 
-def register_deployment(popps, spec=None):
+def register_deployment(popps, spec=None, weights=None):
 	"""The deployment's ingresses for this process: the care set of every Realiser built without
 	extra_popps (the peering_measurements builder that turns `peers at a site` into communities on
 	the live / dry-run path). from_spec() registers them whenever it is given them."""
 	_DEPLOYMENT['popps'] = None if popps is None else sorted(set((str(p[0]), str(p[1])) for p in popps))
-	_DEPLOYMENT['spec'] = None if popps is None or spec is None else {k: spec.get(k) for k in ('max_communities', 'large_allowed', 'intent', 'ixp')}
+	_DEPLOYMENT['spec'] = None if popps is None or spec is None else {k: spec.get(k) for k in ('max_communities', 'large_allowed', 'intent', 'ixp', 'policy')}
+	_DEPLOYMENT['weights'] = None if popps is None or weights is None else {(str(k[0]), str(k[1])): float(v) for k, v in weights.items()}
 
 
 def registered_deployment():
 	return _DEPLOYMENT['popps']
 
 
-def from_spec(spec, extra_popps=None):
+def from_spec(spec, extra_popps=None, weights=None):
+	"""weights: {(site, peer): volume whose best ingress it is} (the deployment's), used by the best-effort
+	policy and registered for the builder together with the ingresses."""
+	full = dict(spec, intent=spec.get('intent', 'exact'), ixp=spec.get('ixp', 'use'), policy=spec.get('policy', 'besteffort'))
 	if extra_popps is not None:
-		register_deployment(extra_popps, dict(spec, intent=spec.get('intent', 'exact'), ixp=spec.get('ixp', 'use')))
+		register_deployment(extra_popps, full, weights)
 	return Realiser(os.path.expanduser(spec['peers_csv']), spec.get('max_communities', 20), spec.get('large_allowed', False), spec.get('encoding', 'auto'), extra_popps,
-		spec.get('intent', 'exact'), spec.get('ixp', 'use'))
+		full['intent'], full['ixp'], full['policy'], weights)
 
 
 def default_spec():
@@ -373,7 +499,7 @@ def default_spec():
 	src = ov.get('pm_data_from') or os.path.join(cfg['paths']['state_dir'], 'data')
 	return {'peers_csv': os.path.join(src, 'vultr_peers_inferred.csv'), 'max_communities': int(pe['max_communities']),
 		'large_allowed': bool(pe['large_communities_allowed']), 'encoding': pe.get('community_encoding', 'auto'),
-		'intent': pe.get('community_intent', 'care'), 'ixp': pe.get('ixp_mode', 'use')}
+		'intent': pe.get('community_intent', 'care'), 'ixp': pe.get('ixp_mode', 'use'), 'policy': pe.get('community_policy', 'besteffort')}
 
 
 def spec_from_env(backend=None):

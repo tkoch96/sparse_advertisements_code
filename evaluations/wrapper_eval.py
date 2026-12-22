@@ -378,8 +378,24 @@ def _assess_failure_resilience(sas, adv, which='popps', opp_ref_results=None, **
 	# can hurt. Ties keep the deployment's order (stable sort), so both backends pick the same set.
 	from core import learn_preferences as _lp
 	_topk = _lp.failure_eval_topk(which)
+	_carried = {iteri: sum(fracv * sas.ug_to_vol[ug] for ug, fracv in iteri_to_ugs.get(iteri, [])) for iteri in iterover}
+	# [onnet seam] a failure is emulated by re-announcing without the failed ingress / site. Where the
+	# testbed cannot make that announcement (the failed peer also hears the route through a route
+	# server that cannot be closed within the community limit, ...) the scenario is not emulable:
+	# it is skipped, in every backend alike, and counted in the seam's ledger for post analysis.
+	_seam = getattr(sas, '_seam', None)
+	if _seam is not None and getattr(_seam, 'realiser', None) is not None and len(iterover):
+		def _failed_inds(iteri):
+			if which == 'popps':
+				return [sas.popp_to_ind[iteri]]
+			return [sas.popp_to_ind[popp] for popp in sas.popps if popp[0] == iteri]
+		_em = [iteri for iteri in iterover if _seam.failure_emulable(sas, adv, _failed_inds(iteri))]
+		_seam.note_failure_scenarios(which, len(iterover), len(_em), sum(_carried.values()), sum(_carried[i] for i in _em))
+		if len(_em) < len(iterover):
+			print("[seam] failure evaluation ({}): {} of {} scenarios are not emulable on the testbed (they carry {:.1f}% of the traffic); skipped".format(
+				which, len(iterover) - len(_em), len(iterover), 100.0 * (sum(_carried.values()) - sum(_carried[i] for i in _em)) / max(sum(_carried.values()), 1e-12)), flush=True)
+		iterover = _em
 	if _topk and _topk < len(iterover):
-		_carried = {iteri: sum(fracv * sas.ug_to_vol[ug] for ug, fracv in iteri_to_ugs.get(iteri, [])) for iteri in iterover}
 		_keep = set(sorted(iterover, key=lambda iteri: -_carried[iteri])[:_topk])
 		iterover = [iteri for iteri in iterover if iteri in _keep]
 		print("[seam] failure evaluation ({}): top {} of {} scenarios by carried volume ({:.1f}% of the traffic)".format(
