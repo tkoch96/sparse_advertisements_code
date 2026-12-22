@@ -2,12 +2,20 @@
 """Steps 2-5 of docs/onnet/STALENESS_PLAN.md: how fast does a day-0 advertisement
 go stale when link loads drift the way OVH's did?
 
-Run from the repo root on the VM (the SCULPTOR imports need cwd = repo root,
-CACHE_DIR / RUN_DIR in helpers/constants.py are relative), e.g.
+Run from the repo root on the VM (the script chdir's there; CACHE_DIR / RUN_DIR
+in helpers/constants.py are relative), e.g.
 
-  SCULPTOR_LP_BACKEND=flow python3 evaluations/staleness_study.py \
-      --run cache/popp_failure_latency_comparison_actual_third_prototype_<run>.pkl \
-      --loads cache/ovh_daily_loads.csv.gz --out figures/staleness --workers 6
+  # smoke test (3-site pkl, horizons 1,30,365, 5 samples)
+  SCULPTOR_LP_BACKEND=flow python3 evaluations/staleness_study.py --quick --workers 1 \
+      --run cache/popp_failure_latency_comparison_testing_feature-actual-3_pf3_emulator.pkl \
+      --ratios ~/onnet/runs/ovh/ovh_ratios_smooth7.npz --out figures/staleness_smoke
+  # full run
+  SCULPTOR_LP_BACKEND=flow python3 evaluations/staleness_study.py --samples 200 --workers 6 \
+      --run cache/popp_failure_latency_comparison_testing_feature-actual-3_pf3_emulator.pkl \
+      --ratios ~/onnet/runs/ovh/ovh_ratios_smooth7.npz --out figures/staleness_3site
+  # original link-mapping arm
+  SCULPTOR_LP_BACKEND=flow python3 evaluations/staleness_study.py --mode links \
+      --run <pkl> --loads cache/ovh_daily_loads.csv.gz --out figures/staleness_links --workers 6
 
 Inputs
   --run     popp_failure_latency_comparison_*.pkl written by
@@ -17,7 +25,29 @@ Inputs
             d['settings'][0] the solver kwargs (:425, get_init_kwa).
   --loads   cache/ovh_daily_loads.csv.gz from tools/ovh_daily_loads.py.
 
-Method
+Two modes (--mode, default "sample").
+
+--mode sample (Tom's design, 2026-12-22; the main path). For each horizon h and
+each of --samples seeded random draws, every user group (--unit ug, default) or
+every ingress (--unit ingress; UGs take the factor of their day-0 ingress under
+the strategy's advertisement, catchment-weighted) gets a multiplicative volume
+factor 2**x with x drawn from the empirical OVH distribution of
+log2(p95[t+h]/p95[t]) at that horizon, read from --ratios (npz written by the
+drift analysis: arrays detrended_<h> / raw_<h> of float32 log2 ratios pooled
+over links and start days, role_<h>, horizons, roles). Factors are clipped to
+--clip. Every strategy's fixed day-0 advertisement is evaluated under the
+drifted volumes, plus the one-per-peering reference under the same volumes. Day
+0 (undrifted) is evaluated once per strategy. Summary per strategy x horizon:
+mean and 95% CI (normal approximation over samples) of latency, congested
+fraction, objective, obj_rel_day0 (objective / day-0 objective of the same
+strategy) and gap_to_ref (objective - ref objective); paired differences
+sparse-painter and sparse-anyopt per sample (mean, 95% CI). A missing horizon
+in the npz is a hard error. --quick = horizons 1,30,365 with 5 samples.
+
+--mode links (the original plan, kept as a sensitivity check): OVH link series
+mapped onto ingresses, real start days, steps 1-5 below.
+
+Method of --mode links
   1. Every deployment ingress (site, peer) is assigned an OVH link series of
      the same role (transit for provider_popps, else peer/ixp) at the nearest
      OVH site to the Vultr site (haversine over helpers.constants.POP_TO_LOC
@@ -282,16 +312,8 @@ def day0_catchments(sas, advs):
     return out
 
 
-def drifted_deployment(sas, base_dep, factors_by_poppi, catch, drift):
-    """copy only the keys we change (wrapper_eval.get_inflated_metro_deployments:707)."""
-    dep = copy.copy(base_dep)
-    # plain emulator whatever SCULPTOR_MEASUREMENT_BACKEND says (learn_preferences.get_learner:229-233)
-    dep['measurement_backend'] = 'emulator'
-    dep.pop('seam_dir', None)
-    if drift == 'capacity':
-        dep['link_capacities'] = {popp: cap / factors_by_poppi[sas.popp_to_ind[popp]]
-                                  for popp, cap in base_dep['link_capacities'].items()}
-        return dep
+def ug_factors_from_ingress(sas, factors_by_poppi, catch):
+    """per-UG factor = catchment-weighted factor of the ingresses the UG uses on day 0."""
     ug_f = np.ones(sas.n_ug)
     for ugi, lst in catch.items():
         if not lst:
@@ -299,41 +321,146 @@ def drifted_deployment(sas, base_dep, factors_by_poppi, catch, drift):
         w = np.array([frac for _p, frac in lst], dtype=float)
         f = np.array([factors_by_poppi[poppi] for poppi, _f in lst], dtype=float)
         ug_f[ugi] = float((w * f).sum() / max(w.sum(), 1e-12))
+    return ug_f
+
+
+def drifted_deployment(sas, base_dep, drift, ug_f=None, poppi_f=None):
+    """copy only the keys we change (wrapper_eval.get_inflated_metro_deployments:707).
+    drift=demand scales ug_to_vol AND whole_deployment_ug_to_vol by ug_f (indexed by
+    sas.ug_to_ind); drift=capacity divides link_capacities by poppi_f."""
+    dep = copy.copy(base_dep)
+    # plain emulator whatever SCULPTOR_MEASUREMENT_BACKEND says (learn_preferences.get_learner:229-233)
+    dep['measurement_backend'] = 'emulator'
+    dep.pop('seam_dir', None)
+    if drift == 'capacity':
+        dep['link_capacities'] = {popp: cap / poppi_f[sas.popp_to_ind[popp]]
+                                  for popp, cap in base_dep['link_capacities'].items()}
+        return dep
     ug_to_vol = {ug: v * ug_f[sas.ug_to_ind[ug]] for ug, v in base_dep['ug_to_vol'].items()}
     dep['ug_to_vol'] = ug_to_vol
     dep['whole_deployment_ug_to_vol'] = {ug: ug_to_vol.get(ug, v) for ug, v in base_dep['whole_deployment_ug_to_vol'].items()}
     return dep
 
 
+def eval_adv_under(sas, base_dep, adv, dep):
+    """evaluate a fixed advertisement and the one-per-peering reference under deployment dep."""
+    from helpers.helpers import threshold_a
+    sas.update_deployment(dep)
+    sas.clear_lp_caches()          # LP cache keys on adv only (TODO-VERIFY a)
+    m = lp_metrics(sas, sas.solve_lp_with_failure_catch(threshold_a(adv)))
+    rm = lp_metrics(sas, sas.solve_lp_with_failure_catch(np.eye(sas.n_popps)))   # re-solve oracle == one_per_peering
+    return {'latency_ms': m['latency_ms'], 'noroute_frac': m['noroute_frac'],
+            'congested_frac': m['congested_frac'], 'objective': m['objective'],
+            'ref_latency_ms': rm['latency_ms'], 'ref_congested_frac': rm['congested_frac'],
+            'ref_objective': rm['objective']}
+
+
 def eval_task(task):
-    """one (start_day_index, horizon): all strategies + reference. Runs in a forked worker."""
+    """--mode links: one (start_day_index, horizon), all strategies + reference. Forked worker."""
     s_ix, h = task
     sas, advs, catch, link_arr, base_dep, drift, clip = (G['sas'], G['advs'], G['catch'], G['link_arr'],
                                                           G['base_dep'], G['drift'], G['clip'])
-    from helpers.helpers import threshold_a
     p0 = np.maximum(link_arr[:, s_ix], 1.0)
     ph = np.maximum(link_arr[:, s_ix + h], 1.0)
     factors = np.clip(ph / p0, clip[0], clip[1])
     rows = []
     for strat, adv in advs.items():
         t0 = time.time()
-        dep = drifted_deployment(sas, base_dep, factors, catch[strat], drift)
-        sas.update_deployment(dep)
-        sas.clear_lp_caches()          # LP cache keys on adv only (TODO-VERIFY a)
-        ret = sas.solve_lp_with_failure_catch(threshold_a(adv))
-        m = lp_metrics(sas, ret)
-        ref = sas.solve_lp_with_failure_catch(np.eye(sas.n_popps))   # re-solve oracle == one_per_peering
-        rm = lp_metrics(sas, ref)
-        rows.append({'strategy': strat, 'start_ix': s_ix, 'horizon': h,
-                     'mean_factor': float(factors.mean()), 'max_factor': float(factors.max()),
-                     'latency_ms': m['latency_ms'], 'noroute_frac': m['noroute_frac'],
-                     'congested_frac': m['congested_frac'], 'objective': m['objective'],
-                     'ref_latency_ms': rm['latency_ms'], 'ref_congested_frac': rm['congested_frac'],
-                     'ref_objective': rm['objective'], 'seconds': round(time.time() - t0, 1)})
-    # restore day-0 deployment for the next task
+        dep = drifted_deployment(sas, base_dep, drift, ug_f=ug_factors_from_ingress(sas, factors, catch[strat]), poppi_f=factors)
+        r = eval_adv_under(sas, base_dep, adv, dep)
+        r.update({'strategy': strat, 'start_ix': s_ix, 'horizon': h,
+                  'mean_factor': float(factors.mean()), 'max_factor': float(factors.max()),
+                  'seconds': round(time.time() - t0, 1)})
+        rows.append(r)
+    sas.update_deployment(base_dep)   # restore day-0 deployment for the next task
+    sas.clear_lp_caches()
+    return rows
+
+
+def load_ratios(fn, horizons, variant):
+    """{h: float array of log2(p95[t+h]/p95[t])} from the drift-analysis npz; hard error on a missing horizon."""
+    fn = os.path.expanduser(fn)
+    if not os.path.exists(fn):
+        sys.exit('--ratios file not found: {}'.format(fn))
+    z = np.load(fn, allow_pickle=True)
+    out = {}
+    missing = []
+    for h in horizons:
+        k = '{}_{}'.format(variant, h)
+        if k in z.files:
+            a = np.asarray(z[k], dtype=float).ravel()
+            a = a[np.isfinite(a)]
+            if len(a) == 0:
+                missing.append(h)
+            out[h] = a
+        else:
+            missing.append(h)
+    if missing:
+        have = sorted(int(k.split('_')[-1]) for k in z.files if k.startswith(variant + '_'))
+        sys.exit('horizon(s) {} not in {} (variant {}); available: {}'.format(missing, fn, variant, have))
+    for h in horizons:
+        a = out[h]
+        print('[ratios] h={:>4d}: n={:>7d} log2 ratio p10/p50/p90 = {:+.3f}/{:+.3f}/{:+.3f}  P(|x|>log2(1.1))={:.1%}'.format(
+            h, len(a), np.percentile(a, 10), np.percentile(a, 50), np.percentile(a, 90),
+            float(np.mean(np.abs(a) > np.log2(1.1)))), flush=True)
+    return out
+
+
+def eval_sample_task(task):
+    """--mode sample: one (horizon, sample index), all strategies + reference. Forked worker.
+    The draw is seeded by (seed, horizon, sample) so every strategy sees the SAME factors
+    (paired comparison) and reruns are reproducible."""
+    h, si = task
+    sas, advs, catch, base_dep, drift, clip = G['sas'], G['advs'], G['catch'], G['base_dep'], G['drift'], G['clip']
+    ratios, unit, seed = G['ratios'], G['unit'], G['seed']
+    rng = np.random.RandomState((seed * 1000003 + h * 1009 + si) % (2 ** 32))
+    pool = ratios[h]
+    n = sas.n_ug if unit == 'ug' else sas.n_popps
+    factors = np.clip(np.power(2.0, pool[rng.randint(0, len(pool), size=n)]), clip[0], clip[1])
+    rows = []
+    for strat, adv in advs.items():
+        t0 = time.time()
+        if unit == 'ug':
+            ug_f = factors
+            pf = None
+        else:
+            ug_f = ug_factors_from_ingress(sas, factors, catch[strat])
+            pf = factors
+        dep = drifted_deployment(sas, base_dep, drift, ug_f=ug_f, poppi_f=pf)
+        r = eval_adv_under(sas, base_dep, adv, dep)
+        r.update({'strategy': strat, 'horizon': h, 'sample': si,
+                  'mean_factor': float(factors.mean()), 'max_factor': float(factors.max()),
+                  'seconds': round(time.time() - t0, 1)})
+        rows.append(r)
     sas.update_deployment(base_dep)
     sas.clear_lp_caches()
     return rows
+
+
+def run_tasks(fn, tasks, workers):
+    t0 = time.time()
+    results = []
+    if workers > 1:
+        import multiprocessing as mp
+        ctx = mp.get_context('fork')
+        with ctx.Pool(workers) as pool:
+            for i, rows in enumerate(pool.imap_unordered(fn, tasks)):
+                results.append(rows)
+                print('[eval] {}/{} tasks, {:.0f}s'.format(i + 1, len(tasks), time.time() - t0), flush=True)
+    else:
+        for i, t in enumerate(tasks):
+            results.append(fn(t))
+            print('[eval] {}/{} tasks, {:.0f}s'.format(i + 1, len(tasks), time.time() - t0), flush=True)
+    return [r for rs in results for r in rs]
+
+
+def mean_ci(a):
+    a = np.asarray([x for x in a if x is not None and not (isinstance(x, float) and math.isnan(x))], dtype=float)
+    if len(a) == 0:
+        return float('nan'), float('nan'), float('nan'), 0
+    m = float(np.mean(a))
+    half = 1.96 * float(np.std(a, ddof=1)) / math.sqrt(len(a)) if len(a) > 1 else float('nan')
+    return m, m - half, m + half, len(a)
 
 
 # ---------------------------------------------------------------- main ---
@@ -341,8 +468,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--run', required=True, help='popp_failure_latency_comparison_*.pkl')
     ap.add_argument('--loads', default='cache/ovh_daily_loads.csv.gz')
-    ap.add_argument('--horizons', default='0,1,3,5,7,14,30,90,180,365')
-    ap.add_argument('--starts', type=int, default=20)
+    ap.add_argument('--mode', choices=['sample', 'links'], default='sample')
+    ap.add_argument('--horizons', default=None,
+                    help='default 1,3,7,9,14,30,90,180,365 (sample) / 0,1,3,5,7,14,30,90,180,365 (links)')
+    ap.add_argument('--samples', type=int, default=200, help='sample mode: random draws per horizon')
+    ap.add_argument('--ratios', default='~/onnet/runs/ovh/ovh_ratios_smooth7.npz', help='sample mode: npz of log2 p95 ratios')
+    ap.add_argument('--variant', choices=['detrended', 'raw'], default='detrended')
+    ap.add_argument('--unit', choices=['ug', 'ingress'], default='ug',
+                    help='sample mode: independent draw per UG, or per ingress (UGs follow their day-0 ingress)')
+    ap.add_argument('--couple', choices=['ref', 'own'], default='ref',
+                    help='per-ingress drift: couple UGs by the one-per-peering catchment (ref, same field for every strategy) or by each strategy\'s own day-0 catchment (own)')
+    ap.add_argument('--quick', action='store_true', help='smoke test: horizons 1,30,365 and 5 samples')
+    ap.add_argument('--starts', type=int, default=20, help='links mode: number of start days')
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--out', default='figures/staleness')
     ap.add_argument('--workers', type=int, default=1)
@@ -351,11 +488,27 @@ def main():
     ap.add_argument('--strategies', default=','.join(STRATEGIES))
     ap.add_argument('--min-days', type=int, default=365)
     ap.add_argument('--no-plot', action='store_true')
+    ap.add_argument('--resummarise', action='store_true', help='rebuild summary, paired csv and plot from <out>/staleness.csv without evaluating')
     ap.add_argument('--verbose', action='store_true')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
+    if args.quick:
+        args.horizons = args.horizons or '1,30,365'
+        args.samples = min(args.samples, 5)
+    if args.horizons is None:
+        args.horizons = '1,3,7,9,14,30,90,180,365' if args.mode == 'sample' else '0,1,3,5,7,14,30,90,180,365'
     horizons = sorted(int(h) for h in args.horizons.split(','))
     clip = tuple(float(x) for x in args.clip.split(','))
+    if args.mode == 'sample' and args.drift == 'capacity' and args.unit != 'ingress':
+        sys.exit('--drift capacity needs --unit ingress (capacities are per ingress)')
+    if args.resummarise:
+        rows = read_rows(os.path.join(args.out, 'staleness.csv'))
+        advs = {r['strategy']: None for r in rows}
+        hs = sorted({r['horizon'] for r in rows if r['horizon'] > 0})
+        args.samples = max(r['sample'] for r in rows) + 1
+        return summarise(rows, advs, hs, args, time.time())
+    if args.mode == 'sample':
+        return main_sample(args, horizons, clip)
 
     from helpers.constants import POP_TO_LOC
     pop_to_loc = {}
@@ -393,21 +546,7 @@ def main():
              base_dep=base_dep, drift=args.drift, clip=clip)
     tasks = [(s, h) for s in starts for h in horizons]
     t0 = time.time()
-    if args.workers > 1:
-        import multiprocessing as mp
-        ctx = mp.get_context('fork')
-        with ctx.Pool(args.workers) as pool:
-            results = []
-            for i, rows in enumerate(pool.imap_unordered(eval_task, tasks)):
-                results.append(rows)
-                print('[eval] {}/{} tasks, {:.0f}s'.format(i + 1, len(tasks), time.time() - t0), flush=True)
-    else:
-        results = []
-        for i, t in enumerate(tasks):
-            results.append(eval_task(t))
-            print('[eval] {}/{} tasks, {:.0f}s'.format(i + 1, len(tasks), time.time() - t0), flush=True)
-
-    rows = [r for rs in results for r in rs]
+    rows = run_tasks(eval_task, tasks, args.workers)
     for r in rows:
         r['start_day'] = days[r['start_ix']]
     cols = ['strategy', 'start_day', 'horizon', 'latency_ms', 'congested_frac', 'objective',
@@ -433,10 +572,11 @@ def main():
                                                               'obj_rel_day0', 'obj_gap_to_ref', 'adv_retained']})
             for k in ['latency_ms', 'congested_frac', 'objective', 'ref_objective']:
                 e[k].append(r[k])
-            e['obj_rel_day0'].append(r['objective'] - o0)                       # >0 = worse than day 0 (objective is -benefit)
-            e['obj_gap_to_ref'].append(r['objective'] - r['ref_objective'])    # >0 = worse than re-solved reference
-            gap0 = o0 - ref0
-            e['adv_retained'].append((r['objective'] - r['ref_objective']) / gap0 if abs(gap0) > 1e-9 else float('nan'))
+            # the LP objective is -(avg latency + penalty * bad fraction): HIGHER is better
+            e['obj_rel_day0'].append(o0 - r['objective'])                       # >0 = worse than day 0
+            e['obj_gap_to_ref'].append(r['ref_objective'] - r['objective'])    # >0 = worse than re-solved reference
+            gap0 = ref0 - o0
+            e['adv_retained'].append((r['ref_objective'] - r['objective']) / gap0 if abs(gap0) > 1e-9 else float('nan'))
     scols = ['strategy', 'horizon', 'n']
     for k in ['latency_ms', 'congested_frac', 'objective', 'ref_objective', 'obj_rel_day0', 'obj_gap_to_ref', 'adv_retained']:
         scols += [k + '_mean', k + '_p10', k + '_p90']
@@ -456,6 +596,177 @@ def main():
         plot(summ, sorted(advs), horizons, os.path.join(args.out, 'staleness_objective_vs_horizon.pdf'), args.drift)
 
 
+def main_sample(args, horizons, clip):
+    ratios = load_ratios(args.ratios, horizons, args.variant)
+    sas, advs, _d = build_solver(args.run, verbose=args.verbose)
+    advs = {k: v for k, v in advs.items() if k in args.strategies.split(',')}
+    print('[solver] {} popps, {} prefixes, {} ugs; strategies {}'.format(
+        sas.n_popps, sas.n_prefixes, sas.n_ug, sorted(advs)), flush=True)
+    base_dep = sas.output_deployment(copykeys=['ug_to_vol', 'whole_deployment_ug_to_vol', 'link_capacities'])
+    base_dep['measurement_backend'] = 'emulator'
+    base_dep.pop('seam_dir', None)
+    # per-ingress drift: the drift field is a property of the user population, not of our advertisement, so by
+    # default every strategy shares one coupling: UGs that share a best ingress (one-per-peering catchment) move together.
+    if args.unit != 'ingress':
+        catch = {}
+    elif args.couple == 'own':
+        catch = day0_catchments(sas, advs)
+    else:
+        ref = day0_catchments(sas, {'_ref': np.eye(sas.n_popps)})['_ref']
+        catch = {strat: ref for strat in advs}
+
+    # day 0: the undrifted evaluation, once per strategy
+    day0 = {}
+    for strat, adv in advs.items():
+        day0[strat] = eval_adv_under(sas, base_dep, adv, base_dep)
+        print('[day0] {:>16s}: lat {:.1f} ms, congested {:.3f}, obj {:.3f} (ref obj {:.3f})'.format(
+            strat, day0[strat]['latency_ms'], day0[strat]['congested_frac'], day0[strat]['objective'],
+            day0[strat]['ref_objective']), flush=True)
+    sas.update_deployment(base_dep)
+    sas.clear_lp_caches()
+
+    G.update(sas=sas, advs=advs, catch=catch, base_dep=base_dep, drift=args.drift, clip=clip,
+             ratios=ratios, unit=args.unit, seed=args.seed)
+    tasks = [(h, i) for h in horizons for i in range(args.samples)]
+    print('[plan] mode=sample unit={} variant={} drift={} horizons {} x {} samples = {} tasks x {} strategies (+ref)'.format(
+        args.unit, args.variant, args.drift, horizons, args.samples, len(tasks), len(advs)), flush=True)
+    t0 = time.time()
+    rows = run_tasks(eval_sample_task, tasks, args.workers)
+
+    for strat, d in day0.items():
+        rows.append(dict(d, strategy=strat, horizon=0, sample=-1, mean_factor=1.0, max_factor=1.0, seconds=0.0))
+    summarise(rows, advs, horizons, args, t0)
+
+
+def derive(rows):
+    """Per-row derived metrics. The LP objective is -(avg latency + penalty * bad fraction): HIGHER is better.
+    degradation = day-0 objective - objective now (>0 worse); gap_to_ref = re-solved reference - objective now (>0 worse)."""
+    day0 = {r['strategy']: r for r in rows if r['horizon'] == 0}
+    for r in rows:
+        o0 = day0[r['strategy']]['objective']
+        r['obj_rel_day0'] = r['objective'] / o0 if abs(o0) > 1e-12 else float('nan')
+        r['degradation'] = o0 - r['objective']
+        r['gap_to_ref'] = r['ref_objective'] - r['objective']
+
+
+def read_rows(fn):
+    rows = []
+    for r in csv.DictReader(open(fn)):
+        row = {}
+        for k, v in r.items():
+            if k == 'strategy':
+                row[k] = v
+            elif k in ('horizon', 'sample'):
+                row[k] = int(float(v))
+            else:
+                row[k] = float(v) if v not in ('', 'nan') else float('nan')
+        rows.append(row)
+    return rows
+
+
+def summarise(rows, advs, horizons, args, t0):
+    derive(rows)
+    cols = ['strategy', 'horizon', 'sample', 'latency_ms', 'congested_frac', 'noroute_frac', 'objective',
+            'ref_latency_ms', 'ref_congested_frac', 'ref_objective', 'obj_rel_day0', 'degradation', 'gap_to_ref',
+            'mean_factor', 'max_factor', 'seconds']
+    rows.sort(key=lambda r: (r['strategy'], r['horizon'], r['sample']))
+    with open(os.path.join(args.out, 'staleness.csv'), 'w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=cols, extrasaction='ignore')
+        w.writeheader()
+        w.writerows(rows)
+
+    # summary: mean and 95% CI over samples per strategy x horizon
+    keys = ['latency_ms', 'congested_frac', 'noroute_frac', 'objective', 'ref_objective', 'obj_rel_day0', 'degradation', 'gap_to_ref']
+    by = {}
+    for r in rows:
+        if r['horizon'] == 0:
+            continue
+        by.setdefault((r['strategy'], r['horizon']), []).append(r)
+    summ = {}
+    with open(os.path.join(args.out, 'staleness_summary.csv'), 'w', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['strategy', 'horizon', 'n'] + [k + suf for k in keys for suf in ('_mean', '_ci_lo', '_ci_hi')])
+        for (strat, h) in sorted(by):
+            rs = by[(strat, h)]
+            e = summ[(strat, h)] = {k: mean_ci([r[k] for r in rs]) for k in keys}
+            w.writerow([strat, h, len(rs)] + [v for k in keys for v in e[k][:3]])
+
+    # paired comparisons per sample: sparse minus painter, sparse minus anyopt (same factors by construction)
+    pairs = [('sparse', 'painter'), ('sparse', 'anyopt')]
+    idx = {(r['strategy'], r['horizon'], r['sample']): r for r in rows}
+    paired = {}
+    with open(os.path.join(args.out, 'staleness_paired.csv'), 'w', newline='') as f:
+        w = csv.writer(f)
+        pkeys = ['degradation', 'latency_ms', 'congested_frac', 'gap_to_ref', 'objective']
+        w.writerow(['a', 'b', 'horizon', 'n'] + [k + suf for k in pkeys for suf in ('_diff_mean', '_diff_ci_lo', '_diff_ci_hi')]
+                   + ['frac_samples_a_degrades_less'])
+        for a, b in pairs:
+            if a not in advs or b not in advs:
+                continue
+            for h in horizons:
+                diffs = {k: [] for k in pkeys}
+                for i in range(args.samples):
+                    ra, rb = idx.get((a, h, i)), idx.get((b, h, i))
+                    if ra is None or rb is None:
+                        continue
+                    for k in pkeys:
+                        diffs[k].append(ra[k] - rb[k])        # a - b: for degradation, latency, congestion, gap: < 0 means a fares better
+                paired[(a, b, h)] = {k: mean_ci(diffs[k]) for k in pkeys}
+                n = paired[(a, b, h)]['degradation'][3]
+                frac_better = float(np.mean(np.array(diffs['degradation']) < 0)) if n else float('nan')
+                w.writerow([a, b, h, n] + [v for k in pkeys for v in paired[(a, b, h)][k][:3]] + [frac_better])
+    print('[out] {}/staleness.csv, staleness_summary.csv, staleness_paired.csv ({} rows, {:.0f}s)'.format(
+        args.out, len(rows), time.time() - t0), flush=True)
+
+    if not args.no_plot:
+        plot_sample(summ, paired, sorted(advs), horizons, os.path.join(args.out, 'staleness_objective_vs_horizon.pdf'), args)
+    return summ, paired
+
+
+def plot_sample(summ, paired, strategies, horizons, fn, args):
+    import matplotlib
+    matplotlib.use('Agg')
+    matplotlib.rcParams['pdf.fonttype'] = 42
+    matplotlib.rcParams['ps.fonttype'] = 42
+    import matplotlib.pyplot as plt
+    x = np.array(horizons, dtype=float)
+    fig, axs = plt.subplots(1, 3, figsize=(12, 3.2))
+    panels = [('degradation', 'Objective degradation vs. day 0 (>0 worse)'),
+              ('congested_frac', 'Fraction of volume congested')]
+    for ax, (key, title) in zip(axs[:2], panels):
+        for strat in strategies:
+            m = np.array([summ.get((strat, h), {}).get(key, (np.nan,) * 4)[0] for h in horizons])
+            lo = np.array([summ.get((strat, h), {}).get(key, (np.nan,) * 4)[1] for h in horizons])
+            hi = np.array([summ.get((strat, h), {}).get(key, (np.nan,) * 4)[2] for h in horizons])
+            line, = ax.plot(x, m, marker='o', ms=3, label=strat)
+            ax.fill_between(x, lo, hi, color=line.get_color(), alpha=0.15, lw=0)
+        ax.set_title(title, fontsize=9)
+    ax = axs[2]
+    for (a, b) in [('sparse', 'painter'), ('sparse', 'anyopt')]:
+        if not any((a, b, h) in paired for h in horizons):
+            continue
+        m = np.array([paired.get((a, b, h), {}).get('degradation', (np.nan,) * 4)[0] for h in horizons])
+        lo = np.array([paired.get((a, b, h), {}).get('degradation', (np.nan,) * 4)[1] for h in horizons])
+        hi = np.array([paired.get((a, b, h), {}).get('degradation', (np.nan,) * 4)[2] for h in horizons])
+        line, = ax.plot(x, m, marker='s', ms=3, label='{} - {}'.format(a, b))
+        ax.fill_between(x, lo, hi, color=line.get_color(), alpha=0.15, lw=0)
+    ax.axhline(0, color='k', lw=0.6)
+    ax.set_title('Paired degradation difference (<0: SCULPTOR degrades less)', fontsize=9)
+    for ax in axs:
+        ax.set_xscale('log')
+        ax.set_xticks(x)
+        ax.set_xticklabels([str(h) for h in horizons], fontsize=7)
+        ax.set_xlabel('Days since advertisement was solved')
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=7)
+    fig.suptitle('Advertisement staleness, OVH-sampled {} drift ({} per {}{}, {} samples/horizon); bands = 95% CI'.format(
+        args.variant, args.drift, args.unit, ' coupled by ' + args.couple + ' catchment' if args.unit == 'ingress' else '', args.samples), fontsize=9)
+    fig.tight_layout()
+    fig.savefig(fn)
+    plt.close(fig)
+    print('[out] {}'.format(fn), flush=True)
+
+
 def plot(summ, strategies, horizons, fn, drift):
     import matplotlib
     matplotlib.use('Agg')
@@ -465,7 +776,7 @@ def plot(summ, strategies, horizons, fn, drift):
     hs = [h for h in horizons if h > 0]
     x = np.array(hs, dtype=float)
     fig, axs = plt.subplots(1, 3, figsize=(12, 3.2))
-    panels = [('obj_rel_day0', 'Objective change vs. day 0 (>0 worse)'),
+    panels = [('obj_rel_day0', 'Objective degradation vs. day 0 (>0 worse)'),
               ('obj_gap_to_ref', 'Objective gap to re-solved reference'),
               ('congested_frac', 'Fraction of volume congested')]
     for ax, (key, title) in zip(axs, panels):

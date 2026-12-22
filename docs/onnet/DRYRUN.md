@@ -494,3 +494,68 @@ percentile / share beyond 25%): 7 d 3% / 12% / 3%; 9 d 3% / 14% / 4%; 30 d 6% / 
 10% / 39% / 20%; 365 d 18% / 68% / 39%. Transit and IXP links drift more than private peers. Gate for
 the AnyOpt plan: 9 days of staleness is about one point of median drift more than 7; convergence time
 is not where the comparison turns. Plans: docs/onnet/STALENESS_PLAN.md, docs/onnet/ANYOPT_PLAN.md.
+
+## Staleness study and robustness radius (2026-12-22)
+
+Code: `evaluations/staleness_study.py` (sampled drift), `evaluations/staleness_radius.py` (parametric LP),
+`evaluations/staleness_headroom.py` (per-link headroom, kept for the record: it is the wrong instrument here),
+`tools/ovh_link_drift.py` (OVH distributions, `--dump-ratios` writes the npz the study samples from).
+Results on VULTR_Analysis under `figures/staleness_*` and mirrored on the storage box.
+
+**Sampled study.** For horizon h and sample s, every user group's volume is multiplied by a factor drawn from the
+OVH distribution of 7-day-smoothed p95 change over h days (detrended, clipped to 0.2-5x); every strategy's
+fixed day-0 advertisement is re-evaluated with the capacity-aware steering LP under the same drifted volumes
+(paired draws), 200 samples per horizon at 1, 3, 7, 9, 14, 30, 90, 180, 365 days. Two couplings: per-UG
+(independent draws) and per-ingress (user groups sharing a best ingress draw one factor; `--couple ref`).
+Degradation = day-0 LP objective minus objective now (objective units ~ ms of average latency plus the
+congestion penalty).
+
+Congested traffic share, mean over 200 samples:
+
+| Deployment, coupling | h | SCULPTOR | PAINTER | AnyOpt | Anycast |
+|---|---|---|---|---|---|
+| 3 sites, per-UG | 90 d | 0% | 0.3% | 4% | 20% |
+| 3 sites, per-UG | 365 d | 22% | 50% | 53% | 38% |
+| 3 sites, per-ingress | 9 d | 1% | 1% | 4% | 9% |
+| 3 sites, per-ingress | 30 d | 6% | 8% | 12% | 18% |
+| 3 sites, per-ingress | 90 d | 23% | 27% | 32% | 30% |
+| 3 sites, per-ingress | 365 d | 54% | 57% | 57% | 44% |
+| 10 sites, per-UG | 30 d | 0% | 0% | 0% | 10% |
+| 10 sites, per-UG | 90 d | 0% | 1% | 10% | 21% |
+| 10 sites, per-UG | 365 d | 19% | 61% | 53% | 39% |
+| 10 sites, per-ingress | 9 d | 0.3% | 2% | 5% | 8% |
+| 10 sites, per-ingress | 30 d | 2% | 7% | 11% | 17% |
+| 10 sites, per-ingress | 90 d | 13% | 31% | 39% | 29% |
+| 10 sites, per-ingress | 365 d | 50% | 67% | 58% | 45% |
+
+Paired per-sample differences (SCULPTOR minus other, degradation): SCULPTOR degrades less than PAINTER at every
+horizon from 9 days in both couplings at 10 sites (CI excludes 0; 92-100% of samples); less than AnyOpt from 9
+days to 90 days (80-100% of samples), while at 365 days under per-ingress drift AnyOpt is already saturated and
+the ordering is noisy. On 3 sites under per-UG drift nothing degrades before 90 days.
+
+**Why per-link headroom says nothing.** `core/deployment_setup.py` sets every link capacity to 1.1 x its anycast
+load, so anycast runs every link at 91% and every other strategy runs most links at 90-100% on day 0 (aggregate
+slack 11-12% of demand). A no-re-steering headroom model predicts 25-40% congestion at 30 days for every strategy;
+the LP study shows 0-6%. Everything the strategies differ in is how much freedom the announcement leaves the
+steering LP.
+
+**Robustness radius (Tom's derivative idea, done properly).** With routes and solution frozen the objective is
+the value of the steering LP, piecewise linear in demand, so the informative quantity is the distance to the
+kink: the largest growth factor the LP can absorb, one parametric LP per question. Uniform growth is capped by
+the deployment's slack for every strategy (+10-12%). Growth of one best-ingress group, volume-weighted median:
+
+| | SCULPTOR | PAINTER | AnyOpt | one-per-PoP | Anycast | one-per-peering |
+|---|---|---|---|---|---|---|
+| 3 sites | +674% | +636% | +429% | +327% | +10% | +897% |
+| 10 sites | +900% (cap) | +576% | +480% | +451% | +11% | +900% (cap) |
+
+Volume in groups that cannot grow 25%: 0% for every strategy but anycast (90-93%). The single-group radius is a
+clean, sample-free discriminator with the same ordering as the sampled study, but it is not a predictor: one
+group growing alone is absorbed by the aggregate slack, while the sampled study grows all groups at once and
+congestion appears when their sum exceeds the 11%.
+
+**Reading for the AnyOpt gate.** At 9 days of staleness: per-UG drift costs nobody anything; per-ingress drift
+costs SCULPTOR 0.3%, PAINTER 2%, AnyOpt 5% congested traffic at 10 sites. Convergence time (1-2 vs 9 days) is a
+second-order effect next to the capacity-slack assumption; every number above is conditional on capacities at
+1.1 x anycast load. Next: a capacity-scale sweep (1.1, 1.5, 2.0) in the study, and the same study on the
+testbed-realised (limit-20, best-effort) advertisements.
