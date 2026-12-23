@@ -105,7 +105,7 @@ and Resilient_Advertisement code inside `onnet/dryrun/isolate.sh`. "Before" = 0f
 | selftest --quick | same steps pass; 2 fail in the container (network-interface refusal, fast-test step) | identical |
 | emulator = shim = dry run, 3 sites (`run_equivalence.sh 3 12 0 5 20 0`, twice) | same final advertisement, same trajectory, 0 catchment rows different | identical, same hashes |
 | paper table, 3 sites / 150 user groups (`pipeline_equality.sh 3 3 150`) | 814 cells, 0 different across the 3 backends | 814 cells, 0 different; every table identical to before |
-| emulator = shim = dry run on dpsize `small` (3 iterations) | dry run refused synthetic sites | all 6 strategies bit-identical |
+| emulator = shim on dpsize `small` (3 iterations) | – | all 6 strategies bit-identical (the dry run refuses synthetic sites: their names are not PEERING muxes; unchanged) |
 | APNIC bring-up rehearsal | rc=0, 0 unmeasured, 0 Atlas, nothing left announced | same |
 
 The rehearsal's final advertisement is not reproducible run to run even before the change (two
