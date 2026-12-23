@@ -1488,12 +1488,28 @@ def _solve_generic_lp_with_failure_catch_impl(sas, routed_through_ingress, obj, 
 	model.optimize()
 
 	if model.status != 2:
-		### infeasible problem, likely no route for some users
-		print("Infeasible problem, exiting")
-		exit(0)
-		return {
-			'solved': False,
-		}
+		### infeasible problem, likely no route for some users. [onnet] This used to exit(0): the whole
+		### run ended silently with status 0. Now it says what it saw, keeps the LP's inputs for a
+		### post-mortem, and fails loudly.
+		import pickle as _pickle
+		_ugs_with_path = set(ug for ug, _ in available_paths)
+		_no_path_rows = sum(1 for _, poppi in available_paths if poppi == NO_PATH_INGRESS(sas))
+		_missing = [ug for ug in ugs if ug not in _ugs_with_path]
+		_dump_dir = getattr(sas, 'run_dir', None) or _os.environ.get('SCULPTOR_LP_DUMP_DIR') or '/tmp'
+		_dump = _os.path.join(_dump_dir, 'generic_lp_unsolved_{}_{}.pkl'.format(_os.getpid(), int(time.time())))
+		try:
+			_os.makedirs(_dump_dir, exist_ok=True)
+			with open(_dump, 'wb') as _f:
+				_pickle.dump({'status': model.status, 'obj': str(getattr(obj, 'obj', obj)), 'available_paths': available_paths,
+					'routed_through_ingress': routed_through_ingress, 'ug_vols': sas.whole_deployment_ug_vols,
+					'ugs': list(ugs), 'caps': caps, 'penalty': getattr(model, 'penalty', None)}, _f)
+		except Exception as _e:
+			_dump = 'not written: {}'.format(_e)
+		_msg = ("generic LP not solved (solver status {}): {} paths for {} user groups, {} no-route rows, {} user groups "
+			"without any row (first: {}); total volume {:.3g}; inputs kept in {}").format(model.status, n_paths, len(ugs),
+			_no_path_rows, len(_missing), _missing[:3], float(np.sum(sas.whole_deployment_ug_vols)), _dump)
+		print(_msg, flush=True)
+		raise RuntimeError(_msg)
 
 	## Distribution is the amount of volume (not percent) placed on each path
 	## a path is specified by a <user, popp>

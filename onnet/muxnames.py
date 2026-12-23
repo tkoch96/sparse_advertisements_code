@@ -11,12 +11,18 @@ import os
 SITE_TO_MUX = {'vtrnewyork': 'vtrnewjersey'}
 MUX_TO_SITE = {m: s for s, m in SITE_TO_MUX.items()}
 
+# A deployment that already uses the current mux names as its site names (the 2026 APNIC campaign:
+# vtrnewjersey) sets this, and mux names come back from the client unchanged.
+SITES_ARE_MUXES_ENV = 'SCULPTOR_ONNET_SITES_ARE_MUXES'
+
 
 def mux_of(site):
 	return SITE_TO_MUX.get(site, site)
 
 
 def site_of(mux):
+	if os.environ.get(SITES_ARE_MUXES_ENV) == '1':
+		return mux
 	return MUX_TO_SITE.get(mux, mux)
 
 

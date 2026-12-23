@@ -234,6 +234,8 @@ def _apnic_deployment(args, report):
 	sites = sorted(set(args.sites.split(',')))
 	os.environ['SCULPTOR_APNIC'] = '1'
 	os.environ['SCULPTOR_POPS'] = ",".join(sites)
+	from onnet import muxnames as _mn
+	os.environ[_mn.SITES_ARE_MUXES_ENV] = '1'             # the client's mux names ARE this deployment's site names
 	os.environ.setdefault('SCULPTOR_ONNET_PINGER_ONLY', '1')
 	from core import data_profile as dp
 	prof = dp.active()
@@ -246,6 +248,7 @@ def _apnic_deployment(args, report):
 	report['deployment'] = dep_name
 	report['ground_truth'] = 'apnic seed (dry run: the seed priorities; live: learned)'
 	report['seed'] = {'profile': 'apnic', 'sites': sites, 'pinger_only': os.environ['SCULPTOR_ONNET_PINGER_ONLY'] == '1'}
+	from core.deployment_setup import load_actual_deployment
 	em = load_actual_deployment(dep_name)
 	if args.max_ugs and len(em['ugs']) > args.max_ugs:
 		from core import fake_testbed as ft

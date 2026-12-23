@@ -155,10 +155,16 @@ def run(cfg, skip=()):
 		from onnet import clock as _clock
 		if _clock.installed() is not None:
 			_clock.install(_clock.installed())
-		from onnet.muxnames import site_of
+		from onnet.muxnames import site_of, MUX_TO_SITE
 		want = sites_wanted(cfg)
 		vpn0 = VPN_IPS()
-		vpn = {m: vpn0[site_of(m)] for m in want if site_of(m) in vpn0}    # addresses are kept by deployment site name
+		# addresses are kept by the 2024 site names: try the mux name, then its old site name
+		vpn = {}
+		for m in want:
+			for k in (m, site_of(m), MUX_TO_SITE.get(m)):
+				if k in vpn0:
+					vpn[m] = vpn0[k]
+					break
 		unknown = [m for m in want if m not in vpn]
 		if unknown:
 			return False, 'no VPN address known for {}'.format(unknown)

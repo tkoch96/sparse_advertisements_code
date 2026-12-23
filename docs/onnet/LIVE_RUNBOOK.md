@@ -31,6 +31,7 @@ the command that shows it took effect.
 | 6 | A NEW RIPE Atlas API key with credits; revoke the old one (it is in the Git history of `Resilient_Advertisement`, upstream too) | environment `RIPE_ATLAS_API_KEY`, or a mode-600 file named in `atlas.api_key_file` | preflight rows "RIPE Atlas key valid and credits sufficient" (prints balance and advertisements affordable) and "RIPE Atlas quotas fit one round; cost of a full run" |
 | 7 | Today's RIPE Atlas probe list (`ftp.ripe.net/ripe/atlas/probes/archive`, one `.json`) | `deployment.probe_snapshot` | preflight row "RIPE Atlas probe snapshot present"; it wins over the 2024 snapshots |
 | 8 | Which deployment to run. `actual_third_prototype` is the 2024 paper deployment: its user groups are the probes of the snapshot that have recorded latencies (`cache/ripe_atlas_perfs_actual_third_prototype.pkl`, measured in 2024). Probes that left Atlas since then drop out; latencies are not re-measured by this code | `--deployment` of `python -m onnet run`; the three files `active_probes_*.json`, `ripe_atlas_perfs_<deployment>.pkl`, `vultr_provider_popps.csv` in `cache/` | `onnet/dryrun/isolate.sh python tests_onnet/proto_check.py <deployment>` prints user groups, ingresses and sites |
+| 8a | **The bring-up deployment (Dec 2026): APNIC-seeded.** `--apnic --sites vtrnewjersey,vtratlanta,vtrtoronto`: one user group per APNIC /24 target of the 2026-09 Vultr ingress-latency campaign (`cache/apnic/`, `core/data_profile.py`, `SCULPTOR_APNIC=1`), APNIC user counts as volume, the campaign's minimum latency per ingress as seed. 392 user groups, 48 ingresses at those three sites. The targets have no Atlas probe, so the run is **pinger-only** (`probing.pinger_only = true`, or the flag sets `SCULPTOR_ONNET_PINGER_ONLY=1`): the tunnel that sees the reply gives the site, the advertisement (one peer at that site) or the seed latency gives the peer. Rows 6 and 7 (Atlas key, probe snapshot) are then not needed. Latency is treated as a constant of (user group, ingress): this run learns the routing, not the latencies. vtrmiami has no campaign data; sites with data: `python -c "from core import data_profile as dp; print(dp.active().candidate_pops())"` with `SCULPTOR_APNIC=1` | `--apnic --sites` of `python -m onnet run`; `probing.pinger_only` | `onnet/bringup/rehearse_apnic_3sites_2prefixes.sh` (dry run, same command) |
 | 8b | The CURRENT PEERING client (`git clone https://github.com/PEERINGTestbed/client ~/onnet/peering_client`; the 2024 copy in `peering_measurements/client` has no `vtrnewjersey`, PEERING's new name for the New York mux; deployments keep saying `vtrnewyork` and `onnet/muxnames.py` translates at the client boundary). Certificates and `prefixes.txt` go into that checkout | `paths.peering_client` | `python -m onnet config`; preflight rows "PEERING client certificate valid", "configured prefixes match the client allocation" |
 | 9 | Tunnels and BGP sessions (step 4) | by hand | preflight rows "OpenVPN tunnels up for every wanted site", "BGP sessions Established for every wanted site" |
 | 10 | A look at a looking glass during the smoke test and for the first advertisements: do Vultr and the IXP route servers act on the communities as modelled (see "Not verifiable offline") | `python -m onnet smoke-test <mux>` waits for you | your eyes |
@@ -78,6 +79,7 @@ sudo <peering_client>/peering bgp start
 python -m onnet selftest --quick        # about 6 minutes; PASS/FAIL per step
 python -m onnet selftest                # everything, about 21 minutes
 SCULPTOR_ONNET_BACKEND=dryrun onnet/dryrun/isolate.sh python -m onnet run --deployment actual_third_prototype --name rehearsal --iters 8
+onnet/bringup/rehearse_apnic_3sites_2prefixes.sh      # the bring-up deployment (row 8a) with the 2 allocated prefixes
 ```
 
 The last line is the command of step 8 with the testbed replaced by the sandbox (no network, fake
@@ -108,6 +110,8 @@ export RIPE_ATLAS_API_KEY=$(cat <mode-600 file>)
 export SCULPTOR_ONNET_BACKEND=live
 export SCULPTOR_LIVE_CONFIRM=I-AM-ANNOUNCING-ON-PEERING
 python -m onnet run --deployment actual_third_prototype --name <run name> --iters <n>
+# the bring-up deployment (row 8a; no RIPE_ATLAS_API_KEY needed):
+python -m onnet run --apnic --sites vtrnewjersey,vtratlanta,vtrtoronto --name <run name> --iters <n>
 ```
 
 Run it inside `tmux`. One run at a time: two runs would fight over the same prefixes. The run
