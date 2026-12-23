@@ -220,7 +220,7 @@ class Advertisement_Experiments_Wrapper:
 		pop,ingress_peer = popp
 		# [onnet r2 #13] a replay of old results must be side-effect free: only a LIVE measurement
 		# appends the filled-in latency (was appended again on every reload of every pickle)
-		if not getattr(self, '_replaying', False) or _of.legacy('csv_append_on_replay'):
+		if not getattr(self, '_replaying', False):
 			with open(os.path.join(DATA_DIR, 'vultr_ingress_latencies_by_dst.csv'), 'a') as f2:
 				## write -10000 in a field to indicate for the future tha this was a "filled in" measurement
 				for client in self.ug_to_ip[ug]:
@@ -781,7 +781,7 @@ class RealWorld_Measure_Wrapper:
 		self.ug_perfs[ug][popp] = latency
 		# [onnet r2 #17] only create a node when there is none: replacing an existing node dropped
 		# its preference edges (the legacy replay applies these edits after it attached the edges)
-		if popp not in self.measured_prefs[ug] or _of.legacy('add_ug_perf_replaces_node'):
+		if popp not in self.measured_prefs[ug]:
 			self.measured_prefs[ug][popp] = Ing_Obj(popp)
 		self._dirty = True
 		if addcall:
@@ -880,13 +880,12 @@ class RealWorld_Measure_Wrapper:
 			if new_popps_hash != popps_hash:
 				self.prefix_popps_to_catchments[new_popps_hash] = self.prefix_popps_to_catchments[popps_hash]
 				del self.prefix_popps_to_catchments[popps_hash]
-		if not _of.legacy('stale_cache_rows'):
-			# [onnet r2 #22] drop cached answers for UGs (or UG->ingress routes) that no longer
-			# exist; they were returned to the solver on every later cache hit
-			for popps_hash, rows in self.prefix_popps_to_catchments.items():
-				stale = [ug for ug, popp in rows.items() if ug not in self.ug_perfs or popp not in self.ug_perfs[ug]]
-				for ug in stale:
-					del rows[ug]
+		# drop cached answers for UGs (or UG->ingress routes) that no longer exist; they were returned
+		# to the solver on every later cache hit
+		for popps_hash, rows in self.prefix_popps_to_catchments.items():
+			stale = [ug for ug, popp in rows.items() if ug not in self.ug_perfs or popp not in self.ug_perfs[ug]]
+			for ug in stale:
+				del rows[ug]
 
 		self.calc_pop_to_popps()
 		self.calc_popp_to_clients()
@@ -1123,7 +1122,7 @@ class RealWorld_Measure_Wrapper:
 						bma = get_difference(all_available_options, hash_to_popps(existing_popps_hash))
 						dists[existing_popps_hash] = len(amb) + len(bma)
 					sdists = sorted(dists.items(), key = lambda el : el[1])
-					if len(sdists) > 0 or _of.legacy('sdists_index'):  # [onnet r2 #19] empty cache -> IndexError
+					if len(sdists) > 0:  # [onnet r2 #19] empty cache -> IndexError
 						closest_option,_ = sdists[0]
 						amb = get_difference(hash_to_popps(closest_option),all_available_options)
 						bma = get_difference(all_available_options, hash_to_popps(closest_option))
@@ -1183,7 +1182,7 @@ class RealWorld_Measure_Wrapper:
 					bma = get_difference(all_available_options, hash_to_popps(existing_popps_hash))
 					dists[existing_popps_hash] = len(amb) + len(bma)
 				sdists = sorted(dists.items(), key = lambda el : el[1])
-				if len(sdists) > 0 or _of.legacy('sdists_index'):  # [onnet r2 #19]
+				if len(sdists) > 0:  # [onnet r2 #19]
 					closest_option,_ = sdists[0]
 					amb = get_difference(hash_to_popps(closest_option),all_available_options)
 					bma = get_difference(all_available_options, hash_to_popps(closest_option))
@@ -1379,7 +1378,7 @@ class RealWorld_Measure_Wrapper:
 					ug = self.ip_to_ug[client_dst]
 				except KeyError:
 					continue
-				if ug not in self.ug_perfs and not _of.legacy('deleted_ug_row'):
+				if ug not in self.ug_perfs:
 					# [onnet r2 #25] the parser deleted this UG while parsing a LATER prefix of the
 					# same measurement, after writing this row; ip_to_ug is only refreshed afterwards.
 					# Was a KeyError on self.ug_perfs[ug] three lines below.
@@ -1519,11 +1518,8 @@ class RealWorld_Measure_Wrapper:
 
 		# [onnet r2 #14] the replay scratch file was 'tmp.txt' in the current directory, shared by
 		# every process replaying at the same time; use a private one and remove it afterwards
-		if _of.legacy('shared_tmp_txt'):
-			tmpfn = 'tmp.txt'
-		else:
-			_fd, tmpfn = _tempfile.mkstemp(prefix='sculptor_replay_', suffix='.txt')
-			os.close(_fd)
+		_fd, tmpfn = _tempfile.mkstemp(prefix='sculptor_replay_', suffix='.txt')
+		os.close(_fd)
 		self.reload_stats = {'store_dirs': 0, 'replayed_dirs': 0, 'replayed_files': 0, 'obs': 0}
 		for rundir in self.past_rundirs:
 			for match_pattern in match_patterns:
@@ -1586,7 +1582,7 @@ class RIPE_Atlas_Utilities:
 
 		### From here: https://ftp.ripe.net/ripe/atlas/probes/archive
 		# [onnet r2 #18] remove_probe() calls init_vars() once per removed probe; parse the snapshot once
-		if getattr(self, '_probe_rows_fn', None) != probes_fn or _of.legacy('probe_json_reread'):
+		if getattr(self, '_probe_rows_fn', None) != probes_fn:
 			self._probe_rows = json.load(open(os.path.join(CACHE_DIR, probes_fn),'r'))['objects']
 			self._probe_rows_fn = probes_fn
 			self.n_probe_json_loads = getattr(self, 'n_probe_json_loads', 0) + 1

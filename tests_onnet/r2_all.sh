@@ -24,12 +24,11 @@ for P in "t60 $T" "L270 $L"; do set -- $P; p=$1; shift; a="$*"
   one ${p}noisy_fast "$a --config $NOISY" SCULPTOR_ONNET_FAST=1
   one ${p}noisy_fast_conf "$a --config $NOISY" SCULPTOR_ONNET_FAST=1 SCULPTOR_ONNET_MIN_EDGE_CONFIDENCE=0.9
 done
-# crash + restart, both sizes, store and legacy pickles, default and FAST, and the legacy tracker wipe
+# crash + restart, both sizes, store and legacy pickles, default and FAST
 for P in "t60 --max-ugs 60" "L270 --sim-dep cache/deployments/actual_deployment_cache_atl-del-mum.pkl --max-ugs 270"; do set -- $P; p=$1; shift; a="$*"
   tests_onnet/r2_restart.sh ${p}rs_store 1 "$a"
   tests_onnet/r2_restart.sh ${p}rs_legacy 0 "$a"
   tests_onnet/r2_restart.sh ${p}rs_fast_store 1 "$a" SCULPTOR_ONNET_FAST=1
   tests_onnet/r2_restart.sh ${p}rs_fast_legacy 0 "$a" SCULPTOR_ONNET_FAST=1
-  tests_onnet/r2_restart.sh ${p}rs_wipe 1 "$a" SCULPTOR_ONNET_LEGACY_BUGS=parent_tracker_wipe
 done
 echo R2_ALL_DONE

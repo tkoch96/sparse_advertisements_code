@@ -1,5 +1,5 @@
-"""Round-2 fixes and switches. No Ray. Each defect test runs the code twice: once with the defect
-re-enabled (SCULPTOR_ONNET_LEGACY_BUGS=<name>, must fail the way the original did) and once fixed."""
+"""Round-2 fixes and switches. No Ray. Each defect test checks the fixed behaviour; the defective one
+is reproducible from commit 0ff7ac6 (SCULPTOR_ONNET_LEGACY_BUGS=<name>), see CHANGES.md."""
 import os, sys, glob, json, shutil, contextlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H
@@ -24,10 +24,6 @@ def env(**kv):
 				os.environ.pop(k, None)
 			else:
 				os.environ[k] = v
-
-
-def legacy(name):
-	return env(SCULPTOR_ONNET_LEGACY_BUGS=name)
 
 
 def _rw(tmp_path, config=None, n_advs=0, batch=5, sub='a'):
@@ -61,19 +57,12 @@ def test_16_added_ingress_grows_the_advertisement(tmp_path):
 		sas.rw_measure_wrapper.add_ug_perf((sas.ugs[0][0], int(sas.ugs[0][1])), new_popp, 12.0, addcall=False)
 		sas.check_update_deployment_upon_modify()
 		return sas, n
-	with legacy('np_ones_shape'):
-		with pytest.raises((TypeError, AssertionError)):
-			scenario()
 	sas, n = scenario()
 	assert len(sas.popps) == n + 1 and sas.optimization_advertisement.shape == (n + 1, sas.n_prefixes)
 
 
 # ---------------------------------------------------------------- defect 19
 def test_19_named_measurement_on_empty_cache(tmp_path):
-	with legacy('sdists_index'):
-		rw, dep, world, run = _rw(tmp_path, sub='legacy')
-		with pytest.raises(IndexError):
-			rw.measure_advs([(0, dep['popps'][:5])], measurement_file_prefix='named')
 	rw, dep, world, run = _rw(tmp_path, sub='fixed')
 	rti, calls = rw.measure_advs([(0, dep['popps'][:5])], measurement_file_prefix='named')
 	assert len(rti[0]) > 0
@@ -90,8 +79,6 @@ def _stale_rows(tmp_path, sub):
 	return sum(1 for rows in rw.prefix_popps_to_catchments.values() if ug in rows)
 
 def test_22_cached_rows_of_deleted_ug_are_dropped(tmp_path):
-	with legacy('stale_cache_rows'):
-		assert _stale_rows(tmp_path, 'legacy') > 0
 	assert _stale_rows(tmp_path, 'fixed') == 0
 
 
@@ -105,9 +92,6 @@ def _edges_after_readd(tmp_path, sub):
 	return n_before, len(rw.measured_prefs[ug][popp].children)
 
 def test_17_readding_a_route_keeps_its_edges(tmp_path):
-	with legacy('add_ug_perf_replaces_node'):
-		before, after = _edges_after_readd(tmp_path, 'legacy')
-		assert before > 1 and after == 0
 	before, after = _edges_after_readd(tmp_path, 'fixed')
 	assert after == before > 1
 
@@ -138,9 +122,6 @@ def _replay(tmp_path, sub):
 			os.remove(csv)
 
 def test_13_14_replay_has_no_side_effects(tmp_path):
-	with legacy('csv_append_on_replay,shared_tmp_txt'):
-		n_live, n_after, tmp_left = _replay(tmp_path, 'legacy')
-		assert n_live > 0 and n_after > n_live and tmp_left
 	n_live, n_after, tmp_left = _replay(tmp_path, 'fixed')
 	assert n_live > 0 and n_after == n_live and not tmp_left
 	assert glob.glob(os.path.join(H._ROOT, 'sculptor_replay_*')) == []
@@ -152,9 +133,6 @@ def _flappy(tmp_path, sub):
 		n_advs=20, batch=5)
 
 def test_25_client_deleted_while_parsing_a_later_prefix(tmp_path):
-	with legacy('deleted_ug_row'):
-		with pytest.raises(KeyError):
-			_flappy(tmp_path, 'legacy')
 	tot, rw, dep, world = _flappy(tmp_path, 'fixed')
 	assert tot['ugs_end'] < tot['ugs_start'] and tot['wrong'] == 0
 	assert all(ug in rw.ug_perfs for rows in rw.prefix_popps_to_catchments.values() for ug in rows)
@@ -175,8 +153,6 @@ def test_18_probe_snapshot_parsed_once(tmp_path, monkeypatch):
 			rau.ignore_probes.append(probe); rau.init_vars()
 		assert len(rau.atlas_24_to_probe_ids) == 47
 		return rau.n_probe_json_loads
-	with legacy('probe_json_reread'):
-		assert removals() == 4
 	assert removals() == 1
 
 
@@ -186,12 +162,6 @@ def test_parent_tracker_survives_rebuild(tmp_path):
 	res, sas, world = _sas(tmp_path)
 	before = INV.driver_edges(sas)
 	assert len(before) > 100
-	with legacy('parent_tracker_wipe'):
-		sas2 = sas
-		keep = dict(sas.parent_tracker)
-		sas.check_update_deployment_upon_modify()
-		assert len(sas.parent_tracker) == 0                       # the original behaviour
-		sas.parent_tracker = keep
 	sas.check_update_deployment_upon_modify()
 	assert INV.driver_edges(sas) == before == INV.shipped_edges(sas)
 	assert INV.check(sas, world=world, with_workers=False)['ok']

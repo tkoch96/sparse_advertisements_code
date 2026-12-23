@@ -3601,7 +3601,7 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 			differences = np.where(np.abs(threshold_a(self.optimization_advertisement) - threshold_a(self.last_measured_advertisement)))
 			print("Differences in advertisement so far : {}".format(differences))
 			prefs_changed = {}
-			if (len(differences) > 0) if os.environ.get('SCULPTOR_ONNET_LEGACY_BUGS', '') in ('where_len',) else (len(differences[0]) > 0):  # [onnet] was len(differences) > 0: np.where returns a 2-tuple, always true
+			if len(differences[0]) > 0:  # was len(differences) > 0: np.where returns a 2-tuple, always true
 				## Change in the advertisement, update the actual-deployment-specific tracker
 				opt_adv_on_off = threshold_a(self.optimization_advertisement)
 				self.optimization_advertisement_representation = {}

@@ -154,7 +154,7 @@ class Optimal_Adv_Wrapper:
 			# not initialized yet
 			pass
 		if not getattr(self, 'simulated', True) and not hasattr(self, 'worker_i') \
-				and len(getattr(self, 'parent_tracker', {})) > 0 and not _of.legacy('clear_caches_drops_shipped'):
+				and len(getattr(self, 'parent_tracker', {})) > 0:
 			# [onnet r2] real mode: the line above also emptied calc_cache['parents_on'], the copy
 			# of the learned preferences that is shipped to workers, while self.parent_tracker
 			# kept them. Preferences measured on the testbed are not a cache; put them back.
@@ -683,7 +683,7 @@ class Optimal_Adv_Wrapper:
 			for prefix_i in range(self.optimization_advertisement.shape[1]):
 				# [onnet r2 #16] "on" must mean above the threshold: np.where(x) is "non-zero", which
 				# counted the freshly inserted 0.45 row as on and tripped the assert below
-				_on = (lambda col: np.where(col)[0]) if _of.legacy('np_ones_shape') else (lambda col: np.where(col > ADVERTISEMENT_THRESHOLD)[0])
+				_on = lambda col: np.where(col > ADVERTISEMENT_THRESHOLD)[0]
 				pre_on[prefix_i] = list(get_intersection([self.popps[poppi] for poppi in _on(self.optimization_advertisement[:,prefix_i])], new_popps))
 			for remove_poppi in sorted(removed_popps_inds, reverse=True): ## have to go back to front so indices stay consistent
 				# print("Removing: {} ({}) ".format(remove_poppi, self.popps[remove_poppi]))
@@ -692,8 +692,8 @@ class Optimal_Adv_Wrapper:
 
 			for added_poppi in sorted(added_popps_inds): ## have to go front to back so indices stay consistent
 				# print("Adding: {} ({})".format(added_poppi, new_popps[added_poppi]))
-				self.optimization_advertisement = np.concatenate([self.optimization_advertisement[0:added_poppi,:], (.45*np.ones(1,self.n_prefixes) if _of.legacy('np_ones_shape') else .45*np.ones((1,self.n_prefixes))), self.optimization_advertisement[added_poppi:,:]], axis=0)
-				self.last_advertisement = np.concatenate([self.last_advertisement[0:added_poppi,:], (.45*np.ones(1,self.n_prefixes) if _of.legacy('np_ones_shape') else .45*np.ones((1,self.n_prefixes))), self.last_advertisement[added_poppi:,:]], axis=0)
+				self.optimization_advertisement = np.concatenate([self.optimization_advertisement[0:added_poppi,:], .45*np.ones((1,self.n_prefixes)), self.optimization_advertisement[added_poppi:,:]], axis=0)
+				self.last_advertisement = np.concatenate([self.last_advertisement[0:added_poppi,:], .45*np.ones((1,self.n_prefixes)), self.last_advertisement[added_poppi:,:]], axis=0)
 			post_on = {}
 			for prefix_i in range(self.optimization_advertisement.shape[1]):
 				post_on[prefix_i] = list([new_popps[poppi] for poppi in _on(self.optimization_advertisement[:,prefix_i])])
@@ -837,14 +837,11 @@ class Optimal_Adv_Wrapper:
 		### Main thread
 		with open(os.path.join(LOG_DIR, 'main_thread_log-{}.txt'.format(self.dpsize)),'w') as f:
 			pass
-		if _of.legacy('parent_tracker_wipe'):
-			self.parent_tracker = {}
-		else:
-			# [onnet r2] this used to be `self.parent_tracker = {}`: every rebuild threw away the
-			# driver's learned preferences (they are saved in state-N.pkl and restored on hot start)
-			# while calc_cache['parents_on'] -- what workers are fed -- kept them, including entries
-			# for UGs/ingresses that no longer exist. Keep both, pruned to what still exists.
-			self._prune_parent_tracker()
+		# this used to be `self.parent_tracker = {}`: every rebuild threw away the driver's learned
+		# preferences (saved in state-N.pkl and restored on hot start) while calc_cache['parents_on'],
+		# what workers are fed, kept them, including entries for UGs/ingresses that no longer exist.
+		# Keep both, pruned to what still exists.
+		self._prune_parent_tracker()
 
 		self.compute_one_per_peering_solution()
 		
@@ -2039,8 +2036,7 @@ class Optimal_Adv_Wrapper:
 					routed_through_ingress[prefix_i] = {ug: popp for ug, popp in this_routed_through_ingress.items()
 						if ug in self.ug_perfs and popp in self.ug_perfs[ug]}
 				_went_to_testbed = getattr(self.rw_measure_wrapper, 'n_testbed_calls', 0) > _n_tb0
-				if len(calls_to_update_deployment) > 0 and not kwargs.get('dont_update_deployment', False) \
-						and not _of.legacy('stale_cache_rows'):
+				if len(calls_to_update_deployment) > 0 and not kwargs.get('dont_update_deployment', False):
 					# [onnet r2 #22] the parser edited the deployment during this call: the trivial
 					# (one-ingress) columns above were filled in BEFORE it and may name deleted UGs
 					for prefix_i in list(routed_through_ingress):

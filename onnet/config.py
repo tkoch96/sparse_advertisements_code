@@ -7,6 +7,7 @@ environment variables peering_measurements/config.py and Resilient_Advertisement
 sys.path guessing). The dry run derives its own configuration from the same file (sandbox paths,
 same limits), so it exercises this plumbing too.
 """
+import json
 import os, sys, copy
 try:
 	import tomllib
@@ -197,3 +198,31 @@ def describe(cfg):
 	out['atlas']['api_key_present'] = atlas_key(cfg) is not None
 	out['_file'] = cfg.get('_file')
 	return out
+
+
+def format_effective(cfg, settings):
+	"""Text report for `python -m onnet config`: the TOML file and its values, the PEERING_* variables
+	exported from it, and every declared SCULPTOR_* setting with its value and source."""
+	lines = ['configuration file: {}'.format(cfg.get('_file') or '(built-in defaults)')]
+	d = describe(cfg)
+	for section in sorted(k for k in d if not k.startswith('_') and isinstance(d[k], dict)):
+		lines.append('[{}]'.format(section))
+		for k, v in d[section].items():
+			lines.append('  {:<28} {}'.format(k, json.dumps(v)))
+	lines.append('')
+	lines.append('exported to peering_measurements (config.env_for):')
+	for k, v in sorted(env_for(cfg).items()):
+		lines.append('  {:<36} {}'.format(k, v))
+	lines.append('')
+	lines.append('SCULPTOR settings (onnet/settings.py):')
+	rows = settings.effective()
+	for g in settings.GROUPS:
+		lines.append('  -- {}'.format(g))
+		for name, v, src, group, doc in rows:
+			if group == g:
+				lines.append('  {:<38} {:<14} {:<11} {}'.format(name, 'unset' if v is None else repr(v), src, doc))
+	extra = settings.undeclared()
+	if extra:
+		lines.append('')
+		lines.append('set but not declared (typo or removed): ' + ', '.join(extra))
+	return '\n'.join(lines)

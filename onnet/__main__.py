@@ -4,7 +4,7 @@
   withdraw-all [--blanket]
   deadman arm [--hours H] | disarm | status
   announced            what the client reports as exported, per site
-  config               the configuration in effect (no secrets)
+  config               the configuration in effect and where each value came from (no secrets; --json: the TOML part as JSON)
   dryrun-build SANDBOX --world DIR [--set section.key=value ...]   build a dry-run sandbox
 
 --dryrun SANDBOX runs the command against a dry-run sandbox; it must be started through
@@ -61,7 +61,11 @@ def main(argv=None):
 		cfg = _config.load()
 
 	if a.command == 'config':
-		print(json.dumps(_config.describe(cfg), indent=1))
+		from onnet import settings as _settings
+		if a.json:
+			print(json.dumps(_config.describe(cfg), indent=1))
+			return 0
+		print(_config.format_effective(cfg, _settings))
 		return 0
 	if a.command == 'preflight':
 		from onnet import preflight as _pf
