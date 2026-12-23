@@ -29,6 +29,8 @@ def main(argv=None):
 	ap.add_argument('--workers', type=int, default=int(os.environ.get('SCULPTOR_N_WORKERS', '2')))
 	ap.add_argument('--max-ugs', type=int, default=0, help='dry run only: keep this many user groups (a quick rehearsal)')
 	ap.add_argument('--max-sites', type=int, default=0, help='dry run only: keep the first N sites of the deployment')
+	ap.add_argument('--sites', default='', help='comma-separated mux names: run the deployment restricted to these sites (live: every one must be in peering.muxes; default live = peering.muxes)')
+	ap.add_argument('--prefixes', type=int, default=0, help='number of prefixes to plan with (default: the deployment\'s usual count, capped at the prefixes PEERING allocated)')
 	args = ap.parse_args(argv)
 	ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 	os.chdir(ROOT)
@@ -92,6 +94,8 @@ def main(argv=None):
 			real = load_actual_deployment(args.deployment)
 			em = proto.emulated_from_2024(real, args.deployment)
 			report['ground_truth'] = em['prototype_2024']
+			if args.sites:
+				em = _restrict_sites(em, args.sites.split(','), 'dryrun')
 			if args.max_sites:
 				keep = sorted(set(p[0] for p in em['popps']))[:args.max_sites]
 				em = ft.subset_sim_deployment_to_sites(em, keep) if hasattr(ft, 'subset_sim_deployment_to_sites') else _subset_sites(em, keep)
@@ -105,6 +109,16 @@ def main(argv=None):
 		os.environ['SCULPTOR_DRYRUN_DIR'] = sb
 	else:
 		dep = load_actual_deployment(args.deployment)      # pings the clients once (guarded: confirmed live run only)
+		# [onnet bring-up] the experiment's sites are peering.muxes; a prototype deployment with more sites
+		# than that would plan announcements at sites whose tunnels are not ours
+		from onnet import config as _cfgmod
+		_muxes = list((_cfgmod.load().get('peering') or {}).get('muxes') or [])
+		want = args.sites.split(',') if args.sites else sorted(set(p[0] for p in dep['popps']) & set(_muxes))
+		bad = sorted(set(want) - set(_muxes))
+		if bad:
+			sys.exit("--sites {}: not in peering.muxes {} of the configuration".format(bad, _muxes))
+		if set(want) != set(p[0] for p in dep['popps']):
+			dep = _restrict_sites(dep, want, 'live')
 	if args.resume:
 		# what a dead process left announced (round journals of this run + what the client reports) is
 		# withdrawn before the preflight, which refuses to start while anything of ours is exported
@@ -123,6 +137,23 @@ def main(argv=None):
 	from core.sparse_advertisements_v3 import Sparse_Advertisement_Solver
 	from core.worker_comms import Worker_Manager
 	n_prefixes = deployment_to_prefixes(dep)
+	# [onnet bring-up] never plan with more prefixes than PEERING allocated (the client refuses to announce
+	# any other, which used to surface only in the first round)
+	try:
+		allocated = list(backend.cfg()['peering']['prefixes_v4'])
+	except Exception:
+		allocated = []
+	if args.prefixes:
+		if allocated and args.prefixes > len(allocated):
+			sys.exit("--prefixes {}: only {} allocated ({})".format(args.prefixes, len(allocated), allocated))
+		n_prefixes = args.prefixes
+	elif allocated and n_prefixes > len(allocated):
+		print("[onnet run] {} prefixes allocated, the deployment's usual {} capped to {}".format(len(allocated), n_prefixes, len(allocated)), flush=True)
+		n_prefixes = len(allocated)
+	if n_prefixes < 2:
+		sys.exit("need at least 2 prefixes (anycast + one to steer); have {}".format(n_prefixes))
+	report['n_prefixes'] = n_prefixes
+	report['sites'] = sorted(set(p[0] for p in dep['popps']))
 	print("[onnet run] {} {}: {} user groups, {} ingresses at {} sites, {} prefixes, {} iterations, run directory runs/{}".format(
 		mode, args.deployment, len(dep['ugs']), len(dep['popps']), len(set(p[0] for p in dep['popps'])), n_prefixes, args.iters, name), flush=True)
 	t0 = time.time()
@@ -173,6 +204,17 @@ def main(argv=None):
 	except Exception:
 		pass
 	return 0 if err is None else 1
+
+
+def _restrict_sites(dep, keep, mode):
+	have = sorted(set(p[0] for p in dep['popps']))
+	missing = sorted(set(keep) - set(have))
+	if missing:
+		sys.exit("--sites {}: not in deployment {} (sites {})".format(missing, dep.get('dpsize'), have))
+	out = _subset_sites(dep, keep)
+	print("[onnet run] {}: sites {} -> {}; {} -> {} user groups, {} -> {} ingresses".format(mode, have, sorted(keep),
+		len(dep['ugs']), len(out['ugs']), len(dep['popps']), len(out['popps'])), flush=True)
+	return out
 
 
 def _subset_sites(em, keep):
