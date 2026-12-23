@@ -129,14 +129,15 @@ def build(sandbox, world_dir, base_cfg=None, overrides=None):
 	# ---- fake client checkout
 	shutil.copy(os.path.join(FIXTURES, 'mux2dev.txt'), os.path.join(sandbox, 'client', 'var', 'mux2dev.txt'))
 	muxes = [r.split()[0] for r in open(os.path.join(FIXTURES, 'mux2dev.txt')) if r.strip()]
-	missing = sorted(set(p[0] for p in fw.popps) - set(muxes))
+	from onnet.muxnames import mux_of
+	missing = sorted(set(mux_of(p[0]) for p in fw.popps) - set(muxes))
 	if missing:
 		raise RuntimeError("the world has sites the PEERING client does not know (mux2dev.txt): {}".format(missing))
 	pe = dict(base_cfg['peering']); pe.update(overrides.get('peering') or {})
 	prefixes = list(pe.get('prefixes_v4') or []) or list(ft.AVAILABLE_PREFIXES)
 	pe['prefixes_v4'] = prefixes
 	if not (overrides.get('peering') or {}).get('muxes'):
-		pe['muxes'] = sorted(set(p[0] for p in fw.popps))
+		pe['muxes'] = sorted(set(mux_of(p[0]) for p in fw.popps))
 	client_prefixes = overrides.get('client_prefixes', prefixes)      # what the testbed allocated (prefixes.txt)
 	with open(os.path.join(sandbox, 'client', 'prefixes.txt'), 'w') as f:
 		f.write("".join(p + "\n" for p in client_prefixes))

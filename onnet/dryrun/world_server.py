@@ -110,14 +110,16 @@ class World:
 		ann = _load('announced.json', {}) if ann is None else ann
 		tun = self.tunnels()
 		out, notes = [], []
+		from onnet.muxnames import site_of
 		for mux, a in sorted(ann.get(prefix, {}).items()):
 			if tun.get(mux, 'up') != 'up':
 				notes.append('{}: tunnel down, nothing exported'.format(mux))
 				continue
-			peers, n = self.policy.receivers(self.sessions.get(mux, {}), a['communities'], a['large'],
+			site = site_of(mux)             # the client was told the mux name; the world is in site names
+			peers, n = self.policy.receivers(self.sessions.get(site, {}), a['communities'], a['large'],
 				max_communities=self.limits.get('max_communities', 20), large_allowed=self.limits.get('large_communities_allowed', False))
 			notes += ['{}: {}'.format(mux, x) for x in n]
-			out += [(mux, p) for p in sorted(peers)]
+			out += [(site, p) for p in sorted(peers)]
 		return out, notes
 
 	def winners(self, prefix, ann=None):

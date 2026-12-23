@@ -595,3 +595,50 @@ is being charged. SCULPTOR has the most steady-state slack of the sparse
 strategies, but loses it fastest under site failure (it packs the surviving
 sites tightly), so its lead shrinks on the paper objective. All numbers
 conditional on capacity = 1.1 × anycast load.
+
+## Staleness, measured objective, own-change definition (2026-12-23)
+
+`evaluations/staleness_study.py --value measured` scores every strategy's
+FROZEN advertisement with the objective the paper table reports for that
+column (`sas.measured_objective(threshold_a(adv))`, resilience from the
+ground-truth LPs: one OVH draw = 261 LPs per strategy), on the 10-site
+`lim10_200` draw, per-UG and per-ingress OVH drift (smooth7 pool: 7-day
+trailing mean, network-median detrend), 50 draws per horizon. The reported
+quantity is each strategy's OWN change in units of OPP's fresh value:
+`measured_rel_opp = 100 * (obj_h - obj_0) / |OPP_0|` ("OPP 100 -> 95,
+SCULPTOR 105 -> 100, ..."). `evaluations/staleness_percentiles.py` gives the
+10/25/50/75/90% tails (a 5-8x spread between the tails). Output:
+`figures/stale_obj_<objective>_<unit>/`.
+
+Days until a strategy is 5% of OPP's fresh value worse than its own day-0
+value, 10%-risk / median over OVH draws:
+
+| objective (per-UG drift) | OPP | SCULPTOR | PAINTER | AnyOpt | Unicast | Anycast |
+|---|---|---|---|---|---|---|
+| avg_latency | 55 / 136 | 42 / 113 | 11 / 27 | 7 / 20 | 6 / 19 | <=1 / 2 |
+| max_util | 39 / 107 | 38 / 96 | 31 / 53 | 17 / 38 | 18 / 43 | <=1 / <=1 |
+| per_site_cost | >365 / >365 | >365 / >365 | 60 / 150 | 41 / 108 | 42 / 112 | 31 / 50 |
+| frac_beyond_optimal | 1 / 4 | 1 / 4 | <=1 / 2 | <=1 / 1 | <=1 / 1 | <=1 / 1 |
+| joint_priority | 72 / 192 | 13 / 38 | 17 / 41 | 3 / 14 | 5 / 34 | >365 / >365 |
+| frozen_prefix | 19 / 47 | >365 / >365 | 107 / 233 | 92 / 151 | 52 / 126 | 5 / 19 |
+
+| objective (per-ingress drift) | OPP | SCULPTOR | PAINTER | AnyOpt | Unicast | Anycast |
+|---|---|---|---|---|---|---|
+| avg_latency | 9 / 59 | 8 / 51 | 2 / 20 | 2 / 14 | 2 / 9 | <=1 / 1 |
+| max_util | 9 / 84 | 9 / 71 | 7 / 32 | 3 / 20 | 3 / 20 | <=1 / <=1 |
+| per_site_cost | 39 / 180 | 36 / 153 | 8 / 49 | 7 / 44 | 7 / 45 | 8 / 22 |
+| frac_beyond_optimal | 1 / 2 | 1 / 2 | <=1 / 2 | <=1 / 1 | <=1 / 1 | <=1 / <=1 |
+| joint_priority | 8 / 52 | 2 / 17 | 2 / 19 | 1 / 5 | 2 / 9 | >365 / >365 |
+| frozen_prefix | 7 / 41 | 62 / 256 | 11 / 77 | 11 / 54 | 8 / 45 | 2 / 8 |
+
+Reading: OPP and SCULPTOR stay within 5% for months on the latency, utilisation
+and cost objectives, PAINTER and AnyOpt for weeks, anycast for days. On
+frac_beyond_optimal OPP's fresh value is near zero, so 5% of it is a sliver
+and everyone crosses within days. frozen_prefix (the earlier frozen numbers
+came from a stale solver cache and were invalid; this table is after the fix)
+is the one objective where SCULPTOR outlasts OPP. Smoothing matters at the
+day scale: the smooth7 pool moves 0.6% median per day, the raw pool 3%;
+a sweep over the raw and 3-day-persistence pools at 1-14 days
+(`figures/stale_v_<pool>_<objective>_<unit>/`) is what the "converge before
+things change" sentence is read from. All numbers conditional on capacity
+= 1.1 x anycast load.

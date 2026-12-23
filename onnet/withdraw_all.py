@@ -96,8 +96,10 @@ def withdraw_all(cfg, journals=(), blanket=False, only_if_announced=False, quiet
 			j = json.load(open(fn))
 		except Exception:
 			continue
+		from onnet.muxnames import mux_of
 		for p, pops in (j.get('announced') or {}).items():
-			for mux in pops:
+			for site in pops:
+				mux = mux_of(site)
 				if not only_if_announced or mux in unknown:
 					todo.add((p, mux))
 	if blanket or unknown:

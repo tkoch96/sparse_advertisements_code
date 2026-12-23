@@ -28,6 +28,12 @@ invocation to <sandbox>/journal.jsonl.
   systemd-run, systemctl   records / lists / stops transient timers (the dead-man switch).
   openvpn, bird, birdc, socat, at   always refused.
 """
+# deployment site name -> PEERING mux name (kept in step with onnet/muxnames.py; the fake tools run
+# as standalone scripts outside the package)
+_SITE_TO_MUX = {'vtrnewyork': 'vtrnewjersey'}
+def _mux_of(site):
+	return _SITE_TO_MUX.get(site, site)
+
 import os, sys, json, time, re, signal, hashlib, fcntl, glob, socket
 
 SB = os.environ.get('SCULPTOR_DRYRUN_DIR', '')
@@ -922,8 +928,9 @@ def tool_pinger(argv):
 			lines.setdefault(out_tap, []).append("{} IP {} > {}: ICMP echo request, id {}, seq {}, length 8".format(_ts(t), src, dst, icmp_id, seq))
 		w = res['winners'].get(dst)
 		if w is not None:
-			mux, rtt_ms = w
-			lines.setdefault(m2d[mux], []).append("{} IP {} > {}: ICMP echo reply, id {}, seq {}, length 8".format(_ts(t + rtt_ms / 1000.0), dst, src, icmp_id, seq))
+			site, rtt_ms = w
+			# the world answers in deployment site names; the wire (tap devices) is in PEERING mux names
+			lines.setdefault(m2d[_mux_of(site)], []).append("{} IP {} > {}: ICMP echo reply, id {}, seq {}, length 8".format(_ts(t + rtt_ms / 1000.0), dst, src, icmp_id, seq))
 			n_reply += 1
 	os.makedirs(_p('state', 'wire'), exist_ok=True)
 	with locked():

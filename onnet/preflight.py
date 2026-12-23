@@ -155,8 +155,10 @@ def run(cfg, skip=()):
 		from onnet import clock as _clock
 		if _clock.installed() is not None:
 			_clock.install(_clock.installed())
+		from onnet.muxnames import site_of
 		want = sites_wanted(cfg)
-		vpn = VPN_IPS()
+		vpn0 = VPN_IPS()
+		vpn = {m: vpn0[site_of(m)] for m in want if site_of(m) in vpn0}    # addresses are kept by deployment site name
 		unknown = [m for m in want if m not in vpn]
 		if unknown:
 			return False, 'no VPN address known for {}'.format(unknown)
@@ -173,7 +175,11 @@ def run(cfg, skip=()):
 		return (rc == 0 and 'source-address' in (out + err), 'runs' if rc == 0 else 'exit {}: {}'.format(rc, (err or out).strip()[:200]))
 	_check(rows, 'pinger binary runs', c_pinger)
 
+	_pinger_only = bool(cfg['probing'].get('pinger_only')) or os.environ.get('SCULPTOR_ONNET_PINGER_ONLY') == '1'
+
 	def c_atlas():
+		if _pinger_only:
+			return True, 'skipped: probing.pinger_only (no traceroutes; catchments from the pinger alone)'
 		key = _config.atlas_key(cfg)
 		if not key:
 			return False, 'no API key: set ${} or atlas.api_key_file'.format(at['api_key_env'])
@@ -197,6 +203,8 @@ def run(cfg, skip=()):
 	_check(rows, 'RIPE Atlas key valid and credits sufficient', c_atlas)
 
 	def c_atlas_quota():
+		if _pinger_only:
+			return True, 'skipped: probing.pinger_only'
 		# static: what one measurement round asks of Atlas, against the account limits in the config
 		import math
 		n_probes = _n_probes(cfg)

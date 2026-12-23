@@ -116,11 +116,22 @@ def make_fake_real_deployment(sim_deployment, out_dir, config=None, dpsize=None)
 	The ingress priorities are REMOVED from the returned deployment (SCULPTOR must learn them);
 	they go to <out_dir>/world.pkl which only the fake testbed reads.
 	"""
-	from helpers.constants import NON_SIMULATED_LINK_CAPACITY
 	os.makedirs(out_dir, exist_ok=True)
 	cfg = dict(DEFAULT_CONFIG)
 	cfg.update(config or {})
+	dep, world = sim_to_real_deployment(sim_deployment, dpsize=dpsize)
+	with open(os.path.join(out_dir, 'world.pkl'), 'wb') as f:
+		pickle.dump(world, f)
+	with open(os.path.join(out_dir, 'config.json'), 'w') as f:
+		json.dump(cfg, f, indent=1)
+	return dep
 
+
+def sim_to_real_deployment(sim_deployment, dpsize=None):
+	"""The real-mode deployment dict of a simulated one, and the hidden truth (ingress priorities) as a
+	separate dict. make_fake_real_deployment writes the truth to a world file for the dry run; a live run
+	on a seeded deployment (onnet run --apnic) keeps only the first part."""
+	from helpers.constants import NON_SIMULATED_LINK_CAPACITY
 	old_ugs = sorted(sim_deployment['ugs'])
 	assert sorted(sim_deployment['whole_deployment_ugs']) == old_ugs, "sub-deployments not supported"
 	perfs = sim_deployment['ug_perfs']
@@ -191,11 +202,7 @@ def make_fake_real_deployment(sim_deployment, out_dir, config=None, dpsize=None)
 		'ingress_priorities': rekey_popps(prios),   # lower value = more preferred
 		'sim_ug_of': {new_of[ug]: ug for ug in old_ugs},
 	}
-	with open(os.path.join(out_dir, 'world.pkl'), 'wb') as f:
-		pickle.dump(world, f)
-	with open(os.path.join(out_dir, 'config.json'), 'w') as f:
-		json.dump(cfg, f, indent=1)
-	return dep
+	return dep, world
 
 
 def subset_sim_deployment(sim, max_ugs):

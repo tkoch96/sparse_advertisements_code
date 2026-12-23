@@ -284,6 +284,10 @@ class Robust_Round_Runner:
 			for i, prefix in list(live.items()):
 				try:
 					target = ".".join(prefix.split(".")[0:3]) + ".1"
+					if not probe_sets[i]:
+						# pinger-only advertisement (clients without Atlas probes): no traceroutes to start
+						meas_info[i] = {'msm_id': None, 'src': target, 'probes': []}
+						continue
 					msm[i] = self._retry('atlas_create', lambda: p.atlas_create(target, list(probe_sets[i]), d['rpc_timeout_s']))
 					meas_info[i] = {'msm_id': msm[i], 'src': target, 'probes': list(probe_sets[i])}
 				except TestbedError as e:
@@ -313,12 +317,12 @@ class Robust_Round_Runner:
 					else:
 						pings[i] = g
 			# 4. wait for Atlas, bounded
-			while live:
+			while live and any(i in msm for i in live):
 				try:
 					active = self._retry('atlas_active', lambda: p.atlas_active(d['rpc_timeout_s']))
 				except TestbedError:
-					active = set(msm[i] for i in live)        # cannot ask: assume still running, the deadline below ends it
-				if not (active & set(msm[i] for i in live)):
+					active = set(msm[i] for i in live if i in msm)        # cannot ask: assume still running, the deadline below ends it
+				if not (active & set(msm[i] for i in live if i in msm)):
 					break
 				left = d['atlas_max_wait_s'] - (p.now() - t_launch)
 				if left <= 0:
@@ -326,6 +330,9 @@ class Robust_Round_Runner:
 				p.sleep(min(d['atlas_poll_s'], left), 'atlas_wait')
 			# 5. fetch, validate, de-duplicate, completeness check
 			for i in list(live):
+				if i not in msm:
+					status[i] = {'ok': True, 'reason': 'measured (pinger only)', 'probes_reported': 1.0, 'n_missing_probes': 0}
+					continue
 				try:
 					raws = self._retry('atlas_fetch', lambda: p.atlas_fetch(msm[i], d['rpc_timeout_s']))
 				except TestbedError as e:

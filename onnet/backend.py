@@ -19,6 +19,7 @@ core.testbed_backend.Robust_Round_Runner driving Live_Primitives (config safety.
 false runs the fixed 2024 round instead), a dead-man timer, signal handlers and an exit hook that
 withdraw whatever is announced.
 """
+from onnet.muxnames import mux_of as _mux_of   # deployment site -> PEERING mux name (vtrnewyork -> vtrnewjersey)
 import os, sys, json, time, signal, atexit, threading, subprocess
 
 import onnet
@@ -301,7 +302,7 @@ def _make_classes():
 				raise _tb.TestbedError("cannot list announcements: {}".format(e))
 
 		def _adv(self, pop):
-			return dmw.parse_bgp_adv(self.ae._check_output("sudo {} bgp adv {}".format(dmw.PEERING_CMD, pop)).decode())
+			return dmw.parse_bgp_adv(self.ae._check_output("sudo {} bgp adv {}".format(dmw.PEERING_CMD, _mux_of(pop))).decode())
 
 		def announce(self, prefix, pop, peers, timeout):
 			ae = self.ae
@@ -313,7 +314,7 @@ def _make_classes():
 				n = dmw.validate_community_args(community_str)
 				ae.max_n_communities = max(n, ae.max_n_communities)
 				# the runner did the damping wait on this clock; _call stamps the damping file
-				ae._call("sudo {} prefix announce -m {} {} {}".format(dmw.PEERING_CMD, pop, community_str, prefix), override_rfd=True)
+				ae._call("sudo {} prefix announce -m {} {} {}".format(dmw.PEERING_CMD, _mux_of(pop), community_str, prefix), override_rfd=True)
 				self.n['announce'] += 1
 				if self.popp_lat_fn:
 					# audit trail: what each announce command was MEANT to reach
@@ -336,7 +337,7 @@ def _make_classes():
 		def withdraw(self, prefix, pop, timeout):
 			self._forget_measurements_of(prefix)
 			try:
-				self.ae._call("sudo {} prefix withdraw -m {} {}".format(dmw.PEERING_CMD, pop, prefix))
+				self.ae._call("sudo {} prefix withdraw -m {} {}".format(dmw.PEERING_CMD, _mux_of(pop), prefix))
 				self.n['withdraw'] += 1
 				if prefix in self._adv(pop):
 					raise pmc.PeeringCommandError("withdraw of {} at {} returned 0 but the client still reports it as exported".format(prefix, pop))

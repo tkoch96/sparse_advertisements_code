@@ -30,6 +30,9 @@ def main(argv=None):
 	ap.add_argument('--max-ugs', type=int, default=0, help='dry run only: keep this many user groups (a quick rehearsal)')
 	ap.add_argument('--max-sites', type=int, default=0, help='dry run only: keep the first N sites of the deployment')
 	ap.add_argument('--sites', default='', help='comma-separated mux names: run the deployment restricted to these sites (live: every one must be in peering.muxes; default live = peering.muxes)')
+	ap.add_argument('--apnic', action='store_true', help='user groups, volumes and seed latencies from the APNIC campaign '
+		'(SCULPTOR_APNIC=1) at the sites of --sites; no Atlas: catchments from the pinger alone (SCULPTOR_ONNET_PINGER_ONLY=1). '
+		'Latency is a constant of (user group, ingress); the run learns the routing.')
 	ap.add_argument('--prefixes', type=int, default=0, help='number of prefixes to plan with (default: the deployment\'s usual count, capped at the prefixes PEERING allocated)')
 	args = ap.parse_args(argv)
 	ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -91,11 +94,14 @@ def main(argv=None):
 				shutil.rmtree(dry_dir)
 			os.makedirs(dry_dir)
 			os.environ['SCULPTOR_ONNET_CLIENT_REACHABILITY'] = 'recorded'
-			real = load_actual_deployment(args.deployment)
-			em = proto.emulated_from_2024(real, args.deployment)
-			report['ground_truth'] = em['prototype_2024']
-			if args.sites:
-				em = _restrict_sites(em, args.sites.split(','), 'dryrun')
+			if args.apnic:
+				em = _apnic_deployment(args, report)      # the APNIC seed's own priorities are the dry run's hidden truth
+			else:
+				real = load_actual_deployment(args.deployment)
+				em = proto.emulated_from_2024(real, args.deployment)
+				report['ground_truth'] = em['prototype_2024']
+				if args.sites:
+					em = _restrict_sites(em, args.sites.split(','), 'dryrun')
 			if args.max_sites:
 				keep = sorted(set(p[0] for p in em['popps']))[:args.max_sites]
 				em = ft.subset_sim_deployment_to_sites(em, keep) if hasattr(ft, 'subset_sim_deployment_to_sites') else _subset_sites(em, keep)
@@ -108,13 +114,20 @@ def main(argv=None):
 			pickle.dump(dep, open(dep_fn, 'wb'))
 		os.environ['SCULPTOR_DRYRUN_DIR'] = sb
 	else:
-		dep = load_actual_deployment(args.deployment)      # pings the clients once (guarded: confirmed live run only)
+		if args.apnic:
+			from core import fake_testbed as ft
+			dep, _truth = ft.sim_to_real_deployment(_apnic_deployment(args, report), dpsize=report['deployment'])
+			del _truth                                       # seed priorities are a guess, not a truth: the live run learns them
+		else:
+			dep = load_actual_deployment(args.deployment)      # pings the clients once (guarded: confirmed live run only)
 		# [onnet bring-up] the experiment's sites are peering.muxes; a prototype deployment with more sites
 		# than that would plan announcements at sites whose tunnels are not ours
 		from onnet import config as _cfgmod
+		from onnet.muxnames import mux_of, site_of
 		_muxes = list((_cfgmod.load().get('peering') or {}).get('muxes') or [])
-		want = args.sites.split(',') if args.sites else sorted(set(p[0] for p in dep['popps']) & set(_muxes))
-		bad = sorted(set(want) - set(_muxes))
+		# --sites may be given as deployment site names or as PEERING mux names (vtrnewyork == vtrnewjersey)
+		want = [site_of(s) for s in args.sites.split(',')] if args.sites else sorted(s for s in set(p[0] for p in dep['popps']) if mux_of(s) in _muxes)
+		bad = sorted(set(want) - set(site_of(m) for m in _muxes))
 		if bad:
 			sys.exit("--sites {}: not in peering.muxes {} of the configuration".format(bad, _muxes))
 		if set(want) != set(p[0] for p in dep['popps']):
@@ -154,6 +167,8 @@ def main(argv=None):
 		sys.exit("need at least 2 prefixes (anycast + one to steer); have {}".format(n_prefixes))
 	report['n_prefixes'] = n_prefixes
 	report['sites'] = sorted(set(p[0] for p in dep['popps']))
+	from onnet.muxnames import mux_of as _mux_of
+	report['muxes'] = sorted(set(_mux_of(s) for s in report['sites']))
 	print("[onnet run] {} {}: {} user groups, {} ingresses at {} sites, {} prefixes, {} iterations, run directory runs/{}".format(
 		mode, args.deployment, len(dep['ugs']), len(dep['popps']), len(set(p[0] for p in dep['popps'])), n_prefixes, args.iters, name), flush=True)
 	t0 = time.time()
@@ -204,6 +219,39 @@ def main(argv=None):
 	except Exception:
 		pass
 	return 0 if err is None else 1
+
+
+def _apnic_deployment(args, report):
+	"""[onnet apnic] A deployment seeded from the APNIC ingress-latency campaign (core/data_profile.py,
+	SCULPTOR_APNIC=1): one user group per APNIC /24 target with the APNIC user count as volume and the
+	campaign's minimum latency per ingress as seed. Sites = --sites, which must be sites of the campaign.
+	Latency is taken as a constant of (user group, ingress); the on-Internet loop learns which ingress
+	each user group reaches, from the pinger alone (the targets have no RIPE Atlas probe)."""
+	if not args.sites:
+		sys.exit("--apnic needs --sites a,b,c (sites of the APNIC campaign, e.g. vtrnewjersey,vtratlanta,vtrtoronto)")
+	# the 2026 campaign already uses the current PEERING mux names as site names (vtrnewjersey, not
+	# vtrnewyork), so no site<->mux translation here; onnet/muxnames.py maps them to themselves
+	sites = sorted(set(args.sites.split(',')))
+	os.environ['SCULPTOR_APNIC'] = '1'
+	os.environ['SCULPTOR_POPS'] = ",".join(sites)
+	os.environ.setdefault('SCULPTOR_ONNET_PINGER_ONLY', '1')
+	from core import data_profile as dp
+	prof = dp.active()
+	prof.ensure_shards()
+	have = set(prof.candidate_pops())
+	bad = sorted(set(sites) - have)
+	if bad:
+		sys.exit("--sites {}: no APNIC campaign data at {}; sites with data: {}".format(args.sites, bad, sorted(have)))
+	dep_name = args.deployment if ('actual' in args.deployment and 'prototype' not in args.deployment) else 'actual-apnic'
+	report['deployment'] = dep_name
+	report['ground_truth'] = 'apnic seed (dry run: the seed priorities; live: learned)'
+	report['seed'] = {'profile': 'apnic', 'sites': sites, 'pinger_only': os.environ['SCULPTOR_ONNET_PINGER_ONLY'] == '1'}
+	em = load_actual_deployment(dep_name)
+	if args.max_ugs and len(em['ugs']) > args.max_ugs:
+		from core import fake_testbed as ft
+		em = ft.subset_sim_deployment(em, args.max_ugs)
+	print("[onnet run] apnic seed: {} user groups, {} ingresses at {}".format(len(em['ugs']), len(em['popps']), sites), flush=True)
+	return em
 
 
 def _restrict_sites(dep, keep, mode):

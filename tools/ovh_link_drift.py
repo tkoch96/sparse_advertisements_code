@@ -46,6 +46,9 @@ def main():
 	ap.add_argument('--no-plot', action='store_true')
 	ap.add_argument('--from-daily', default=None, help='skip the pickle: read ovh_daily_p95.csv.gz written by an earlier run')
 	ap.add_argument('--smooth', type=int, default=1, help='trailing window in days: the daily p95 is replaced by its mean over the last N days (7 removes the weekday cycle)')
+	ap.add_argument('--filter', choices=['mean', 'median'], default='mean', help='how --smooth combines the window: mean blurs steps, median rejects single-day spikes but keeps level shifts')
+	ap.add_argument('--deseason', action='store_true', help='remove each link\'s own weekday profile (mean log2 p95 per weekday) before taking ratios; the weekly cycle is predictable, not drift')
+	ap.add_argument('--persist', type=int, default=1, help='a change at horizon h counts only as far as it holds for K consecutive days: signed min |log2 ratio| over days t+h..t+h+K-1 (0 if the sign flips)')
 	ap.add_argument('--tag', default='', help='suffix for the output file names')
 	ap.add_argument('--dump-ratios', action='store_true', help='also write ovh_ratios<tag>.npz: the pooled log2 ratios per horizon (raw_<h>, detrended_<h>, role_<h>) for sampling')
 	a = ap.parse_args()
@@ -91,8 +94,17 @@ def main():
 				for day in s:
 					w = [s[k] for k in range(day - a.smooth + 1, day + 1) if k in s]
 					if len(w) >= a.smooth // 2 + 1:
-						sm[day] = float(np.mean(w))
+						sm[day] = float(np.mean(w) if a.filter == 'mean' else np.median(w))
 				s = sm
+			if a.deseason:
+				# subtract the link's weekday effect in log space: profile[wd] - overall mean
+				lg = {k: np.log2(v) for k, v in s.items() if v > 0}
+				bywd = collections.defaultdict(list)
+				for k, v in lg.items():
+					bywd[(T0 + datetime.timedelta(days=k)).weekday()].append(v)
+				mu = float(np.mean(list(lg.values())))
+				prof = {wd: float(np.mean(v)) - mu for wd, v in bywd.items()}
+				s = {k: float(2.0 ** (v - prof[(T0 + datetime.timedelta(days=k)).weekday()])) for k, v in lg.items()}
 			vals = np.array([s[k] for k in sorted(s)])
 			if np.median(vals) < MIN_UTIL:
 				excluded['median p95 below {}%'.format(MIN_UTIL)] += 1
@@ -121,7 +133,17 @@ def main():
 		for h in HORIZONS:
 			for t in days:
 				if t + h in have and s[t] > 0 and s[t + h] > 0:
-					ratios[h][role].append((t, np.log2(s[t + h] / s[t])))
+					if a.persist <= 1:
+						ratios[h][role].append((t, np.log2(s[t + h] / s[t])))
+						continue
+					ks = [t + h + k for k in range(a.persist)]
+					if not all(k in have and s[k] > 0 for k in ks):
+						continue
+					rs = [np.log2(s[k] / s[t]) for k in ks]
+					if all(x > 0 for x in rs) or all(x < 0 for x in rs):
+						ratios[h][role].append((t, float(np.sign(rs[0]) * min(abs(x) for x in rs))))
+					else:
+						ratios[h][role].append((t, 0.0))
 	rows = []
 	qs = (5, 10, 25, 50, 75, 90, 95)
 	summary = {'links_kept': len(series), 'excluded': dict(excluded), 'links_by_role': dict(collections.Counter(m[3] for m in meta.values())),

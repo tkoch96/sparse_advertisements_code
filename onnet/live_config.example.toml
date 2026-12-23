@@ -21,7 +21,7 @@ prefixes_v4 = ["184.164.238.0/24", "184.164.239.0/24", "184.164.240.0/24", "184.
                "184.164.243.0/24", "184.164.246.0/24", "184.164.247.0/24", "184.164.234.0/24", "184.164.235.0/24"]
 prefixes_v6 = []
 # the sites of the experiment (mux names); their tunnels and BGP sessions must be up
-muxes = ["vtramsterdam", "vtrlondon", "vtrmiami"]
+muxes = ["vtramsterdam", "vtrlondon", "vtrmiami"]   # PEERING mux names (current client); a deployment's vtrnewyork is the mux vtrnewjersey (onnet/muxnames.py)
 # PEERING filters ALL communities of an announcement that carries more than its limit (the client's
 # usage text says 20). SCULPTOR's per-peer announcements need more: ask PEERING for the limit of
 # your experiment and put the approved number here. An announcement above it is refused locally.
@@ -45,6 +45,9 @@ info_url        = ""          # payload of every probe: a page that describes th
                               # needs a pinger built with --payload (docs/onnet/REALBIN.md); preflight FAILS while empty
 blocklist       = ""          # do-not-probe list, one address or CIDR per line; "" = <state_dir>/data/probe_blocklist.txt
 scamper_monitor = ""          # scamper -M <contact>
+pinger_only     = false        # true: no RIPE Atlas traceroutes; the catchment SITE comes from the pinger and the PEER
+                              # from the advertisement (one peer at that site) or the seed latency. Needed for
+                              # APNIC-seeded deployments (onnet run --apnic), whose clients have no Atlas probe
 
 [atlas]
 api_key_env  = "RIPE_ATLAS_API_KEY"    # name of the environment variable that holds the key
