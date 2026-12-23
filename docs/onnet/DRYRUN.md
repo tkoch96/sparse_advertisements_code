@@ -642,3 +642,52 @@ a sweep over the raw and 3-day-persistence pools at 1-14 days
 (`figures/stale_v_<pool>_<objective>_<unit>/`) is what the "converge before
 things change" sentence is read from. All numbers conditional on capacity
 = 1.1 x anycast load.
+
+### Day scale, less smoothing (2026-12-23)
+
+The smooth7 pool moves 0.6% median per day and hides day-scale drift. Two
+pools without it, same study (`figures/stale_v_<pool>_<objective>_<unit>/`,
+`evaluations/staleness_chains/stale_variants.sh`): `raw1` = raw daily OVH
+ratios; `deseason_p3` = each link's weekday profile removed and a change
+counts only if it persists 3 consecutive days (signed minimum of the log
+ratio over t+h..t+h+2). Share of draws on which a strategy is already 5% of
+OPP's fresh value worse than its own day 0, at 3 / 9 days, 10 sites:
+
+| raw1, per-UG | OPP | SCULPTOR | PAINTER | AnyOpt | Unicast | Anycast |
+|---|---|---|---|---|---|---|
+| max_util | 0/0 | 0/0 | 2/16 | 4/38 | 4/34 | 100/100 |
+| per_site_cost | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/6 |
+| joint_priority | 0/0 | 6/40 | 4/48 | 48/88 | 20/58 | 0/0 |
+| frozen_prefix | 2/26 | 0/0 | 0/0 | 0/0 | 0/0 | 24/78 |
+
+| raw1, per-ingress | OPP | SCULPTOR | PAINTER | AnyOpt | Unicast | Anycast |
+|---|---|---|---|---|---|---|
+| max_util | 14/14 | 14/18 | 30/44 | 60/76 | 62/72 | 100/100 |
+| per_site_cost | 2/8 | 2/10 | 12/24 | 16/38 | 14/40 | 42/70 |
+| joint_priority | 14/22 | 62/80 | 64/78 | 90/96 | 88/90 | 0/0 |
+| frozen_prefix | 34/54 | 0/6 | 10/18 | 10/22 | 12/32 | 88/90 |
+
+| deseason_p3, per-UG | OPP | SCULPTOR | PAINTER | AnyOpt | Unicast | Anycast |
+|---|---|---|---|---|---|---|
+| max_util | 0/0 | 0/0 | 0/0 | 0/6 | 0/0 | 100/100 |
+| per_site_cost | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| joint_priority | 0/0 | 0/8 | 0/6 | 28/46 | 4/26 | 0/0 |
+| frozen_prefix | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 6/36 |
+
+| deseason_p3, per-ingress | OPP | SCULPTOR | PAINTER | AnyOpt | Unicast | Anycast |
+|---|---|---|---|---|---|---|
+| max_util | 8/6 | 8/6 | 12/16 | 16/22 | 16/22 | 100/100 |
+| per_site_cost | 2/2 | 2/2 | 10/6 | 12/6 | 12/6 | 4/4 |
+| joint_priority | 12/6 | 18/32 | 16/22 | 44/68 | 20/40 | 0/0 |
+| frozen_prefix | 14/14 | 0/0 | 6/4 | 6/6 | 10/6 | 30/56 |
+
+frac_beyond_optimal is left out: OPP's fresh value is near zero, so every
+strategy crosses within a day under any pool. The sentence this supports
+(raw1, max_util): on raw OVH-like fluctuations AnyOpt has a 4% chance of
+being 5% stale after 3 days and 38% after 9 days, SCULPTOR 0% and 0%;
+under correlated (per-ingress) drift AnyOpt 60% / 76%, SCULPTOR 14% / 18%.
+Requiring the change to persist 3 days roughly halves the AnyOpt numbers
+and leaves SCULPTOR's near zero. A 2-5 day re-solve period is motivated for
+AnyOpt and PAINTER under correlated drift; SCULPTOR does not need it at that
+scale. Numbers at 9 days can be below those at 3 days (50 draws per horizon,
+drawn independently).
