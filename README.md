@@ -155,7 +155,7 @@ created on first run.
 | file | purpose | who calls it / how to run | status |
 |---|---|---|---|
 | `README.md` | This file. | — | |
-| `Makefile` | One entry point for the tests: `test` (= `test-unit` + `test-onnet`), `test-unit` (pytest on `unit_tests/`), `test-onnet` (fast `tests_onnet/` inside the dry run's empty network namespace, Linux), `selftest` (`python -m onnet selftest --quick`), `integration-quick` / `integration` (every `integration_tests/verify_*.py`), `integration-onnet` (`verify_onnet.py` only). | `make <target> [PY=...]` | new 2026-12-23; `integration-quick` stops at the first `verify_*` that has no `--quick` (see `integration_tests/README.md`) |
+| `Makefile` | One entry point for the tests: `test` (= `test-unit` + `test-onnet`), `test-unit` (pytest on `unit_tests/`), `test-onnet` (fast `tests_onnet/` inside the dry run's empty network namespace, Linux), `selftest` (`python -m onnet selftest --quick`), `integration-quick` / `integration` (every `integration_tests/verify_*.py`), `integration-onnet` (`verify_onnet.py` only). | `make <target> [PY=...]` | new 2026-12-23; `integration-quick` passes `--quick` only to scripts that accept it |
 | `pytest.ini` | Pytest config: `testpaths = unit_tests`, the markers (`unit`, `integration`, `gurobi`, `slow`, `benchmark`), `--maxfail=1 --strict-markers`. | read by `pytest` | |
 | `requirements.txt` | Minimal Python dependency list (numpy, scipy, matplotlib, gurobipy, tqdm, ...). Incomplete: see Setup below. `onnet/requirements.txt` covers the on-Internet extras. | `pip install -r requirements.txt` | incomplete |
 | `generate_paper_table.py` | Root launcher for `evaluations/generate_paper_table.py`, so `python generate_paper_table.py ...` works from the repo root. | `python generate_paper_table.py --dpsize ... --run_id ...` | |
@@ -372,6 +372,8 @@ the same shape as the existing phases (e.g. `assess_failure_resilience`).
 ---
 
 ## Common gotchas
+
+- **No `peering_measurements` checkout next to this repository.** It lives in `testbed/peering_measurements`. A leftover sibling `../peering_measurements` (on the VM: `~/onnet/peering_measurements`) gets imported by the paper-table driver instead, and the dry run stops with "another copy is earlier on sys.path". Move old sibling checkouts away.
 
 - **There are no running AWS boxes (2026-10-03).** All three were terminated and live on as archive-tier EBS snapshots (~$9/month); see `cluster/README.md` → "The boxes" for the snapshot ids and the restore recipe before launching anything.
 
