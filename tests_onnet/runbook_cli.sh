@@ -1,5 +1,5 @@
 #!/bin/bash
-# runbook_cli.sh [sandbox out dir] : every operator command of docs/onnet/LIVE_RUNBOOK.md, typed as
+# runbook_cli.sh [sandbox out dir] : every operator command of docs/onnet/RUNBOOK.md, typed as
 # written there, against a dry-run sandbox inside the network namespace (the only difference from
 # the live form is `--dryrun <sandbox>` after `python -m onnet`). Prints one PASS/FAIL line per
 # command and RUNBOOK_CLI PASS|FAIL.

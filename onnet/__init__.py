@@ -8,7 +8,7 @@
            The fakes answer from the same world file the shim uses (onnet/fake_testbed.py).
 
 Entry points:  python -m onnet {preflight,withdraw-all,deadman,dryrun-round,config}
-Docs:          docs/onnet/LIVE_RUNBOOK.md, docs/onnet/DRYRUN.md
+Docs:          docs/onnet/RUNBOOK.md, docs/onnet/DRYRUN.md
 """
 LIVE_CONFIRM_ENV = 'SCULPTOR_LIVE_CONFIRM'
 LIVE_CONFIRM_PHRASE = 'I-AM-ANNOUNCING-ON-PEERING'

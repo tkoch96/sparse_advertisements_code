@@ -1,4 +1,4 @@
-"""Tests of the real-binary round of the dry run (docs/onnet/REALBIN.md) and of the probing options
+"""Tests of the real-binary round of the dry run (docs/onnet/RUNBOOK.md (Real binaries)) and of the probing options
 of peering_measurements/pinger_wrapper.py.
 
   pytest tests_onnet/test_realbin.py -m "not integration"   # fast: no namespace, no sudo, no real program
@@ -178,7 +178,7 @@ def test_real_binary_round(tmp_path):
 def test_real_binary_round_with_probe_payload(tmp_path):
 	_stack()
 	if not os.access(PAYLOAD_PINGER, os.X_OK):
-		pytest.skip('no pinger with --payload at {} (docs/onnet/REALBIN.md says how to build it)'.format(PAYLOAD_PINGER))
+		pytest.skip('no pinger with --payload at {} (docs/onnet/RUNBOOK.md (Real binaries) says how to build it)'.format(PAYLOAD_PINGER))
 	r, res, state = _realbin(str(tmp_path), ['--n-sites', '3', '--max-ugs', '100', '--n-adv', '3', '--pinger-rounds', '3', '--rate', '300',
 		'--probe-url', URL], pinger=PAYLOAD_PINGER)
 	_check(r, res, state, 100)

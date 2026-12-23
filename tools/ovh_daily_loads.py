@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 1 of docs/onnet/STALENESS_PLAN.md: per-link DAILY load series from the
+"""Step 1 of docs/onnet/DRYRUN.md: per-link DAILY load series from the
 2024 OVH weather-map parse.
 
 Input (default ~/sparse_advertisements_code/data/weathermap_parsed_stats.pkl,

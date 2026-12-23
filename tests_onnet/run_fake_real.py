@@ -14,7 +14,7 @@
 
 Refuses to start when free disk < 6 GB. Prints a JSON block after E2E_RESULT_JSON_BEGIN and writes
 runs/X_tb/e2e_result[_resume].json. Speed/correctness switches are plain environment variables
-(SCULPTOR_ONNET_FAST=1 etc., see ONNET_REPORT.md) and must be set before this script starts.
+(SCULPTOR_ONNET_FAST=1 etc., see docs/onnet/RESULTS.md) and must be set before this script starts.
 """
 import os, sys, json, time, argparse, shutil, cProfile, pstats, io, resource, hashlib, pickle, signal
 

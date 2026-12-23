@@ -248,7 +248,7 @@ def run(cfg, skip=()):
 		except Exception as e:
 			return False, 'cannot run {} --help: {}'.format(p['pinger_bin'], e)
 		if '--payload' not in out:
-			return False, '{} has no --payload option: build the patched pinger (docs/onnet/REALBIN.md)'.format(p['pinger_bin'])
+			return False, '{} has no --payload option: build the patched pinger (docs/onnet/RUNBOOK.md (Real binaries))'.format(p['pinger_bin'])
 		return True, 'payload {}; rate cap {} pps per process, {} pps in total'.format(pr['info_url'], pr['pinger_rate_pps'], pr['pinger_max_total_pps'])
 	_check(rows, 'probes identify the experiment; rate cap set', c_probe_id)
 

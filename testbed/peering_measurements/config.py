@@ -158,7 +158,7 @@ PINGER_N_ROUNDS = _env_int("PEERING_PINGER_N_ROUNDS", 30)
 # this caps their sum (per-process rate = min(PINGER_RATE_PPS, PINGER_MAX_TOTAL_PPS // n_prefixes)); 0 = no cap
 PINGER_MAX_TOTAL_PPS = _env_int("PEERING_PINGER_MAX_TOTAL_PPS", PINGER_RATE_PPS)
 # payload of every probe: a link to a page that describes the measurement. "" = no payload (as in 2024).
-# Needs a pinger with -p/--payload (docs/onnet/REALBIN.md); with a pinger without it the wrapper refuses to probe.
+# Needs a pinger with -p/--payload (docs/onnet/RUNBOOK.md (Real binaries)); with a pinger without it the wrapper refuses to probe.
 PROBE_INFO_URL = os.environ.get("PEERING_PROBE_INFO_URL", "").strip()
 # do-not-probe list: one address or CIDR prefix per line, `#` comments; a missing file is an empty list
 PROBE_BLOCKLIST_FN = os.environ.get("PEERING_PROBE_BLOCKLIST") or os.path.join(DATA_DIR, "probe_blocklist.txt")

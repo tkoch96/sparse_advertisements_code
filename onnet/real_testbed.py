@@ -95,7 +95,7 @@ def prepare(run_preflight=True, recover_journals=None):
 	m = mode()
 	if m is None:
 		raise Live_Refused("no on-Internet backend selected: set {}=dryrun (inside onnet/dryrun/isolate.sh, with "
-			"SCULPTOR_DRYRUN_DIR) or {}=live (see docs/onnet/LIVE_RUNBOOK.md)".format(MODE_ENV, MODE_ENV))
+			"SCULPTOR_DRYRUN_DIR) or {}=live (see docs/onnet/RUNBOOK.md)".format(MODE_ENV, MODE_ENV))
 	if m == 'dryrun':
 		sb = os.environ.get(_clock.ENV_DIR)
 		if not sb:
@@ -108,7 +108,7 @@ def prepare(run_preflight=True, recover_journals=None):
 		if os.environ.get(onnet.LIVE_CONFIRM_ENV) != onnet.LIVE_CONFIRM_PHRASE:
 			raise Live_Refused("the live backend announces real prefixes on PEERING and spends RIPE Atlas credits. It does not "
 				"start unless the environment variable {} is set to the confirmation phrase given in "
-				"docs/onnet/LIVE_RUNBOOK.md.".format(onnet.LIVE_CONFIRM_ENV))
+				"docs/onnet/RUNBOOK.md.".format(onnet.LIVE_CONFIRM_ENV))
 		c = _config.load()
 		if os.path.abspath(c['_file']) == os.path.abspath(_config.EXAMPLE):
 			raise Live_Refused("the live backend needs onnet/live_config.toml (or SCULPTOR_ONNET_CONFIG); the example file is not a configuration")

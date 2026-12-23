@@ -213,7 +213,7 @@ def test_reload_once_and_rebuild_on_change_at_driver_level(tmp_path):
 	fast, sas1, world1 = _sas(tmp_path / 'b', steps=10, SCULPTOR_ONNET_RELOAD_ONCE='1', SCULPTOR_ONNET_REBUILD_ON_CHANGE='1')
 	g = lambda r, k: r['timers_walk'].get(k, {'calls': 0})['calls']
 	# base class + explicit switch to the 'sparse' measurements: 3 reloads -> 2 (the solver class,
-	# which knows its type up front, goes 3 -> 1; see the solver runs in ONNET_REPORT.md)
+	# which knows its type up front, goes 3 -> 1; see the solver runs in docs/onnet/RESULTS.md)
 	assert g(base, 'RealWorld_Measure_Wrapper.reload_info') == 3 and g(fast, 'RealWorld_Measure_Wrapper.reload_info') == 2
 	assert g(fast, 'Optimal_Adv_Wrapper.check_update_deployment_upon_modify') <= 2 < g(base, 'Optimal_Adv_Wrapper.check_update_deployment_upon_modify')
 	# same walk, same answers, same learned state, same link capacities

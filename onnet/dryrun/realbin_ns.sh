@@ -1,7 +1,7 @@
 #!/bin/bash
 # realbin_ns.sh --dir <state dir> <command> [args...]
 #
-# Launcher of the REAL-BINARY round of the dry run (docs/onnet/REALBIN.md). Like isolate.sh it runs
+# Launcher of the REAL-BINARY round of the dry run (docs/onnet/RUNBOOK.md (Real binaries)). Like isolate.sh it runs
 # the command where nothing can leave the machine, by construction; unlike isolate.sh the namespace
 # is not empty: it holds a loopback "world in a box" in which the REAL pinger, tcpdump and scamper
 # can be run.

@@ -3,9 +3,8 @@
 Every result table and measured number of the on-Internet (onnet) work. Each section gives the
 date, the run name or directory, and the command that produced it, where the source recorded one.
 What was decided because of a result is in `DRYRUN.md` (the dated decision log); how to operate is
-in `RUNBOOK.md`. Test and script paths are those after the 2026-12-23 regrouping of `tests_onnet/`
-(`unit/`, `drills/`, `equivalence/`, `studies/`, `lib/`); module paths are those after the
-restructure (table at the top of `DRYRUN.md`).
+in `RUNBOOK.md`. Script and module paths are those after the 2026-12-23 restructure (studies moved from `tests_onnet/`
+to `experiments/onnet/`; rename table at the top of `DRYRUN.md`).
 
 Grouped by topic. Within a topic, the latest result first; earlier ones that it superseded are
 kept below it.

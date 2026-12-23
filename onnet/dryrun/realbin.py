@@ -1,6 +1,6 @@
 """Real-binary round of the dry run: the loopback "world in a box". STANDARD LIBRARY ONLY.
 
-Started through onnet/dryrun/realbin_ns.sh (see docs/onnet/REALBIN.md). Nothing here can reach
+Started through onnet/dryrun/realbin_ns.sh (see docs/onnet/RUNBOOK.md (Real binaries)). Nothing here can reach
 anything outside the network namespace the launcher creates: the namespace holds `lo` and tap
 devices only, and the only reader of the taps is the responder below.
 
@@ -721,7 +721,7 @@ pub fn echo_request_bytes(icmp_type: u8, identifier: u16, sequence_number: u16, 
 def patch_pinger(src_dir):
 	"""Add `-p/--payload TEXT` to a COPY of the pinger source (github Woutifier/pinger, as in ~/pinger):
 	the text is appended to every Echo Request and covered by the ICMP checksum. Build the copy with
-	`cargo build --release --offline` (docs/onnet/REALBIN.md)."""
+	`cargo build --release --offline` (docs/onnet/RUNBOOK.md (Real binaries))."""
 	src_dir = os.path.realpath(src_dir)
 	if src_dir == os.path.realpath(os.path.expanduser('~/pinger')):
 		raise SystemExit("patch-pinger: REFUSING to change ~/pinger; patch a copy")

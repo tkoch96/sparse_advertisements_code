@@ -4,7 +4,7 @@ This is THE AnyOpt implementation used by solve_anyopt (default since 2026-12-05
 for reference only in old_scripts/anyopt_legacy_v1_random_configs.py (the original, whose two inverted comparisons made it
 keep the worst random configuration and never add a peer) and old_scripts/anyopt_legacy_v2_per_prefix.py (per-prefix
 procedure that configures each prefix for what the others left over, with no measurement budget). Every paper-table cell
-solved before 2026-12-05 used the original; see docs/onnet/PORT_NOTES.md.
+solved before 2026-12-05 used the original; see docs/onnet/DRYRUN.md.
 
 Chosen by Tom 2026-12-05 ("independent random"): multiple prefixes, a measurement budget, and NOT PAINTER's
 idea of configuring each prefix for what the others left over.

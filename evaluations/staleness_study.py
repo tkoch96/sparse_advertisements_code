@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Steps 2-5 of docs/onnet/STALENESS_PLAN.md: how fast does a day-0 advertisement
+"""Steps 2-5 of docs/onnet/DRYRUN.md: how fast does a day-0 advertisement
 go stale when link loads drift the way OVH's did?
 
 Run from the repo root on the VM (the script chdir's there; CACHE_DIR / RUN_DIR

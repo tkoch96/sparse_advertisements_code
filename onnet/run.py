@@ -42,7 +42,7 @@ def main(argv=None):
 	from onnet import real_testbed as backend, netguard
 	mode = backend.mode()
 	if mode is None:
-		sys.exit("set SCULPTOR_ONNET_BACKEND=dryrun (inside onnet/dryrun/isolate.sh) or =live (docs/onnet/LIVE_RUNBOOK.md)")
+		sys.exit("set SCULPTOR_ONNET_BACKEND=dryrun (inside onnet/dryrun/isolate.sh) or =live (docs/onnet/RUNBOOK.md)")
 	try:
 		netguard.require('python -m onnet run ({})'.format(mode))
 	except netguard.Network_Guard_Refused as e:

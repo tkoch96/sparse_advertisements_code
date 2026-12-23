@@ -35,7 +35,7 @@ if [ $QUICK = 1 ]; then
   for s in "fault drills" "real binaries on loopback" "emulator = shim = dry run, 3 sites" "paper-table pipeline: emulator = shim = dry run" "2024 replay"; do skip "$s" "--quick"; done
 else
   # the stock pinger cannot mark its probes (no --payload) and the wrapper refuses it when a probe-information
-  # URL is configured: use the payload build of docs/onnet/REALBIN.md when it is there
+  # URL is configured: use the payload build of docs/onnet/RUNBOOK.md (Real binaries) when it is there
   PB=$HOME/onnet/runs/realbin_pinger_payload/target/release/pinger
   [ -z "${REALBIN_PINGER_SRC:-}" ] && [ -x "$PB" ] && export REALBIN_PINGER_SRC=$PB
   step "fault drills"                        'DRILLS_RESULT'       $ISO $PY -W ignore tests_onnet/dryrun_drills.py --out $O/drills

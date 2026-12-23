@@ -1,7 +1,7 @@
 """[onnet seam] learn_preferences: the ONE call that differs between emulated and on-Internet runs.
 
-Design: docs/onnet/ONNET_UNIFY_PLAN.md sections 1, 3, 5. What was built and verified: the dated
-"seam" section of docs/onnet/PORT_NOTES.md.
+Design: docs/onnet/DRYRUN.md sections 1, 3, 5. What was built and verified: the dated
+"seam" section of docs/onnet/DRYRUN.md.
 
     learn(advertised ingress sets) -> for each set, {user group -> winning ingress}
 
@@ -23,7 +23,7 @@ Backends (deployment['measurement_backend'], else SCULPTOR_MEASUREMENT_BACKEND, 
             from the same testbed world file the shim uses. Only inside onnet/dryrun/isolate.sh.
   live      an emulated deployment cannot be measured live (its routing truth is invented): raises
             Live_Backend_Not_Available. Live runs use real-mode deployments (actual_*_prototype)
-            through onnet/real_testbed.py, which has its own gate (docs/onnet/LIVE_RUNBOOK.md).
+            through onnet/real_testbed.py, which has its own gate (docs/onnet/RUNBOOK.md).
 
 Knowledge layer: an exact-hit cache per advertised ingress set, shared by every solver object of
 the process (SCULPTOR, PAINTER, AnyOpt, evaluation). Only un-cached columns reach the backend.
@@ -142,7 +142,7 @@ def onnet_real_backend():
 
 _LIVE_MSG = ("measurement backend 'live' cannot be used with an emulated deployment (its routing truth is invented; "
 	"announcing it on PEERING would measure something else). Dry-run it ('dryrun-actual-N' inside onnet/dryrun/isolate.sh), "
-	"or run a real-mode deployment (actual_*_prototype) with SCULPTOR_ONNET_BACKEND=live: docs/onnet/LIVE_RUNBOOK.md.")
+	"or run a real-mode deployment (actual_*_prototype) with SCULPTOR_ONNET_BACKEND=live: docs/onnet/RUNBOOK.md.")
 
 
 def seam_wanted(backend, shim_dpsize=False):
