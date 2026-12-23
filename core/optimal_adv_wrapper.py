@@ -1540,6 +1540,11 @@ class Optimal_Adv_Wrapper:
 						user_latencies[ugi] = latency
 		elif mode == 'lp':
 			ret = self.solve_lp_with_failure_catch(threshold_a(a), **kwargs)
+			if not ret.get('solved', True):
+				# [onnet] the LP and its MLU fallback were both infeasible (some users have no route under
+				# this advertisement): users go to their best reachable ingress instead of killing the run
+				print("calculate_user_choice: LP unsolved, falling back to mode=best", flush=True)
+				return self.calculate_user_choice(a, mode='best', **kwargs)
 
 			ugs = get_intersection(self.ugs, ugs) ### Might have changed after this call
 
