@@ -178,6 +178,20 @@ created on first run.
 
 ---
 
+## Analysis: where it is going
+
+The paper analysis still has near-copies that should become one module each. Proposed layout (not done yet):
+
+| Target | Replaces |
+|---|---|
+| `analysis/run_all.py` | `evaluations/run_all_paper_evaluations.py`, plus actual-deployment and staleness stages it lacks |
+| `analysis/common/style.py` | `save_fig` / `save_figure` / `figpaths` variants |
+| `analysis/common/stats.py` | the `get_cdf_xy` copies and the failure-latency CDF code in `vm_src/` and `old_scripts/` |
+| `analysis/common/results.py` | `pull_results` copies; the best-method tie-break (3 copies in `generate_paper_table.py`, 1 in `dashboard/paper_table.py`) |
+| `analysis/common/ladder.py` | the per-campaign ARMS/LADDER/RUNGS tables of the `dashboard/plot_*.py` scripts |
+| `analysis/common/logparse.py` | the phase-timing and memory-line parsers (`MEM_RE` in 6 files), `parse_seeds` (7 copies) |
+| one `make_paper_plots` | the copies in `evaluate_over_deployment_sizes.py` and `evaluate_over_popp_count.py`, `micro_evaluation_figure` |
+
 ## Setup
 
 ### Local (Mac/Linux)
