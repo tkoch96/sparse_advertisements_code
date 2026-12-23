@@ -169,8 +169,11 @@ def run_case(root, iters, ndeps, dpsize, run_id=RUN_ID, force_env=None):
         # anchor (never strands) -- proves the frozen_anchor extractor ran
         if 'frozen_prefix' in OBJECTIVES:
             col = 'Frozen failover|% no-route fail'
-            opp = next((r for r in rows if r and r[0] == 'One-per-peering'), None)
-            v = opp[hdr.index(col)] if (opp and col in hdr) else None
+            # the condensed table no longer carries this column; the full one does
+            frows = [r for r in csv.reader(open(full_csv))] if os.path.exists(full_csv) else rows
+            fhdr = frows[0] if frows else []
+            opp = next((r for r in frows if r and r[0] == 'One-per-peering'), None)
+            v = opp[fhdr.index(col)] if (opp and col in fhdr) else None
             res.check(v is not None and v not in ('', '-') and float(v) == 0.0,
                       'frozen anchor engaged (One-per-peering no-route = 0)',
                       'got {!r}'.format(v))
