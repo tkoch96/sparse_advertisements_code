@@ -19,7 +19,7 @@ sys.path.insert(0, _ROOT)
 
 
 def replay(src_tb, durations=None, config=None, robust=False, max_iter=None, client_frac=1.0, keep_dir=None):
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	ledger = ft.load_ledger(src_tb)
 	final = json.load(open(os.path.join(src_tb, 'clock.json')))
 	tb = keep_dir or tempfile.mkdtemp(prefix='onnet_replay_')

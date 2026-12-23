@@ -12,10 +12,10 @@ ONE code path, two modes (environment SCULPTOR_ONNET_BACKEND):
 
 core/realworld_measure_wrapper.py takes its two testbed classes from here:
 
-    from onnet.backend import Advertisement_Experiments, Ilgar_Prober
+    from onnet.real_testbed import Advertisement_Experiments, Ilgar_Prober
 
 Advertisement_Experiments is peering_measurements' class with the measurement round replaced by
-core.testbed_backend.Robust_Round_Runner driving Live_Primitives (config safety.robust_rounds =
+onnet.testbed.Robust_Round_Runner driving Live_Primitives (config safety.robust_rounds =
 false runs the fixed 2024 round instead), a dead-man timer, signal handlers and an exit hook that
 withdraw whatever is announced.
 """
@@ -251,7 +251,7 @@ def _make_classes():
 	if _STATE['classes'] is not None:
 		return _STATE['classes']
 	c = prepare()
-	from core import testbed_backend as _tb
+	from onnet import testbed as _tb
 	from peering_measurements import config as pmc
 	from peering_measurements import deployment_measure_wrapper as dmw
 	from peering_measurements.advertisement_experiments import Advertisement_Experiments as _Base
@@ -261,7 +261,7 @@ def _make_classes():
 		_clock.install(vclock())
 
 	class Live_Primitives(_tb.Testbed_Primitives):
-		"""core.testbed_backend.Testbed_Primitives on the real stack (peering_measurements + Ilgar's
+		"""onnet.testbed.Testbed_Primitives on the real stack (peering_measurements + Ilgar's
 		Atlas wrapper). Every failure is turned into TestbedError so the runner's bounded retries,
 		give-up and withdraw-in-finally apply."""
 		def __init__(self, ae, popp_lat_fn=None):
@@ -472,7 +472,7 @@ class lazy:
 	def __call__(self, *a, **k):
 		return _make_classes()[self._name](*a, **k)
 	def __repr__(self):
-		return '<onnet.backend.{} (resolved on first use)>'.format(self._name)
+		return '<onnet.real_testbed.{} (resolved on first use)>'.format(self._name)
 
 
 def __getattr__(name):

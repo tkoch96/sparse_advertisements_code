@@ -23,7 +23,7 @@ os.environ['SCULPTOR_MEAS_STORE'] = args.store
 
 tb, run = os.path.join(args.out, 'testbed'), os.path.join(args.out, 'run')
 dep, sim = H.build(tb, sim_dep_fn=args.sim_dep)
-from core import fake_testbed as ft
+from onnet import fake_testbed as ft
 from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 import shutil
 if os.path.exists(run): shutil.rmtree(run)

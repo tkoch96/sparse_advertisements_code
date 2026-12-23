@@ -44,7 +44,7 @@ def one_shot_baselines(sim_dep_fn, max_ugs=972):
 		d = tempfile.mkdtemp(prefix='onnet_base_')
 		try:
 			dep, sim = H.build(os.path.join(d, 'tb'), sim_dep_fn=sim_dep_fn, max_ugs=max_ugs)
-			from core import fake_testbed as ft
+			from onnet import fake_testbed as ft
 			from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 			os.makedirs(os.path.join(d, 'run'))
 			rw = RealWorld_Measure_Wrapper(os.path.join(d, 'run'), dep, past_rundirs=[])

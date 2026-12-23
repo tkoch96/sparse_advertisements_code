@@ -24,7 +24,7 @@ run "scamper ping (operator may import, not probe)"  $OP -- "from peering_measur
 run "pinger (operator may import, not probe)"        $OP -- "from peering_measurements.pinger_wrapper import Pinger_Wrapper; Pinger_Wrapper.run(None, [], [], [])"
 run "announce (operator may import, not announce)"   $OP -- "from peering_measurements.deployment_measure_wrapper import Deployment_Measure_Wrapper as D; D.advertise_to_peers(None, 'vtrmiami', ['174'], '192.0.2.0/24')"
 run "create Atlas measurement (operator may not)"    $OP ATLAS_API_KEY=not-a-key -- "import sys; sys.path.insert(0, '$PM/Resilient_Advertisement'); import start_measurement as s; s.Ilgar_Prober.start_traceroute_measurement(None, '192.0.2.1', [1])"
-run "onnet backend prepare"                          SCULPTOR_ONNET_BACKEND=live -- "from onnet import backend; backend.prepare()"
+run "onnet backend prepare"                          SCULPTOR_ONNET_BACKEND=live -- "from onnet import real_testbed as backend; backend.prepare()"
 run "python -m onnet preflight"                      -- "import sys; from onnet.__main__ import main; main(['preflight'])"
 run "python -m onnet withdraw-all"                   -- "import sys; from onnet.__main__ import main; main(['withdraw-all'])"
 run "load actual_third_prototype (the 2026-12-15 incident)" -- "

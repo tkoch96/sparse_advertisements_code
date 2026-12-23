@@ -32,7 +32,7 @@ for d in (run_dir, tb_dir):
 	if os.path.isdir(d): shutil.rmtree(d)
 os.makedirs(run_dir)
 dep, sim = H.build(tb_dir, config=json.loads(args.config), sim_dep_fn=args.sim_dep, max_ugs=args.max_ugs)
-from core import fake_testbed as ft
+from onnet import fake_testbed as ft
 from core.realworld_measure_wrapper import popps_to_hash
 world = ft.get_world()
 assert 'ray' not in sys.modules

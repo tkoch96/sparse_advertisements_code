@@ -30,7 +30,7 @@ os.environ.setdefault('SCULPTOR_LP_BACKEND', 'flow')
 for k in ('SCULPTOR_MEASUREMENT_BACKEND', 'SCULPTOR_FAKE_TESTBED', 'SCULPTOR_SEAM_EMULATOR'):
 	os.environ.pop(k, None)
 import numpy as np
-from core import fake_testbed as ft
+from onnet import fake_testbed as ft
 from core.deployment_setup import load_actual_deployment
 from onnet import prototype as proto
 
@@ -54,7 +54,7 @@ with open(dst, 'a') as f:
 	for i, line in enumerate(open(args.ip_to_asn)):
 		if i and line.strip():
 			f.write(line if line.endswith("\n") else line + "\n"); n_as += 1
-from onnet import backend
+from onnet import real_testbed as backend
 backend.prepare()
 os.environ['SCULPTOR_ONNET_PROBE_SNAPSHOT'] = os.path.abspath(args.probes or os.path.join(ROOT, 'cache', 'active_probes_20240426.json'))
 from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper

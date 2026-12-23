@@ -17,7 +17,7 @@
   * an AF_UNIX socket (<sandbox>/world.sock) the fake pinger asks "at which site does the reply of
     each of these clients arrive", so the truth lives in one place.
 
-Truth = the shim's world file (core/fake_testbed.py: true ingress priority per client) applied to
+Truth = the shim's world file (onnet/fake_testbed.py: true ingress priority per client) applied to
 what the fake PEERING client currently has announced, through the Vultr community model
 (vultr_policy.py). Traceroutes are rendered by Fake_World.make_traceroute, the function the shim uses.
 
@@ -78,7 +78,7 @@ def take_fault(key):
 class World:
 	def __init__(self, sandbox):
 		self.meta = json.load(open(os.path.join(sandbox, 'meta.json')))
-		from core import fake_testbed as ft
+		from onnet import fake_testbed as ft
 		from onnet.dryrun import vultr_policy
 		self.ft, self.policy = ft, vultr_policy
 		self.w = ft.Fake_World(self.meta['world_dir'])

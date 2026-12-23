@@ -5,7 +5,7 @@
   dryrun   THE SAME code path. Only the outermost effects are replaced: the executables on PATH
            (sudo, peering, ip, tcpdump, killall, scamper, sc_warts2json, pinger, systemd-run ...),
            the RIPE Atlas HTTPS endpoint (a loopback server) and the clock (charged, not slept).
-           The fakes answer from the same world file the shim uses (core/fake_testbed.py).
+           The fakes answer from the same world file the shim uses (onnet/fake_testbed.py).
 
 Entry points:  python -m onnet {preflight,withdraw-all,deadman,dryrun-round,config}
 Docs:          docs/onnet/LIVE_RUNBOOK.md, docs/onnet/DRYRUN.md

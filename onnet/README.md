@@ -18,7 +18,7 @@ Nothing here announces, probes or spends credits unless the live backend is sele
 | File | Role |
 |---|---|
 | `__main__.py`, `run.py` | `python -m onnet run` (an experiment), `selftest`, `withdraw-all`, `preflight` |
-| `backend.py` | mode selection, gates, the live primitives (announce, withdraw, ping, Atlas) used by the robust round runner in `core/testbed_backend.py` |
+| `backend.py` | mode selection, gates, the live primitives (announce, withdraw, ping, Atlas) used by the robust round runner in `onnet/testbed.py` |
 | `config.py`, `live_config.example.toml` | the TOML configuration and the environment it exports to `peering_measurements` |
 | `muxnames.py` | deployment site name to PEERING mux name (`vtrnewyork` is the mux `vtrnewjersey` since 2025) |
 | `communities.py` | BGP community encoding for "announce to these peers at this site" |

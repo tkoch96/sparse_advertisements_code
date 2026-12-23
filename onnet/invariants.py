@@ -34,7 +34,7 @@ def wrapper_edges(rw):
 
 
 def store_edges(rw, min_confidence=None):
-	from core import measurement_store as ms
+	from onnet import measurement_store as ms
 	if rw.run_dir is None or not ms.Measurement_Store.exists_in(rw.run_dir):
 		return None, None
 	st = ms.Measurement_Store.for_run_dir(rw.run_dir, readonly=True)
@@ -84,7 +84,7 @@ def worker_edges(sas):
 def check(sas, world=None, with_workers=True, raise_on_fail=False):
 	rw = sas.rw_measure_wrapper
 	D, P, R = driver_edges(sas), shipped_edges(sas), wrapper_edges(rw)
-	from core import onnet_flags as of
+	from onnet import settings as of
 	S, rows = store_edges(rw, of.env_float('SCULPTOR_ONNET_MIN_EDGE_CONFIDENCE'))
 	W = worker_edges(sas) if with_workers else {}
 	alive = lambda e: e[0] in rw.ug_perfs and e[1] in rw.ug_perfs[e[0]] and e[2] in rw.ug_perfs[e[0]]
@@ -130,7 +130,7 @@ def runtime_check(sas, where):
 		return None
 	world = None
 	if os.environ.get('SCULPTOR_FAKE_TESTBED', '0') == '1':
-		from core import fake_testbed as ft
+		from onnet import fake_testbed as ft
 		world = ft.get_world()
 	res = check(sas, world=world, raise_on_fail=(mode == '2'))
 	res['where'] = where

@@ -23,7 +23,7 @@ DEFAULT_SIM_DEP = os.path.join(_ROOT, 'cache', 'deployments', 'actual_deployment
 def build(tb_dir, config=None, sim_dep_fn=DEFAULT_SIM_DEP, max_ugs=None, fresh=True):
 	"""Create <tb_dir>/world.pkl + config.json; returns (real-mode deployment, sim deployment)."""
 	os.environ['SCULPTOR_FAKE_TESTBED_DIR'] = tb_dir
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	if fresh and os.path.exists(tb_dir):
 		shutil.rmtree(tb_dir)
 	sim = pickle.load(open(sim_dep_fn, 'rb'))
@@ -35,7 +35,7 @@ def build(tb_dir, config=None, sim_dep_fn=DEFAULT_SIM_DEP, max_ugs=None, fresh=T
 
 
 def subset_sim_deployment(sim, max_ugs):
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	return ft.subset_sim_deployment(sim, max_ugs)
 
 
@@ -83,7 +83,7 @@ def wrapper_experiment(tb_dir, run_dir, config=None, n_advs=30, batch=5, seed=0,
 		max_ugs=None, use_store=False):
 	"""Measure n_advs random advertisements through the real-mode wrapper against the fake world."""
 	dep, sim = build(tb_dir, config=config, sim_dep_fn=sim_dep_fn, max_ugs=max_ugs)
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 	if os.path.exists(run_dir):
 		shutil.rmtree(run_dir)
@@ -116,7 +116,7 @@ def wrapper_experiment(tb_dir, run_dir, config=None, n_advs=30, batch=5, seed=0,
 	world.clock.save()
 	tot['clock'] = world.clock.summary()
 	if os.path.exists(os.path.join(run_dir, 'measurement_store.sqlite')):
-		from core.measurement_store import Measurement_Store
+		from onnet.measurement_store import Measurement_Store
 		st = Measurement_Store.for_run_dir(run_dir, readonly=True)
 		tot['methods'] = st.method_histogram()
 		st.close()

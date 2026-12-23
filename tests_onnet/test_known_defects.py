@@ -54,7 +54,7 @@ def test_timestamped_cache_name_never_matches(tmp_path):
 	os.environ['SCULPTOR_MEAS_STORE'] = '0'
 	try:
 		dep, sim = H.build(str(tmp_path / 'tb'))
-		from core import fake_testbed as ft
+		from onnet import fake_testbed as ft
 		from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 		adv = [(0, dep['popps'][:6])]
 		run = str(tmp_path / 'run'); os.makedirs(run)
@@ -73,7 +73,7 @@ def test_worker_style_wrapper_measures(tmp_path):
 	advertisement goes to the testbed. (Wrapper-level reproduction; the worker actor itself was
 	not run.)"""
 	dep, sim = H.build(str(tmp_path / 'tb'))
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 	run = str(tmp_path / 'run'); os.makedirs(run)
 	driver = RealWorld_Measure_Wrapper(run, dep, past_rundirs=[run])

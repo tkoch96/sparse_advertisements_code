@@ -29,7 +29,7 @@ parse_from_results_fn consumes (ripe_results_set[0][ripe_probe]). [1] here holds
 
 import os, json, pickle, hashlib, math, time as _real_time, copy
 import numpy as np
-from core import testbed_backend as _tb
+from onnet import testbed as _tb
 
 FLAG = 'SCULPTOR_FAKE_TESTBED'
 DIR_ENV = 'SCULPTOR_FAKE_TESTBED_DIR'
@@ -60,7 +60,7 @@ DEFAULT_CONFIG = {
 	'n_transit_max': 2,       # 0..n transit ASes between client AS and the ingress peer
 	'transit_are_peers': False,  # draw transit ASes from the deployment's own peer ASNs (realistic:
 	                             # Tier-1s are both transit and ingress peers); only matters with '*' hops
-	# --- campaign-time model: see core/testbed_backend.DURATIONS; override entries here ---
+	# --- campaign-time model: see onnet/testbed.DURATIONS; override entries here ---
 	'durations': {},
 	'virtual_time_limit_days': 60.0,   # a flow that passes this is treated as "never returns"
 	'compute_time_scale': 1.0,         # real compute seconds charged to the campaign clock, times this
@@ -873,7 +873,7 @@ class Fake_Advertisement_Experiments:
 	conduct_measurements_to_prefix_popps_ripe has two bodies:
 	  default                          a mirror of the 2024 control flow, including what it does when
 	                                   something fails (see _legacy_*)
-	  SCULPTOR_ONNET_ROBUST_ROUNDS=1   core.testbed_backend.Robust_Round_Runner over Fake_Primitives
+	  SCULPTOR_ONNET_ROBUST_ROUNDS=1   onnet.testbed.Robust_Round_Runner over Fake_Primitives
 	"""
 	def __init__(self, system='vultr', mode='null', **kwargs):
 		self.system = system

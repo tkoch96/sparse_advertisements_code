@@ -6,7 +6,7 @@ and broken down by inference method (from the measurement store). Ray-free.
 import os, sys, json, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H
-from core.measurement_store import Measurement_Store
+from onnet.measurement_store import Measurement_Store
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', default=os.path.join(H._ROOT, 'runs', 'onnet_sweep'))

@@ -4,7 +4,7 @@ Three things live here, all free of SCULPTOR and of any real testbed import:
 
   DURATIONS            every duration / limit the campaign-time model uses, with its source
   Testbed_Primitives   the interface a testbed has to offer (announce, withdraw, Atlas create /
-                       poll / fetch, ping, clock). core/fake_testbed.py implements it; a live
+                       poll / fetch, ping, clock). onnet/fake_testbed.py implements it; a live
                        PEERING + RIPE Atlas implementation would be the second one.
   Robust_Round_Runner  "measure these advertisements" written once against the interface:
                        bounded retries with backoff on the testbed clock, give up and report an
@@ -12,7 +12,7 @@ Three things live here, all free of SCULPTOR and of any real testbed import:
                        partial measurement as complete, idempotent recovery after a crash.
 
 The 2024 control flow (peering_measurements/deployment_measure_wrapper.py L1232-1391) has none of
-those properties; core/fake_testbed.py keeps a line-by-line mirror of it for comparison.
+those properties; onnet/fake_testbed.py keeps a line-by-line mirror of it for comparison.
 """
 import os, json, math
 

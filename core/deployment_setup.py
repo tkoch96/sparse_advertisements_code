@@ -1827,7 +1827,7 @@ def get_random_deployment(problem_size, **kwargs):
 	from core import learn_preferences as _lp
 	_inner, _shim_dpsize = _lp.split_dpsize(problem_size)
 	if _shim_dpsize and _lp.legacy_real_path():
-		from core import fake_testbed as _ft
+		from onnet import fake_testbed as _ft
 		return _ft.shim_deployment(load_actual_deployment(_inner, **kwargs), problem_size)
 	if (_shim_dpsize or os.environ.get('SCULPTOR_SEAM_EMULATOR') == '1') and _inner in ACTUAL_DEPLOYMENT_SIZES:
 		# [onnet] '<backend>-actual_third_prototype': the 2024 prototype deployment, emulated, with the

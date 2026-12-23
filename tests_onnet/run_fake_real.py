@@ -73,7 +73,7 @@ ray.init(address='local', num_cpus=3, object_store_memory=150 * 1024 * 1024, inc
 import harness as H
 dep, sim = H.build(tb_dir, config=json.loads(args.config), sim_dep_fn=args.sim_dep or H.DEFAULT_SIM_DEP,
 	max_ugs=args.max_ugs, fresh=not args.resume)
-from core import fake_testbed as ft
+from onnet import fake_testbed as ft
 world = ft.get_world()
 n_calls_before = world.clock.state['n_measure_calls']
 hours_before = (world.clock.state['now'] - world.clock.state['t0']) / 3600.0
@@ -87,7 +87,7 @@ from core.sparse_advertisements_v3 import Sparse_Advertisement_Solver
 from core.worker_comms import Worker_Manager
 from core import realworld_measure_wrapper as RWM
 from core import optimal_adv_wrapper as OAW
-from core import onnet_invariants as INV
+from onnet import invariants as INV
 
 TIMERS = {}
 def timed(cls, name):

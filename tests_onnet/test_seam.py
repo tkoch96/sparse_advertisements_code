@@ -32,12 +32,12 @@ def clean(monkeypatch, tmp_path):
 	for k in set(os.environ) - set(env0):
 		del os.environ[k]
 	os.environ.update(env0)
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	ft.reset_world()
 
 
 def _sim(max_ugs=80):
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	from core.deployment_setup import get_link_capacities
 	sim = ft.subset_sim_deployment(pickle.load(open(DEP, 'rb')), max_ugs)
 	# the subset keeps the full deployment's capacities; give it the ones its own anycast load implies

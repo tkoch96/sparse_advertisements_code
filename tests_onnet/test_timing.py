@@ -3,7 +3,7 @@ import os, sys, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H
 from campaign_replay import replay
-from core import testbed_backend as tb
+from onnet import testbed as tb
 
 
 def _run(tmp_path, sub='a', **cfg):

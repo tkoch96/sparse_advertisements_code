@@ -4,7 +4,7 @@
 
 SCULPTOR_ONNET_BACKEND selects the mode; the code is the same:
 
-  live     the real testbed. Needs SCULPTOR_LIVE_CONFIRM and a passing preflight (onnet/backend.py).
+  live     the real testbed. Needs SCULPTOR_LIVE_CONFIRM and a passing preflight (onnet/real_testbed.py).
            The deployment is loaded as in 2024 (its clients are pinged once for reachability).
   dryrun   inside onnet/dryrun/isolate.sh. The same deployment, with the testbed replaced by the
            sandbox: its world is the deployment with the catchments the 2024 runs measured as ground
@@ -39,7 +39,7 @@ def main(argv=None):
 	os.chdir(ROOT)
 	if ROOT not in sys.path:
 		sys.path.insert(0, ROOT)
-	from onnet import backend, netguard
+	from onnet import real_testbed as backend, netguard
 	mode = backend.mode()
 	if mode is None:
 		sys.exit("set SCULPTOR_ONNET_BACKEND=dryrun (inside onnet/dryrun/isolate.sh) or =live (docs/onnet/LIVE_RUNBOOK.md)")
@@ -82,7 +82,7 @@ def main(argv=None):
 	report = {'mode': mode, 'deployment': args.deployment, 'name': name, 'resume': bool(args.resume)}
 	if mode == 'dryrun':
 		from onnet.dryrun import sandbox as sb_mod
-		from core import fake_testbed as ft
+		from onnet import fake_testbed as ft
 		from onnet import prototype as proto
 		report['isolation'] = sb_mod.assert_isolated()
 		dep_fn = os.path.join(dry_dir, 'real_deployment.pkl')
@@ -115,7 +115,7 @@ def main(argv=None):
 		os.environ['SCULPTOR_DRYRUN_DIR'] = sb
 	else:
 		if args.apnic:
-			from core import fake_testbed as ft
+			from onnet import fake_testbed as ft
 			dep, _truth = ft.sim_to_real_deployment(_apnic_deployment(args, report), dpsize=report['deployment'])
 			del _truth                                       # seed priorities are a guess, not a truth: the live run learns them
 		else:
@@ -251,7 +251,7 @@ def _apnic_deployment(args, report):
 	from core.deployment_setup import load_actual_deployment
 	em = load_actual_deployment(dep_name)
 	if args.max_ugs and len(em['ugs']) > args.max_ugs:
-		from core import fake_testbed as ft
+		from onnet import fake_testbed as ft
 		em = ft.subset_sim_deployment(em, args.max_ugs)
 	print("[onnet run] apnic seed: {} user groups, {} ingresses at {}".format(len(em['ugs']), len(em['popps']), sites), flush=True)
 	return em

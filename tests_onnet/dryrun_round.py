@@ -3,8 +3,8 @@
   onnet/dryrun/isolate.sh python tests_onnet/dryrun_round.py --n-sites 3 --out /path/to/scratch [--max-ugs 150]
         [--legacy-round] [--n-adv 6] [--overrides '{"limits": {"max_communities": 20}}'] [--pinger-rounds 30]
 
-What runs for real: core.realworld_measure_wrapper (measure_advs, the 2024 parser), onnet.backend,
-core.testbed_backend.Robust_Round_Runner (or, with --legacy-round, the fixed 2024 round of
+What runs for real: core.realworld_measure_wrapper (measure_advs, the 2024 parser), onnet.real_testbed,
+onnet.testbed.Robust_Round_Runner (or, with --legacy-round, the fixed 2024 round of
 peering_measurements.deployment_measure_wrapper), peering_measurements (community strings, damping
 tracker, pinger wrapper, tcpdump parser, AS utilities), Resilient_Advertisement.start_measurement and
 ripe.atlas.cousteau over HTTPS. What is fake: the processes they start and the Atlas server.
@@ -42,7 +42,7 @@ t_all = time.time()
 import numpy as np
 from onnet.dryrun import sandbox as sb_mod
 iso = sb_mod.assert_isolated()                      # before anything else: refuse outside the namespace
-from core import fake_testbed as ft
+from onnet import fake_testbed as ft
 from core.deployment_setup import get_random_deployment
 
 out = os.path.abspath(args.out)
@@ -74,7 +74,7 @@ print('deployment: {} user groups, {} ingresses at {} sites; sandbox {}'.format(
 	len(set(p[0] for p in real_dep['popps'])), sb), flush=True)
 
 from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
-from onnet import backend
+from onnet import real_testbed as backend
 rw_dir = os.path.join(out, 'rw'); os.makedirs(rw_dir, exist_ok=True)
 rw = RealWorld_Measure_Wrapper(rw_dir, real_dep)
 if args.inject == 'pinger_exception':

@@ -35,7 +35,7 @@ def main(argv=None, return_objects=False):
 	os.chdir(H._ROOT)
 	if os.path.exists(args.out): shutil.rmtree(args.out)
 	dep, sim = H.build(os.path.join(args.out, 'tb'), config=json.loads(args.config), sim_dep_fn=args.sim_dep, max_ugs=args.max_ugs)
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	from core import realworld_measure_wrapper as RWM
 	from core import optimal_adv_wrapper as OAW
 	assert 'ray' not in sys.modules
@@ -130,7 +130,7 @@ def main(argv=None, return_objects=False):
 	res['timers_walk'] = {k: {'calls': v[0], 'wall_s': round(v[1], 3)} for k, v in sorted(TIMERS.items(), key=lambda kv: -kv[1][1])}
 
 	res['advs_per_call'] = [r['n_adv'] for r in ft.load_ledger(os.path.join(args.out, 'tb'))]
-	from core import onnet_invariants as INV
+	from onnet import invariants as INV
 	try:
 		res['invariants'] = INV.check(sas, world=world, with_workers=False)
 	except Exception as e:

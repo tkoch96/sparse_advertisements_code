@@ -35,7 +35,7 @@ def _rw(tmp_path, config=None, n_advs=0, batch=5, sub='a'):
 		n_advs=n_advs, batch=batch) if n_advs else (None, None, None, None)
 	if not n_advs:
 		dep, sim = H.build(str(tmp_path / sub / 'tb'), config=config)
-		from core import fake_testbed as ft
+		from onnet import fake_testbed as ft
 		from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 		os.makedirs(str(tmp_path / sub / 'run'))
 		rw, world = RealWorld_Measure_Wrapper(str(tmp_path / sub / 'run'), dep, past_rundirs=[str(tmp_path / sub / 'run')]), ft.get_world()
@@ -182,7 +182,7 @@ def test_18_probe_snapshot_parsed_once(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- parent tracker survives a rebuild
 def test_parent_tracker_survives_rebuild(tmp_path):
-	from core import onnet_invariants as INV
+	from onnet import invariants as INV
 	res, sas, world = _sas(tmp_path)
 	before = INV.driver_edges(sas)
 	assert len(before) > 100
@@ -198,7 +198,7 @@ def test_parent_tracker_survives_rebuild(tmp_path):
 
 
 def test_rebuild_after_deletion_leaves_no_dead_edges(tmp_path):
-	from core import onnet_invariants as INV
+	from onnet import invariants as INV
 	res, sas, world = _sas(tmp_path)
 	ug = sas.ugs[5]
 	assert any(e[0] == (ug[0], int(ug[1])) for e in INV.shipped_edges(sas))
@@ -250,7 +250,7 @@ def test_reload_once_and_rebuild_on_change_at_driver_level(tmp_path):
 	# same walk, same answers, same learned state, same link capacities
 	assert base['walk']['wrong'] == fast['walk']['wrong'] == 0 and base['walk']['pairs'] == fast['walk']['pairs']
 	assert base['testbed']['real_measurement_calls'] == fast['testbed']['real_measurement_calls']
-	from core import onnet_invariants as INV
+	from onnet import invariants as INV
 	assert INV.driver_edges(sas0) == INV.driver_edges(sas1)
 	assert sas0.link_capacities_by_popp == sas1.link_capacities_by_popp
 
@@ -286,7 +286,7 @@ def test_fill_round_uses_spare_prefixes(tmp_path):
 def test_enforce_on_measure_keeps_driver_in_step_with_wrapper(tmp_path):
 	"""A ground-truth evaluation that reaches the testbed outside measure_ingresses() used to leave
 	its results in the measurement wrapper only."""
-	from core import onnet_invariants as INV
+	from onnet import invariants as INV
 	def missing(sub, **envs):
 		res, sas, world = _sas(tmp_path / sub, steps=0, **envs)
 		a = np.zeros((len(sas.popps), sas.n_prefixes)); a[::2, 1] = 1; a[1::3, 2] = 1

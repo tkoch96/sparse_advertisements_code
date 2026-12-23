@@ -1,7 +1,7 @@
 """Clock of the on-Internet path. Live: the real clock. Dry run: a virtual clock in a file.
 
 Every wait in the measurement chain goes through `time.sleep` / `time.time` of the module that
-waits (peering_measurements.*, Resilient_Advertisement.*, onnet.backend, and the `_now` / `_sleep`
+waits (peering_measurements.*, Resilient_Advertisement.*, onnet.real_testbed, and the `_now` / `_sleep`
 names of core.realworld_measure_wrapper). `install()` replaces the name `time` IN THOSE MODULES ONLY
 with a proxy, so hour-scale waits (route-flap damping, propagation, Atlas polling) are charged to the
 virtual clock instead of slept. The solver, Ray and everything else keep the real clock.
@@ -96,7 +96,7 @@ class _Time_Proxy(types.ModuleType):
 
 
 PATCHED_PACKAGES = ('peering_measurements', 'Resilient_Advertisement')
-PATCHED_MODULES = ('onnet.backend', 'onnet.withdraw_all', 'onnet.preflight')
+PATCHED_MODULES = ('onnet.real_testbed', 'onnet.withdraw_all', 'onnet.preflight')
 _INSTALLED = {}
 
 

@@ -27,25 +27,25 @@ from helpers.helpers import *
 from helpers.constants import *
 
 # [onnet] SCULPTOR_FAKE_TESTBED=1 swaps the two testbed imports (neither is importable off the
-# measurement box) for the offline stand-ins in core/fake_testbed.py, and routes this module's
+# measurement box) for the offline stand-ins in onnet/fake_testbed.py, and routes this module's
 # clock through the fake world's virtual clock. With the flag unset this block is the original
 # two imports and the real clock.
-from core import fake_testbed as _ft
-from core import measurement_store as _ms
-from core import onnet_flags as _of
+from onnet import fake_testbed as _ft
+from onnet import measurement_store as _ms
+from onnet import settings as _of
 import tempfile as _tempfile
 FAKE_TESTBED = _ft.enabled()
 if FAKE_TESTBED:
-	from core.fake_testbed import Fake_Advertisement_Experiments as Advertisement_Experiments
-	from core.fake_testbed import Fake_Ilgar_Prober as Ilgar_Prober
+	from onnet.fake_testbed import Fake_Advertisement_Experiments as Advertisement_Experiments
+	from onnet.fake_testbed import Fake_Ilgar_Prober as Ilgar_Prober
 	_now = _ft.vtime
 	_sleep = _ft.vsleep
 else:
-	# [onnet] the real testbed stack, live or dry run, comes through onnet/backend.py: it locates
+	# [onnet] the real testbed stack, live or dry run, comes through onnet/real_testbed.py: it locates
 	# peering_measurements and the Atlas wrapper from the configuration and refuses to construct
 	# anything unless the live gate (or the dry run's isolation check) passes. Importing this module
 	# stays harmless; the two classes resolve when they are first instantiated.
-	from onnet import backend as _onnet_backend
+	from onnet import real_testbed as _onnet_backend
 	Advertisement_Experiments = _onnet_backend.lazy('Advertisement_Experiments')
 	Ilgar_Prober = _onnet_backend.lazy('Ilgar_Prober')
 	_now = _onnet_backend.now
@@ -1214,7 +1214,7 @@ class RealWorld_Measure_Wrapper:
 		return routed_through_ingress, self.calls_to_update_deployment
 
 	# ------------------------------------------------------------------ #
-	# [onnet] measurement store (SCULPTOR_MEAS_STORE=1), see core/measurement_store.py
+	# [onnet] measurement store (SCULPTOR_MEAS_STORE=1), see onnet/measurement_store.py
 	# ------------------------------------------------------------------ #
 	def _store_rows_for(self, store, popps, measured, source, t, include_deduced=None):
 		"""measured: {ug: winner} inferred from results for advertisement `popps`.

@@ -3,7 +3,7 @@
 attach(learner): build the sandbox for the learner's testbed world (the SAME world.pkl the shim
 would answer from), switch the process to it, and return (measurement wrapper, world view). The
 wrapper is core.realworld_measure_wrapper.RealWorld_Measure_Wrapper bound to the real testbed code
-through onnet/backend.py.
+through onnet/real_testbed.py.
 
 Environment:
   SCULPTOR_DRYRUN_OVERRIDES   JSON passed to onnet.dryrun.sandbox.build (limits, atlas, faults, ...)
@@ -13,7 +13,7 @@ import os, sys, json, pickle
 
 def attach(learner):
 	from onnet.dryrun import sandbox as _sb
-	from onnet import backend as _backend
+	from onnet import real_testbed as _backend
 	sb = os.path.join(learner.seam_dir, 'sandbox')
 	overrides = json.loads(os.environ.get('SCULPTOR_DRYRUN_OVERRIDES', '{}') or '{}')
 	spec = getattr(learner, 'realisability', None)

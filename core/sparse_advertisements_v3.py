@@ -1210,7 +1210,7 @@ class Sparse_Advertisement_Eval(Sparse_Advertisement_Wrapper):
 
 class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 	def __init__(self, *args, **kwargs):
-		from core import onnet_flags as _of
+		from onnet import settings as _of
 		if _of.fast('RELOAD_ONCE'):
 			# [onnet r2] tell the base class which measurements this object uses BEFORE it builds
 			# the measurement wrapper; otherwise it first loads the 'None' run dir, then (on the

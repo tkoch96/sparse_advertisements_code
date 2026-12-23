@@ -4,7 +4,7 @@
   python tests_onnet/run_shim_dpsize.py --dpsize shim-actual-3 --iters 20 --max-ugs 60 --name onnet_shim_dpsize
 
 Unlike run_fake_real.py this script never sets SCULPTOR_FAKE_TESTBED itself: the dpsize does
-(core.deployment_setup.get_random_deployment -> core.fake_testbed.shim_deployment), and the
+(core.deployment_setup.get_random_deployment -> onnet.fake_testbed.shim_deployment), and the
 deployment is built before Ray starts so the workers inherit the setting. The invariant checker
 is on (SCULPTOR_ONNET_CHECK_INVARIANTS=1). Prints SHIM_DPSIZE_RESULT + JSON; removes its run dirs.
 """
@@ -52,8 +52,8 @@ assert 'ingress_priorities' not in dep
 import ray
 ray.init(address='local', num_cpus=3, object_store_memory=150 * 1024 * 1024, include_dashboard=False,
 	ignore_reinit_error=True, log_to_driver=False)
-from core import fake_testbed as ft
-from core import onnet_invariants as INV
+from onnet import fake_testbed as ft
+from onnet import invariants as INV
 import harness as H
 from helpers.constants import DEFAULT_EXPLORE
 from helpers.helpers import deployment_to_prefixes

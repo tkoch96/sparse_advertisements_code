@@ -12,7 +12,7 @@ def solve(seed, monkeypatch):
 	monkeypatch.setenv('SCULPTOR_ANYOPT_SEED', str(seed))
 	monkeypatch.setenv('SCULPTOR_LP_BACKEND', 'flow')
 	monkeypatch.delenv('SCULPTOR_ANYOPT_CLOUD_FRAC', raising=False)
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	from core.anyopt import Anyopt_Adv_Solver
 	sim = ft.subset_sim_deployment(pickle.load(open(DEP, 'rb')), 150)
 	assert sim['simulated']

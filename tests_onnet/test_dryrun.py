@@ -191,7 +191,7 @@ def _run_py(code, env):
 
 
 def test_live_refuses_without_the_confirmation_setting():
-	code = "from onnet import backend\ntry:\n    backend.prepare()\nexcept backend.Live_Refused as e:\n    print('REFUSED', str(e)[:80])\n"
+	code = "from onnet import real_testbed as backend\ntry:\n    backend.prepare()\nexcept backend.Live_Refused as e:\n    print('REFUSED', str(e)[:80])\n"
 	for env in ({'SCULPTOR_ONNET_BACKEND': 'live'}, {'SCULPTOR_ONNET_BACKEND': 'live', 'SCULPTOR_LIVE_CONFIRM': 'yes'}, {}):
 		r = _run_py(code, env)
 		assert 'REFUSED' in r.stdout, (r.stdout, r.stderr[-400:])

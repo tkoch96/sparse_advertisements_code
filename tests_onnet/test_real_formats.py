@@ -353,7 +353,7 @@ class _FakeAtlasInProcess:
 	Fake_World.make_traceroute."""
 	def __init__(self, d, monkeypatch, n_probes=8, now=None, **atlas_meta):
 		from onnet.dryrun import world_server as ws
-		from core import fake_testbed as ft
+		from onnet import fake_testbed as ft
 		self.ws, self.d = ws, str(d)
 		os.makedirs(os.path.join(self.d, 'state'), exist_ok=True)
 		# the wrapper stamps start_time with the real clock (the sandbox patches it; here the fake follows it)
@@ -797,7 +797,7 @@ def test_fake_results_have_the_genuine_structure(fa):
 def test_default_results_carry_exactly_the_hops_of_the_world(fa):
 	"""The shaping changes keys and the per-hop packet count only: the hop addresses, in order, are those
 	Fake_World.make_traceroute renders (what the shim hands to the ingress parser)."""
-	from onnet import backend
+	from onnet import real_testbed as backend
 	mid, res = _run_measurement(fa)
 	for r in res:
 		c = fa.w.client_of_probe[r['prb_id']]
@@ -810,8 +810,8 @@ def test_default_results_carry_exactly_the_hops_of_the_world(fa):
 
 
 def test_seeded_irregularities_are_the_genuine_ones_and_off_by_default(tmp_path, monkeypatch):
-	from onnet import backend
-	from core import testbed_backend as tb
+	from onnet import real_testbed as backend
+	from onnet import testbed as tb
 	real = _genuine_results()
 	real_pkts, real_hops = _pkt_shapes(real), _hop_shapes(real)
 	assert ('error', 'hop') in real_hops and ('x',) in real_pkts and any('late' in s for s in real_pkts) and any('dup' in s for s in real_pkts) \
@@ -858,8 +858,8 @@ def test_the_parsers_survive_genuine_results(sm_mod, monkeypatch):
 	"""The wrapper's results_obtain and the backend's parse_raw_traceroute on GENUINE result objects,
 	including a hop that is {"hop": 1, "error": ...}: before the fix that one result raised KeyError and
 	the results of the whole measurement (up to 1000 probes) were dropped."""
-	from onnet import backend
-	from core import testbed_backend as tb
+	from onnet import real_testbed as backend
+	from onnet import testbed as tb
 	import datetime as _dt
 	n_err = 0
 	for name in ('results_oneoff_icmp_packets2.json', 'results_oneoff_not_reached.json', 'results_irregular_builtin_5001.json'):

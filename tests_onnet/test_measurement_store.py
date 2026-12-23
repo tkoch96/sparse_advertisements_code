@@ -3,7 +3,7 @@ import os, sys, glob, shutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H
 import numpy as np
-from core.measurement_store import Measurement_Store, adv_key
+from onnet.measurement_store import Measurement_Store, adv_key
 
 
 def test_roundtrip_and_provenance(tmp_path):

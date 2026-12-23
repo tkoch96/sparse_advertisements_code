@@ -15,15 +15,15 @@ Backends (deployment['measurement_backend'], else SCULPTOR_MEASUREMENT_BACKEND, 
   shim      the deployment stays an emulated (simulated=True) one and takes the emulated code path
             everywhere; an advertised ingress set that is not in the exact-hit cache is measured
             through core.realworld_measure_wrapper.RealWorld_Measure_Wrapper.measure_advs bound to
-            core.fake_testbed (traceroutes / pinger rendered, parsed by the real parser, virtual clock
+            onnet.fake_testbed (traceroutes / pinger rendered, parsed by the real parser, virtual clock
             charged). The wrapper never builds the true-priority lookup structures in this mode.
   dryrun    as the shim, but the measurement wrapper is bound to the REAL testbed code
-            (peering_measurements, the Atlas wrapper) through onnet/backend.py, with every external
+            (peering_measurements, the Atlas wrapper) through onnet/real_testbed.py, with every external
             effect faked at the process / HTTP boundary (onnet/dryrun) and the true routing taken
             from the same testbed world file the shim uses. Only inside onnet/dryrun/isolate.sh.
   live      an emulated deployment cannot be measured live (its routing truth is invented): raises
             Live_Backend_Not_Available. Live runs use real-mode deployments (actual_*_prototype)
-            through onnet/backend.py, which has its own gate (docs/onnet/LIVE_RUNBOOK.md).
+            through onnet/real_testbed.py, which has its own gate (docs/onnet/LIVE_RUNBOOK.md).
 
 Knowledge layer: an exact-hit cache per advertised ingress set, shared by every solver object of
 the process (SCULPTOR, PAINTER, AnyOpt, evaluation). Only un-cached columns reach the backend.
@@ -199,7 +199,7 @@ def stamp_deployment(deployment, requested_dpsize, shim_dpsize=False):
 		return deployment
 	max_ugs = int(os.environ.get('SCULPTOR_FAKE_TESTBED_MAX_UGS', '0') or 0)
 	if max_ugs and len(deployment['ugs']) > max_ugs:
-		from core import fake_testbed as _ft
+		from onnet import fake_testbed as _ft
 		deployment = _ft.subset_sim_deployment(deployment, max_ugs)
 	deployment['measurement_backend'] = backend
 	deployment['seam_dir'] = os.path.abspath(_new_seam_dir(requested_dpsize))
@@ -392,7 +392,7 @@ class Preference_Learner:
 					P[ui, pi[popp]] = pr[popp]
 					L[ui, pi[popp]] = lat
 			self._P, self._L = P, L
-			from core import fake_testbed as _ft
+			from onnet import fake_testbed as _ft
 			tb_dir = os.path.join(self.seam_dir, 'testbed')
 			cfg = json.loads(os.environ.get('SCULPTOR_FAKE_TESTBED_CONFIG', '{}') or '{}')
 			cfg.setdefault('ledger', 'light')
@@ -821,13 +821,13 @@ class Preference_Learner:
 	def _get_rw(self):
 		if self._rw is None and self.backend == 'dryrun':
 			# the REAL testbed code (peering_measurements + Atlas wrapper) behind the same measurement
-			# wrapper; onnet/backend.py refuses to load outside the dry run's network namespace
+			# wrapper; onnet/real_testbed.py refuses to load outside the dry run's network namespace
 			from onnet.dryrun import seam as _dry_seam
 			self._rw, self._world = _dry_seam.attach(self)
 			self._real_ug_index = {ug: i for i, ug in enumerate(self._real_ugs)}
 			self._real_popp_index = {p: i for i, p in enumerate(self._real_popps)}
 		if self._rw is None:
-			from core import fake_testbed as _ft
+			from onnet import fake_testbed as _ft
 			os.environ[_ft.FLAG] = '1'
 			os.environ[_ft.DIR_ENV] = self.tb_dir
 			# measurement-layer switches that only change speed / robustness inside the wrapper

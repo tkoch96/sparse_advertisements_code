@@ -144,7 +144,7 @@ anywhere.
 | `core/sparse_advertisements_v3.py` | SCULPTOR algorithm (SGD), `Sparse_Advertisement_Solver`, `compare_different_solutions` |
 | `core/painter.py` | PAINTER + unicast baselines |
 | `core/anyopt.py` | AnyOpt baseline: independent anycast clouds (random ~10% of sites per prefix) configured one at a time under the shared measurement budget. The only AnyOpt in `core/`; the original and the per-prefix variant are in `old_scripts/anyopt_legacy_*.py` |
-| `core/fake_testbed.py`, `core/testbed_backend.py`, `core/measurement_store.py`, `core/onnet_invariants.py`, `core/onnet_flags.py` | Offline stand-in for the PEERING / RIPE Atlas testbed, robust measurement rounds, measurement store, invariant checker, switches (see `docs/onnet/`) |
+| `onnet/fake_testbed.py`, `onnet/testbed.py`, `onnet/measurement_store.py`, `onnet/invariants.py`, `onnet/settings.py` | Offline stand-in for the PEERING / RIPE Atlas testbed, robust measurement rounds, measurement store, invariant checker, switches (see `docs/onnet/`) |
 | `core/optimal_adv_wrapper.py` | Base class `Optimal_Adv_Wrapper`: deployment loading, common LP helpers, `measure_ingresses` |
 | `core/path_distribution_computer.py` | Worker-side LP / latency_benefit logic (LP cache, solver shell via `gpshim`). Imported by `_ray.py` for actor body |
 | `core/path_distribution_computer.py` | Ray actor wrapper around the above |

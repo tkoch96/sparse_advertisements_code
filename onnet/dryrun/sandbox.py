@@ -102,7 +102,7 @@ def write_toml(cfg, fn):
 
 def build(sandbox, world_dir, base_cfg=None, overrides=None):
 	"""Create the sandbox for the world in `world_dir` (world.pkl + config.json as written by
-	core.fake_testbed.make_fake_real_deployment). `base_cfg`: the live configuration to derive from
+	onnet.fake_testbed.make_fake_real_deployment). `base_cfg`: the live configuration to derive from
 	(default: the configured / example file). `overrides`: {'cert_days': n, 'certs_from': dir with
 	ca.crt + client.crt to COPY (public certificates only), 'tunnels_down': [mux], 'atlas': {...},
 	'limits': {...}, 'peering': {...}, 'probing': {...}, 'vpn_rtt_ms': {...}}. Returns the meta dict."""
@@ -123,7 +123,7 @@ def build(sandbox, world_dir, base_cfg=None, overrides=None):
 	_wrapper(pinger_bin, 'pinger')
 
 	world = pickle.load(open(os.path.join(world_dir, 'world.pkl'), 'rb'))
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	fw = ft.Fake_World(world_dir)
 
 	# ---- fake client checkout

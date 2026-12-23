@@ -1,7 +1,7 @@
 """Failure modes of the testbed backends. No Ray. Each scenario runs twice against the fake
 testbed with the same injected fault:
   current : the mirror of the 2024 control flow (default)
-  robust  : SCULPTOR_ONNET_ROBUST_ROUNDS=1 (core/testbed_backend.Robust_Round_Runner)
+  robust  : SCULPTOR_ONNET_ROBUST_ROUNDS=1 (onnet/testbed.Robust_Round_Runner)
 "Hangs forever" shows up as VirtualTimeExceeded (the virtual clock passed 5 simulated days or hit
 a call with no timeout)."""
 import os, sys, glob, json, pickle
@@ -10,7 +10,7 @@ import harness as H
 from test_round2 import env
 import numpy as np
 import pytest
-from core import testbed_backend as tb
+from onnet import testbed as tb
 
 
 def setup(tmp_path, faults, robust, sub=None, extra_cfg=None, durations=None):
@@ -20,7 +20,7 @@ def setup(tmp_path, faults, robust, sub=None, extra_cfg=None, durations=None):
 	if durations:
 		cfg['durations'] = durations
 	dep, sim = H.build(str(tmp_path / sub / 'tb'), config=cfg)
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 	run = str(tmp_path / sub / 'run'); os.makedirs(run, exist_ok=True)
 	return RealWorld_Measure_Wrapper(run, dep, past_rundirs=[run]), dep, ft.get_world(), run
@@ -171,7 +171,7 @@ def test_malformed_and_empty_traceroutes(tmp_path):
 	f = [{'op': 'atlas_fetch', 'kind': 'malformed', 'always': True}]
 	o = outcome(tmp_path, f, robust=False)
 	assert o['exc'] is None                                                    # parsed as empty paths -> latency guesses
-	from core.measurement_store import Measurement_Store
+	from onnet.measurement_store import Measurement_Store
 	hist = Measurement_Store.for_run_dir(o['run'], readonly=True).method_histogram()
 	assert hist.get('latency_guess', 0) > 0
 	o = outcome(tmp_path, f, robust=True, extra_cfg={'malformed_frac': 0.3})
@@ -288,7 +288,7 @@ def test_withdraw_never_works(tmp_path):
 # ------------------------------------------------------------------ crash mid-round, then restart
 @pytest.mark.parametrize('point', ['after_announce', 'after_atlas_create', 'before_withdraw'])
 def test_crash_mid_round_then_restart(tmp_path, point):
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 	f = [{'op': 'crash@' + point, 'kind': 'crash', 'calls': [1]}]
 	for robust in (False, True):
@@ -315,7 +315,7 @@ def test_crash_mid_round_then_restart(tmp_path, point):
 			rti, s = measure(rw2, world, [adv], robust, start=31)               # and the interrupted one can be redone
 			assert s['wrong'] == 0 and s['missing'] == 0
 			# recovery is idempotent
-			from core.fake_testbed import Fake_Primitives, parse_raw_traceroute
+			from onnet.fake_testbed import Fake_Primitives, parse_raw_traceroute
 			r = tb.Robust_Round_Runner(Fake_Primitives(world), os.path.join(run, 'testbed_round_journal.json'), parse_raw_traceroute)
 			assert r.recover() == set() and r.recover() == set()
 

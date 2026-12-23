@@ -22,7 +22,7 @@ clears the cache grows to multi-GB across the full eval pipeline.
 """
 import numpy as np, time, tqdm, multiprocessing
 from core import compact_dep as _compact_dep
-from core import onnet_flags as _of
+from onnet import settings as _of
 from core import learn_preferences as _lp   # [onnet seam]
 np.setbufsize(262144*8)
 np.set_printoptions(precision=5)
@@ -2262,7 +2262,7 @@ class Optimal_Adv_Wrapper:
 		self.measured[tuple(a.flatten())] = None
 		print("Leaving measure ingresses : {}s".format(time.time() - ts))
 		if os.environ.get('SCULPTOR_ONNET_CHECK_INVARIANTS', '0') != '0' and not self.simulated:
-			from core import onnet_invariants as _inv
+			from onnet import invariants as _inv
 			_inv.runtime_check(self, 'measure_ingresses')
 			
 	def actual_nonconvex_objective(self, a, **kwargs):

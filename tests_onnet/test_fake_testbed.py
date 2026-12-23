@@ -8,7 +8,7 @@ import pytest
 
 def _wrapper(tmp_path, config=None, **kw):
 	dep, sim = H.build(str(tmp_path / 'tb'), config=config, **kw)
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	from core.realworld_measure_wrapper import RealWorld_Measure_Wrapper
 	run = str(tmp_path / 'run'); os.makedirs(run, exist_ok=True)
 	return RealWorld_Measure_Wrapper(run, dep, past_rundirs=[run]), dep, sim, ft.get_world(), run
@@ -31,7 +31,7 @@ def test_truth_rule_matches_simulator_rule(tmp_path):
 	"""World truth == optimal_adv_wrapper.calculate_ground_truth_ingress's rule, re-stated here from
 	the simulated deployment: pref = n_popp + 1 - priority, highest pref wins, first active index on ties."""
 	dep, sim = H.build(str(tmp_path / 'tb'))
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	w = ft.get_world()
 	sim_popps = sorted(set(sim['popps']))
 	rng = np.random.RandomState(3)
@@ -60,7 +60,7 @@ def test_clean_run_agrees_exactly_with_truth(tmp_path):
 
 def test_raw_shapes(tmp_path):
 	rw, dep, sim, world, run = _wrapper(tmp_path)
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	adv = dep['popps'][:7]
 	rw.measure_advs([(0, adv)])
 	prefix_popps, clients, meas_info, atlas, pinger = _last_pickle(run)
@@ -84,7 +84,7 @@ def test_raw_shapes(tmp_path):
 
 def test_virtual_clock_and_rfd(tmp_path):
 	rw, dep, sim, world, run = _wrapper(tmp_path)
-	from core import fake_testbed as ft
+	from onnet import fake_testbed as ft
 	advs = H.random_advertisements(dep['popps'], 23, np.random.RandomState(5), min_size=4)
 	t0 = time.time()
 	rw.measure_advs(list(enumerate(advs)))
@@ -148,7 +148,7 @@ def test_each_imperfection_shows_up_in_raw_results(tmp_path, cfg, check):
 
 
 def test_real_imports_untouched_without_flag():
-	"""With the flag unset the module takes the real testbed stack from onnet/backend.py: importing is
+	"""With the flag unset the module takes the real testbed stack from onnet/real_testbed.py: importing is
 	harmless (nothing is located or constructed), instantiating outside the dry run / a confirmed live
 	run is refused."""
 	import subprocess
