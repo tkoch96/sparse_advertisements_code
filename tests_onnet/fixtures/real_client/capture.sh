@@ -168,7 +168,7 @@ cap prefix_P_2x root prefix announce -m $M -P 2x $P1
 cap prefix_withdraw_unknown_mux root prefix withdraw -m nosuchmux $P1
 cap prefix_l_garbage root prefix announce -m $M -l 1,2 $P1
 cap prefix_P_5 root prefix announce -m $M -P 5 $P1
-cap prefix_P_garbage root prefix announce -m $M -P x $P1
+cap prefix_Popt_garbage root prefix announce -m $M -P x $P1
 cap prefix_p_garbage root prefix announce -m $M -p x $P1
 cap prefix_M_nocontainer root prefix announce -m $M -M $P1
 cap prefix_notroot user prefix announce -m $M $P1

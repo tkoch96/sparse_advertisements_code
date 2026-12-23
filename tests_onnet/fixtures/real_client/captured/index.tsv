@@ -74,7 +74,7 @@ prefix_P_2x	0	root	-	peering prefix announce -m vtrmiami -P 2x 184.164.238.0/24
 prefix_withdraw_unknown_mux	1	root	-	peering prefix withdraw -m nosuchmux 184.164.238.0/24
 prefix_l_garbage	1	root	-	peering prefix announce -m vtrmiami -l 1,2 184.164.238.0/24
 prefix_P_5	1	root	-	peering prefix announce -m vtrmiami -P 5 184.164.238.0/24
-prefix_P_garbage	1	root	-	peering prefix announce -m vtrmiami -P x 184.164.238.0/24
+prefix_Popt_garbage	1	root	-	peering prefix announce -m vtrmiami -P x 184.164.238.0/24
 prefix_p_garbage	1	root	-	peering prefix announce -m vtrmiami -p x 184.164.238.0/24
 prefix_M_nocontainer	1	root	-	peering prefix announce -m vtrmiami -M 184.164.238.0/24
 prefix_notroot	1	user	-	peering prefix announce -m vtrmiami 184.164.238.0/24
