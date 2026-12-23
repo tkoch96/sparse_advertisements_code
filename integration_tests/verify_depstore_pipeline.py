@@ -31,7 +31,7 @@ import time
 
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO)
-PY = os.path.expanduser('~/Documents/venv312/bin/python')
+PY = os.environ.get('PY', sys.executable)   # was hard-coded to ~/Documents/venv312
 
 STEPS = []
 

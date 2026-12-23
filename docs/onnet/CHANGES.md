@@ -95,4 +95,21 @@ ONNET_REPORT, ANYOPT_PLAN, STALENESS_PLAN were folded in. Every directory has a 
 
 ## Verification
 
-Filled in from runs/before and runs/after of the local no-network container (see below).
+Local Linux container with no network interface; the dry-run legs run the real peering_measurements
+and Resilient_Advertisement code inside `onnet/dryrun/isolate.sh`. "Before" = 0ff7ac6 + 022330c,
+"after" = this branch.
+
+| Check | Before | After |
+|---|---|---|
+| fast tests (`tests_onnet`, not slow) | 180 passed, 1 failed (case-colliding fixture) | 184 passed |
+| selftest --quick | same steps pass; 2 fail in the container (network-interface refusal, fast-test step) | identical |
+| emulator = shim = dry run, 3 sites (`run_equivalence.sh 3 12 0 5 20 0`, twice) | same final advertisement, same trajectory, 0 catchment rows different | identical, same hashes |
+| paper table, 3 sites / 150 user groups (`pipeline_equality.sh 3 3 150`) | 814 cells, 0 different across the 3 backends | 814 cells, 0 different; every table identical to before |
+| emulator = shim = dry run on dpsize `small` (3 iterations) | dry run refused synthetic sites | all 6 strategies bit-identical |
+| APNIC bring-up rehearsal | rc=0, 0 unmeasured, 0 Atlas, nothing left announced | same |
+
+The rehearsal's final advertisement is not reproducible run to run even before the change (two
+before runs: 5 and 7 advertisements measured, different final sha), so it is judged on its
+invariants only. A cold deployment cache changes the random state and the user volumes of the
+APNIC rehearsal; one cold run hit an infeasible LP at iteration 4 (a pre-existing issue).
+The 10-site leg was dropped: integration testing uses small deployments.
