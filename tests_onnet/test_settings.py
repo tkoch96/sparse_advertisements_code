@@ -34,6 +34,8 @@ def test_effective_reports_sources(monkeypatch):
 	from onnet import settings
 	monkeypatch.setenv('SCULPTOR_ONNET_FAST', '1')
 	monkeypatch.setenv('SCULPTOR_LIVE_CONFIRM', 'secret-phrase')
+	for n in ('SCULPTOR_ONNET_RELOAD_ONCE', 'SCULPTOR_MEAS_STORE'):   # other tests in the run may have set them
+		monkeypatch.delenv(n, raising=False)
 	rows = {r[0]: r for r in settings.effective()}
 	assert rows['SCULPTOR_ONNET_FAST'][1:3] == ('1', 'environment')
 	assert rows['SCULPTOR_ONNET_RELOAD_ONCE'][1:3] == ('1', 'SCULPTOR_ONNET_FAST')
