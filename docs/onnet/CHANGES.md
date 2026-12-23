@@ -16,6 +16,14 @@ peering_measurements. No result may change: see "Verification" at the end.
 * `testbed/pinger/`: Woutifier/pinger a503e30 with the `--payload` patch applied.
 * `onnet/live_config.example.toml` points into `testbed/`; relative configured paths are relative to
   the repository root. A VM's existing `live_config.toml` keeps working unchanged.
+* Two places assumed a peering_measurements checkout next to this repository and now look in the
+  repository first: `onnet/dryrun/realbin_ns.sh` (default `testbed/peering_measurements`) and
+  `core/realworld_measure_wrapper.load_probe_perfs` (reads `addresses_that_respond_to_ping.csv` from
+  `$PEERING_MEASUREMENTS_DATA_DIR` if set; only read when `ripe_atlas_perfs_<deployment>.pkl` is not cached).
+* A stale sibling `../peering_measurements` next to the repository is not imported (the configured
+  path is), but `onnet.config.import_measurement_stack` stops with "another copy is earlier on
+  sys.path" if something puts the parent directory on `sys.path`. Remove or rename old sibling
+  checkouts on the VM once this branch is in use.
 
 ## On-Internet code
 
@@ -53,6 +61,9 @@ peering_measurements. No result may change: see "Verification" at the end.
 * `make_actual_deployment_plots.py`: one `failure_metric_arr` instead of three nested copies (outputs
   checked identical).
 * Deleted as unreferenced one-offs: see commit a421bc5.
+* Not done in this pass (proposed layout in the top README): one `analysis/common` for figure style,
+  CDFs, result loading and log parsing; one `make_paper_plots`; one campaign-ladder table for the
+  dashboard plots; actual-deployment and staleness stages in `run_all_paper_evaluations.py`.
 
 ## Docs
 
@@ -77,8 +88,10 @@ ONNET_REPORT, ANYOPT_PLAN, STALENESS_PLAN were folded in. Every directory has a 
 * `core/` onnet blocks: the seam calls in core stay inline (with their comments); extracting each into
   an onnet hook was not done in this pass.
 * In the local test container (no network interface) two selftest refusal checks cannot pass
-  ("isolated flag spoofed on a real network" needs a real interface; the third-prototype incident check
-  needs `cache/active_probes_20240426.json`); they fail identically before and after.
+  ("isolated flag spoofed on a real network" needs a real interface) and the fast-test step (the
+  case-colliding fixture, fixed on this branch); they fail identically before and after.
+  The resume drill and incident check need `cache/active_probes_20240426.json` and
+  `cache/ripe_atlas_perfs_actual_third_prototype.pkl`, which are not in git (copy them from the VM).
 
 ## Verification
 
