@@ -28,3 +28,15 @@ Other deployments' pickles (actual_second_prototype, actual-32, ...) are still o
 The `cache/`, `runs/` and `figures/` subdirs are re-included in the repo's `.gitignore` on purpose:
 the pickles, checkpoints and emitted PDFs ARE the reproducibility record.
 `evaluations/actual_deployment_numbers.py` reads the pickle from here for the paper's `internet.*` numbers.
+
+## Files
+
+| file | purpose | who calls it / how to run | status |
+|---|---|---|---|
+| `README.md` | This file. | — | |
+| `make_actual_deployment_plots.py` | Local copy of the VM's plot script, edited as listed above (no solver import, shared `failure_metric_arr` helper, figure label fixes). Writes `figures/paper/*_actual_deployment.pdf` and the uncertainty-over-iterations figure. | `run_plots.sh` | |
+| `run_plots.sh` | Runs the plot script with `PYTHONPATH=vm_src`, then copies the figures the paper uses into the paper checkout (`PAPER_DIR`, default `~/Documents/resilient_advertisements_paper`). Hard-codes the owner's venv path. | `experiments/actual_deployment_figures/run_plots.sh [dpsize]` | |
+| `vm_src/` | Unmodified (except a guarded import) code pulled from the old flat-layout repo; imported by the plot script. See [vm_src/README.md](vm_src/README.md). | `PYTHONPATH` of `run_plots.sh` | frozen copy |
+| `cache/` | `popp_failure_latency_comparison_actual_third_prototype.pkl`: the paper's real-deployment metrics pickle. | read by the plot script and by `evaluations/actual_deployment_numbers.py` | data; keep |
+| `runs/1714909593-actual-32-sparse/` | 152 per-iteration `small-stats-<i>.pkl` files from the real actual-32 training run, for the uncertainty-over-iterations figure. | read by the plot script | data; keep |
+| `figures/paper/` | The emitted PDFs (steady state, link and site failure, flash crowd, diurnal, uncertainty over iterations). | written by the plot script | output; keep |

@@ -1,5 +1,5 @@
 {
-  "_comment": "Intent file: the single declaration of every paper evaluation -- how to RUN each stage (run_all_paper_evaluations.py) and what artifacts it PRODUCES / where to grab them (grab_paper_artifacts.py). Per-stage env merges over global env.",
+  "_comment": "Intent file: the single declaration of every paper evaluation -- how to RUN each stage (run_all_paper_evaluations.py) and what artifacts it PRODUCES / where to grab them (run_all_paper_evaluations.py grab). Per-stage env merges over global env.",
   "run_id": "paper_v1",
   "where": "vm",
   "storage_vm": "i-0428c395787bc3ca0",

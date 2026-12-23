@@ -14,8 +14,8 @@ test-onnet:                                 ## tests_onnet/ fast tests, inside t
 selftest:                                   ## the six-step on-Internet selftest (refusals, fast tests, runbook CLI, two rounds, resume)
 	$(PY) -m onnet selftest --quick
 
-integration-quick:                          ## every integration case at its quick setting
-	@for f in integration_tests/verify_*.py; do echo "== $$f"; $(PY) $$f --quick || exit 1; done
+integration-quick:                          ## every integration case at its quick setting (--quick where the script has one)
+	@for f in integration_tests/verify_*.py; do echo "== $$f"; q=; grep -q -- "'--quick'" $$f && q=--quick; $(PY) $$f $$q || exit 1; done
 
 integration:                                ## every integration case at its default setting (hours)
 	@for f in integration_tests/verify_*.py; do echo "== $$f"; $(PY) $$f || exit 1; done

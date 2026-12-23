@@ -13,8 +13,9 @@ real-deployment scenarios.
 | You are... | Read |
 |---|---|
 | A new contributor | This README, then [unit_tests/README.md](unit_tests/README.md) |
-| Picking up mid-stream | [HANDOFF_NEXT.md](HANDOFF_NEXT.md) — the canonical current handoff; earlier ones live in [old_handoffs/](old_handoffs/) |
-| Standing up the AWS cluster | [CLUSTER_RUNBOOK.md](CLUSTER_RUNBOOK.md) |
+| Finding a file | "Repository layout" below, then the README in that directory |
+| Working on the on-Internet experiment | [onnet/README.md](onnet/README.md) and [docs/onnet/](docs/onnet/) |
+| Standing up the AWS cluster | [cluster/README.md](cluster/README.md), then [CLUSTER_RUNBOOK.md](CLUSTER_RUNBOOK.md) |
 | Looking for the pickles behind a paper figure or table (deployment-size sweep, paper table, prefix sweep, ablation) | [STORAGE_BOX_PICKLES.md](STORAGE_BOX_PICKLES.md) — every artifact's L1 pickles on the storage box, with deployment counts and caveats |
 | Looking for the research backlog | [old_handoffs/RESEARCH_ROADMAP.md](old_handoffs/RESEARCH_ROADMAP.md) — stale since 2026-05-27 |
 
@@ -106,102 +107,74 @@ Key concepts:
 - **Strategies (painter, anyopt, etc.)** run concurrently as forked
   subprocesses on the head, in `compare_different_solutions`. They
   don't use Ray workers — they solve via single LPs.
-- **Objectives** are registered in `experiments/objectives.py`. New
-  objectives are added by registering an `ObjectiveSpec` + an LP function
-  in `core/solve_lp_assignment.py`. See "Adding a new objective" below.
+- **Objectives** are declared once in `core/objective_registry.py`; every
+  other list (LP dispatch, eval routing, paper table, `experiments/objectives.py`)
+  derives from it. See "A new objective function" below.
 - **Eval phases** are the post-training assessments (LP latencies under
   failure scenarios, percent of volume within latency targets, etc.),
   implemented in `evaluations/wrapper_eval.py` + `evaluations/eval_all_solution_types.py`.
 
 ---
 
-## Code map
+## Repository layout
 
-The tree is organised into five buckets (restructured 2026-08-21). The repo
-root now holds only docs and config — no `.py` files.
-
-| directory | what lives there |
-|---|---|
-| `core/` | The algorithm and everything it needs to run: SCULPTOR's solver, the LP layer, the Ray worker/actor layer, deployment construction, and the PAINTER / AnyOpt baselines. |
-| `evaluations/` | Post-training assessment: `evaluate_all_metrics`, the eval phases, and the per-objective sweep drivers. |
-| `helpers/` | Constants and general utilities — logging, timing instrumentation, plot styling. |
-| `unit_tests/` | Fast pytest suites. `pytest` runs these by default (`testpaths`). |
-| `integration_tests/` | Standalone end-to-end checks that run the real pipeline as a subprocess. See `integration_tests/README.md`. |
-| `tests_onnet/` | Tests and helper scripts for the on-Internet path against the offline testbed stand-in (`pytest tests_onnet`). See `docs/onnet/PORT_NOTES.md`. |
-| `experiments/` | Campaign drivers — one subdirectory per investigation, plus `benchmarks/` and `ablation_study/`. |
-| `tools/` | Operational tooling and campaign manifests. |
-| `old_scripts/` | Retired code. Nothing here is imported by the running pipeline. |
-
-Imports are absolute from the repo root (`from helpers.constants import *`).
-Modules that are also run as scripts put the repo root on `sys.path`
-themselves, so `python evaluations/eval_all_solution_types.py ...` works from
-anywhere.
-
-### Module inventory
-
-| File | Role |
-|---|---|
-| `core/sparse_advertisements_v3.py` | SCULPTOR algorithm (SGD), `Sparse_Advertisement_Solver`, `compare_different_solutions` |
-| `core/painter.py` | PAINTER + unicast baselines |
-| `core/anyopt.py` | AnyOpt baseline: independent anycast clouds (random ~10% of sites per prefix) configured one at a time under the shared measurement budget. The only AnyOpt in `core/`; the original and the per-prefix variant are in `old_scripts/anyopt_legacy_*.py` |
-| `onnet/fake_testbed.py`, `onnet/testbed.py`, `onnet/measurement_store.py`, `onnet/invariants.py`, `onnet/settings.py` | Offline stand-in for the PEERING / RIPE Atlas testbed, robust measurement rounds, measurement store, invariant checker, switches (see `docs/onnet/`) |
-| `core/optimal_adv_wrapper.py` | Base class `Optimal_Adv_Wrapper`: deployment loading, common LP helpers, `measure_ingresses` |
-| `core/path_distribution_computer.py` | Worker-side LP / latency_benefit logic (LP cache, solver shell via `gpshim`). Imported by `_ray.py` for actor body |
-| `core/path_distribution_computer.py` | Ray actor wrapper around the above |
-| `core/worker_comms.py` | Thin re-export of worker_comms (kept for backward-compat imports) |
-| `core/worker_comms.py` | `Worker_Manager`: spawn / fanout / tear down Ray actors |
-| `core/solve_lp_assignment.py` | All LP objective implementations (avg_latency, per_site_cost, joint_priority, site_failure) + the persistent-LP solve loop (backend via `gpshim`) |
-| `core/generic_objective.py` | `Generic_Objective` — runtime dispatch from objective name → LP function |
-| `core/deployment_setup.py` | Build synthetic + actual deployments, link capacities, user volumes |
-| `evaluations/wrapper_eval.py` | Eval phase implementations (failure resilience, flash crowd, diurnal) |
-| `evaluations/eval_all_solution_types.py` | `evaluate_all_metrics()` — primary driver invoked by sweeps |
-| `evaluations/actual_deployment_eval_all_solution_types.py` | Real-deployment variant (less commonly used) |
-| `evaluations/evaluate_over_deployment_sizes.py` | Sweep + plot SCULPTOR vs others as dpsize varies (paper plots) |
-| `helpers/paper_plotting_functions.py` | Plot styling primitives |
-| `core/realworld_measure_wrapper.py` | Real-deployment glue (RIPE Atlas, advertisement caching) |
-| `helpers/helpers.py` | Generic utilities (logging, mem snapshots, deployment splitting, etc.) |
-| `helpers/constants.py` | NO_ROUTE_LATENCY, NON_SIMULATED_LINK_CAPACITY, dpsize→n_pop mapping |
-| `evaluations/testing_generic_objective.py`, `evaluations/testing_priorities.py`, `evaluations/testing_site_costs.py` | Legacy per-objective drivers, mostly superseded by `experiments/run_objective.py` |
-| `helpers/get_smaller_anycast_lats.py` | Sub-sample the anycast latency CSV for faster local testing |
-| `evaluations/evals.py` | Legacy eval driver; superseded (not imported by anything) |
-| `core/test_polyphase.py` | **Not a test despite the name** — star-imported by `core/path_distribution_computer.py:31`, so it is a hard runtime dependency of the solver |
-
-### `experiments/`
-
-Newer per-objective + per-experiment drivers. Each script has its own docstring.
-
-| File | Role |
-|---|---|
-| `experiments/objectives.py` | Registry: `ObjectiveSpec` dataclass + map of all objectives |
-| `experiments/run_objective.py` | Single CLI driver (`python -m experiments.run_objective --obj <name> --dpsize <size>`) |
-| `core/objective_registry.py` | THE objective registry: every objective (incl. `site_failure`, `frozen_prefix`) declared once; all consumers derive from it |
-| `experiments/static_failure_eval.py` | BGP-fallback failure eval phase shared by site_failure |
-| `experiments/painter_hypothesis_sweep.py` | 2D sweep of (scale_factor, vol_spread) testing the painter-degradation hypothesis |
-
-### `experiments/deployment_sizes_full_timing_investigation/`
-
-Sweep + perf-investigation harnesses with structured output.
-
-| File | Role |
-|---|---|
-| `experiments/deployment_sizes_full_timing_investigation/run_deployment_sweep.py` | Cluster-friendly sweep over dpsizes with per-size NSIM, hot-start, env-var config |
-| `experiments/deployment_sizes_full_timing_investigation/eval_phase_baseline.py` | Per-phase timing + crash diagnostics for `evaluate_all_metrics` |
-
-### `unit_tests/`
-
-12 pytest files covering LP correctness, worker behaviour, convergence, perf
-sweep. See [unit_tests/README.md](unit_tests/README.md) for fixtures + markers.
+Every directory has its own README listing each file's purpose. Imports are
+absolute from the repo root (`from helpers.constants import *`); modules that
+are also run as scripts put the repo root on `sys.path` themselves.
 
 ### Directories
 
-| Dir | Purpose |
-|---|---|
-| `data/` | External inputs (AS relationships, latency CSVs, IP lists). Pulled from Drive — see Setup |
-| `cache/` | Generated artefacts: deployment pickles, per-experiment metrics, plot inputs |
-| `runs/` | Per-training-run state (`state-N.pkl` checkpoints every 5 iters, per-iter stats) |
-| `logs/` | Worker stdout/stderr captures; session forensics |
-| `figures/` | Generated plots (paper-quality PDFs + diagnostic PNGs) |
-| `old_scripts/` | Pre-v3 implementations kept for reference; don't import |
+| directory | purpose | README |
+|---|---|---|
+| `core/` | The algorithm and everything it needs: SCULPTOR's solver, the LP layer and backends (gpshim, flow / network simplex), the objectives and their registry, the Ray worker layer, deployment construction, the depstore, and the PAINTER / AnyOpt baselines. | [core/README.md](core/README.md) |
+| `evaluations/` | Post-training assessment (`evaluate_all_metrics`, eval phases, per-objective suites), the paper-evaluation entry point and intents, the paper table, named paper numbers, the staleness study. | [evaluations/README.md](evaluations/README.md) |
+| `onnet/` | The on-Internet path: fake testbed, dry run, real testbed gate, measurement store, invariants, switches, runbook CLI (`python -m onnet`). Moved here from `core/` on 2026-12-23. | [onnet/README.md](onnet/README.md) |
+| `testbed/` | Everything the on-Internet experiments need to measure: the `peering_measurements` subtree, `Resilient_Advertisement` (RIPE Atlas client), the PEERING client and the Rust pinger. New 2026-12-23. | [testbed/README.md](testbed/README.md) |
+| `experiments/` | Campaign drivers and investigations: single-objective driver, ablation ladder, EODS cells, real-deployment figures, timing investigation, and `experiments/onnet/` (on-Internet experiment drivers, new 2026-12-23). | [experiments/README.md](experiments/README.md) |
+| `helpers/` | Constants and general utilities (logging, figure paths, lazy imports, plot styling, startup timing). | [helpers/README.md](helpers/README.md) |
+| `tools/` | Data preparation for the staleness study (OVH weather-map daily loads and drift). | [tools/README.md](tools/README.md) |
+| `cluster/` | VM and experiment lifecycle on AWS (`vmctl`, `expctl`), harvest, depstore ops, Claude Code hooks, campaign manifests, fleet bootstrap. No VMs run today. | [cluster/README.md](cluster/README.md) |
+| `dashboard/` | The experiments dashboard: site generator, refresh loop, per-campaign plot scripts. | [dashboard/README.md](dashboard/README.md) |
+| `unit_tests/` | Fast pytest suites (`pytest`, `make test-unit`). | [unit_tests/README.md](unit_tests/README.md) |
+| `integration_tests/` | Standalone end-to-end checks that run the real pipeline and judge it on its artifacts (`make integration`, `integration-quick`, `integration-onnet`). | [integration_tests/README.md](integration_tests/README.md) |
+| `tests_onnet/` | Tests and helper scripts for the on-Internet path (`make test-onnet`). | [tests_onnet/README.md](tests_onnet/README.md) |
+| `docs/` | Long-form documentation, mainly `docs/onnet/` (runbook, dry run, results, port notes). | [docs/README.md](docs/README.md) |
+| `old_scripts/` | Retired code; nothing here is imported by the pipeline. | [old_scripts/README.md](old_scripts/README.md) |
+| `old_handoffs/` | Earlier handoffs, session summaries and program write-ups; archaeology, not current state. | [old_handoffs/README.md](old_handoffs/README.md) |
+| `data/` | Small input data checked into the repo (`vultr_peers_inferred.csv`). | [data/README.md](data/README.md) |
+| `cache/` | Generated and downloaded artefacts: latency CSVs and shards, deployment and metrics pickles, depstore, run outputs. Gitignored. | — |
+| `figures/` | Generated figures (paper PDFs, dashboards, integration-test output). | — |
+| `logs/` | Worker and driver log captures. | — |
+| `onnet_results/` | Raw JSON results of the on-Internet fake-real runs (`r2/`, `r3/`, `r4/` rounds, profiles, sweeps), cited by `docs/onnet/RESULTS.md`. | — |
+
+Training runs write `runs/<ts>-*/state-N.pkl` checkpoints; that directory is
+created on first run.
+
+### Top-level files
+
+| file | purpose | who calls it / how to run | status |
+|---|---|---|---|
+| `README.md` | This file. | — | |
+| `Makefile` | One entry point for the tests: `test` (= `test-unit` + `test-onnet`), `test-unit` (pytest on `unit_tests/`), `test-onnet` (fast `tests_onnet/` inside the dry run's empty network namespace, Linux), `selftest` (`python -m onnet selftest --quick`), `integration-quick` / `integration` (every `integration_tests/verify_*.py`), `integration-onnet` (`verify_onnet.py` only). | `make <target> [PY=...]` | new 2026-12-23; `integration-quick` stops at the first `verify_*` that has no `--quick` (see `integration_tests/README.md`) |
+| `pytest.ini` | Pytest config: `testpaths = unit_tests`, the markers (`unit`, `integration`, `gurobi`, `slow`, `benchmark`), `--maxfail=1 --strict-markers`. | read by `pytest` | |
+| `requirements.txt` | Minimal Python dependency list (numpy, scipy, matplotlib, gurobipy, tqdm, ...). Incomplete: see Setup below. `onnet/requirements.txt` covers the on-Internet extras. | `pip install -r requirements.txt` | incomplete |
+| `generate_paper_table.py` | Root launcher for `evaluations/generate_paper_table.py`, so `python generate_paper_table.py ...` works from the repo root. | `python generate_paper_table.py --dpsize ... --run_id ...` | |
+| `CLUSTER_RUNBOOK.md` | Standing up SCULPTOR on AWS with Ray; now headed by a pointer to `cluster/README.md`, whose four commands replace most of it. | read it | partly superseded by `cluster/README.md` |
+| `STORAGE_BOX_PICKLES.md` | Where every paper artifact's pickles live on the (now archived) storage box snapshot, with deployment counts and caveats. | read it | |
+| `SCRAPBOOK_FROZEN_PREFIX.md` | Design notes and measurements for the frozen_prefix objective (started 2026-09-05, answering the reviewers' DNS-update critique). | read it | working notes |
+| `tom_high_level_todos.txt` | The owner's personal high- and lower-level todo list. | — | personal notes |
+| `.gitignore` | Ignore rules (`cache/` and generated output, with deliberate re-includes such as `experiments/actual_deployment_figures/`). | git | |
+
+### Where the main pieces live
+
+- **SGD training**: `core/sparse_advertisements_v3.py` (`Sparse_Advertisement_Solver`).
+- **Workers**: `core/path_distribution_computer.py` (Ray actor) managed by `core/worker_comms.py` (`Worker_Manager`).
+- **LPs**: `core/solve_lp_assignment.py`, backends behind `core/gpshim.py`.
+- **Objectives**: declared once in `core/objective_registry.py` (see "Adding new things").
+- **Baselines**: `core/painter.py`, `core/anyopt.py`; older AnyOpt versions in `old_scripts/anyopt_legacy_*.py`.
+- **Evaluation**: `evaluations/eval_all_solution_types.py` + `evaluations/wrapper_eval.py` + `evaluations/objectives/`.
+- **On-Internet path**: `core/learn_preferences.py` (the seam), `core/realworld_measure_wrapper.py`, `onnet/`, `testbed/`.
+- **`core/test_polyphase.py`** is **not a test despite the name**: `core/path_distribution_computer.py` star-imports it, so it is a hard runtime dependency.
 
 ---
 
@@ -287,7 +260,7 @@ in `os.environ` from a launcher.
 | `SCULPTOR_WORKER_MEM_LOG_DIR` | `/tmp` | Per-worker mem log file directory (Linux only) |
 | `SCULPTOR_ANYOPT_CLOUD_FRAC` | `0.10` | AnyOpt: fraction of sites in each prefix's anycast cloud (at least 2 sites) |
 | `SCULPTOR_ANYOPT_SEED` | `31415` | AnyOpt: seed for the random clouds and sampling |
-| `SCULPTOR_FAKE_TESTBED`, `SCULPTOR_ONNET_*`, `SCULPTOR_MEAS_STORE` | unset / off | On-Internet (real-mode) path and its offline testbed stand-in; all off by default and none affects simulated runs. dpsize `shim-actual-N` selects the stand-in. See [docs/onnet/PORT_NOTES.md](docs/onnet/PORT_NOTES.md) |
+| `SCULPTOR_FAKE_TESTBED`, `SCULPTOR_ONNET_*`, `SCULPTOR_MEAS_STORE` | unset / off | On-Internet (real-mode) path and its offline testbed stand-in; all off by default and none affects simulated runs. dpsize `shim-actual-N` selects the stand-in. See [onnet/README.md](onnet/README.md) and [docs/onnet/](docs/onnet/) (`PORT_NOTES.md` was folded into `docs/onnet/DRYRUN.md`) |
 
 ### Port discipline
 
@@ -393,10 +366,12 @@ the same shape as the existing phases (e.g. `assess_failure_resilience`).
   Throttling shows up as "Overage for too long" warnings and silently
   slows things down. Avoid running local Gurobi while a cluster sweep
   is active.
-- **`evaluations/actual_deployment_eval_all_solution_types.py`** is the real-deployment
-  path (RIPE Atlas measurements, actual BGP advertisements). It's the
-  same shape as `evaluations/eval_all_solution_types.py` but with real-world measurement
-  glue. Most active development uses the simulated path.
+- **The real-deployment path** (RIPE Atlas measurements, actual BGP
+  advertisements) goes through `core/learn_preferences.py`,
+  `core/realworld_measure_wrapper.py` and `onnet/`, with an offline fake
+  testbed and a dry run for testing; see `onnet/README.md`. The old
+  `actual_deployment_eval_*` drivers are gone. Most active development uses
+  the simulated path.
 - **dpsize naming.** Synthetic deployments use names like `small` /
   `decent` / `med` (defined in `helpers/constants.py`). Actual deployments use
   `actual-N` where N is the number of PoPs (e.g. `actual-25` = use real

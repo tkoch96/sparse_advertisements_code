@@ -6,7 +6,7 @@ evaluations/paper_numbers.py as the `internet.*` key family:
     internet.<steady|linkfail|sitefail>.<gap|overloaded|within10|within50|within100>.<method>[.verb.M]
 
 PRIMARY SOURCE: the real-deployment metrics pickle the paper figures were made
-from (old_scripts/make_actual_deployment_plots.py --dpsize actual_third_prototype),
+from (experiments/actual_deployment_figures/make_actual_deployment_plots.py --dpsize actual_third_prototype),
 pulled from the old campus VM into experiments/actual_deployment_figures/cache/.
 The statistics are computed exactly as that script prints them (its run.log
 reproduces the prose numbers: SCULPTOR 1.93 ms / 91.8% steady, 7.93 ms link,

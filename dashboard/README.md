@@ -6,6 +6,45 @@ experiment's ladder-over-N figure plus an arm x N table of per-seed
 own-objective scores, with every value click-through to that run's
 convergence-over-iterations PDF.
 
+## Files
+
+Most of the plot scripts were written for one 2026-08 campaign and are only
+reached through an `EXPERIMENTS` registry entry in `generate.py`; with no
+campaign running they are "campaign-era" (kept so old tabs still render). No
+AWS boxes run today (see `cluster/README.md`), so the head-pulling steps have
+nothing to pull.
+
+| file | purpose | who calls it / how to run | status |
+|---|---|---|---|
+| `__init__.py` | Empty package marker. | — | |
+| `README.md` | This file. | — | |
+| `PLAYBOOK.md` | How the dash is built, published and debugged (the five-stage pipeline, written after the 2026-08-26 "it's stale" incidents). | read it | |
+| `generate.py` | Static-site generator: the `EXPERIMENTS` registry (one sidebar tab each) and the renderers; writes `dashboard_site/index.html`. | `python -m dashboard.generate`; `refresh.py`, `update_dashboard.sh` | |
+| `refresh.py` | The generic registry-driven refresh loop: remote harvest, rsync pulls, staleness-gated `steps`, then one site build. | `python -m dashboard.refresh [--loop 180]` | |
+| `update_dashboard.sh` | One-shot (or `--loop N`) update: harvest live runs, timing plots, site build, push to both dash hosts. Hard-codes the owner's venv and two instance ids that were terminated 2026-10-03. | `dashboard/update_dashboard.sh [--loop N]` | campaign-era |
+| `serve.py` | Local HTTP server for `dashboard_site/` with no-store cache headers. | `python dashboard/serve.py` (nothing in code calls it) | |
+| `sanity.py` | Shared assertion: no arm may beat one-per-peering on a capability metric (a violation means an eval bug). | `plot_hardb3.py`, `steady_metrics.py`, `cost_calibration.py`, `evaluations/evaluate_over_popp_count.py` | |
+| `progress_tick.py` | 30-second grid-progress ticker: completed vs total iterations from the head, written to `dashboard_site/progress.json`. | `generate.py` registry; `cluster/fleet/fleet_tick.py` reuses it | campaign-era |
+| `cluster_runs.py` | The Cluster runs tab: one section per run `cluster/expctl.py` registered (status card, progress, timing figures, log tail). | `generate.py`; `cluster/dashloop.py` | |
+| `plot_cluster_timing.py` | Timing figures for a harvested cluster run, from local files only. | `python -m dashboard.plot_cluster_timing <run_id> \| --all`; `update_dashboard.sh`, `cluster/dashloop.py` | |
+| `cluster_phases.py` | Per-deployment-size wall-clock breakdown of a cluster run (setup, init, learning, other strategies, eval). | `plot_cluster_timing.py`, `cluster_runs.py` | |
+| `cluster_objsize.py` | Per-worker RAM by object, from `[objsize]` lines (`SCULPTOR_LOG_OBJSIZE=1`). | `plot_cluster_timing.py`, `cluster_runs.py` | |
+| `cost_calibration.py` | Writes `cache/dashboard/cost_calibration.json` for the cost-estimator tab from the latest harvested run's timings. | `python -m dashboard.cost_calibration`; `generate.py` | |
+| `paper_table.py` | Paper-table tab: renders every `paper_table.csv` the table generator wrote, best value per column in bold. | `generate.py` | |
+| `steady_metrics.py` | Steady-state congestion and clean-latency scores for ladder advertisements, into `cache/model_error/steady/`. | `generate.py` refresh steps | campaign-era |
+| `failure_metrics.py` | Popp and pop failure metrics (congestion, latency of affected users) for ladder advertisements, into `cache/model_error/failure/`. | `generate.py` refresh steps | campaign-era |
+| `score_hardb3.py` | Incremental own-objective scoring of the hardB3 grid into `cache/model_error/hardB3_scores.json`. | `python dashboard/score_hardb3.py --jobs 4`; `generate.py` | campaign-era |
+| `plot_hardb3.py` | Per-objective ladder figures from the hardB3 scores. | `generate.py` | campaign-era |
+| `plot_hardobj_v4.py` | Hard-objectives v4 panels: own-objective ladder over N, read straight from the cell JSONs. | `generate.py`, `plot_ablation_scout.py` | campaign-era |
+| `plot_policy5.py` | Five-panel policy-ladder figure over N (steady and failure congestion and latency). | `generate.py`, `plot_ladder_direct.py` | campaign-era |
+| `plot_ladder_direct.py` | Ladder figure straight from in-run `diff_vs_opp` in the cell JSONs, for when the Gurobi-backed stores are missing. | `generate.py` | campaign-era |
+| `plot_ablation_scout.py` | Ablation scout figure from a local ladder workspace (`SCULPTOR_ABL_SCOUT_WS`). | `generate.py`; `hardness_figures` intent stage (disabled) | campaign-era |
+| `plot_adagrad_smoke.py` | Adagrad transient smoke figures, pulled from a profiler VM. | `generate.py` | campaign-era |
+| `plot_v5scout.py` | v5 scout sweep figure, pulled from the sweep VM. | `generate.py` | campaign-era |
+| `plot_eods25.py` | EODS-25 status and results figures from the distilled `cache/eods/v1_dash/`. | `generate.py` | campaign-era |
+| `plot_eods25_run.py` | EODS-25 run-inspection board (RAM, CPUs, timings, convergence). | `generate.py` | campaign-era |
+| `plot_bench.py` | Deployment-load benchmark figure (CSV vs shards) from `cache/depcache_bench.json`. | `generate.py` | campaign-era |
+
 ## Refresh cycle (Mac-side, VM undisturbed)
 
 ```bash

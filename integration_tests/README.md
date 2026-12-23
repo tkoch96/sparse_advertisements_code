@@ -11,19 +11,34 @@ run standalone.
 ~/Documents/venv312/bin/python integration_tests/verify_e2e_objectives.py
 ```
 
-Each takes `--quick` (3 iters, half the sweep points), `--iters N` and
+The four `verify_e2e_{eval,prefixes,dpsizes,objectives}` cases take `--quick` (3 iters, half the sweep points), `--iters N` and
 `--keep`. **Defaults are 5 iterations** — these check the pipeline *runs*, not
 that it converges. Pass `--iters` when you want convergence.
 
-| file | what it verifies |
-|---|---|
-| `verify_e2e_eval.py` | `evaluate_all_metrics` at `small` and `actual-5`: all six solution types solved, per-UG latency vectors populated and finite. |
-| `verify_e2e_prefixes.py` | `evaluate_over_n_prefixes.py` at `small` over four prefix budgets, with `--plot`. |
-| `verify_e2e_dpsizes.py` | `evaluate_over_deployment_sizes.py` over 3/4/5/6 PoPs, with `--plot`. |
-| `verify_e2e_objectives.py` | One evaluation per objective at `small`: `avg_latency`, `per_site_cost`, `max_util`, `frac_beyond_optimal`. |
-| `_common.py` | Shared workspace/env/scan/collect machinery. |
+| file | what it verifies / does | how to run | status |
+|---|---|---|---|
+| `_common.py` | Shared machinery: throwaway workspaces that exclude old result pickles, Ray hygiene (`RAY_ADDRESS=local`, short `RAY_TMPDIR`), artifact scans. | imported by every case | |
+| `verify_e2e_eval.py` | `evaluate_all_metrics` at `small` and `actual-5`: all six solution types solved, per-UG latency vectors populated and finite. | `python integration_tests/verify_e2e_eval.py [--quick] [--only small]` | |
+| `verify_e2e_prefixes.py` | `evaluate_over_n_prefixes.py` at `small` over four prefix budgets, with `--plot`. | `python integration_tests/verify_e2e_prefixes.py [--quick]` | |
+| `verify_e2e_dpsizes.py` | `evaluate_over_deployment_sizes.py` over 3/4/5/6 PoPs, with `--plot`. | `python integration_tests/verify_e2e_dpsizes.py [--quick]` | |
+| `verify_e2e_objectives.py` | The paper table end to end at `small`: one cell per paper-table objective (avg_latency, per_site_cost, max_util, frac_beyond_optimal, joint_priority, frozen_prefix), table emitted. | `python integration_tests/verify_e2e_objectives.py [--quick]` | |
+| `verify_e2e_hotstart.py` | Kills a `small` solve once `state-N.pkl` appears, relaunches with `SCULPTOR_HOTSTART_RUN_DIR`, and checks it resumes at iteration >= N and finishes. | `python integration_tests/verify_e2e_hotstart.py [--kill-at N]` | no `--quick` |
+| `verify_e2e_probe_budget.py` | Runs the deployment-size sweep with `--probe-n N` and checks from the log that the measurement budget binds (probes <= N, one setup measurement). | `python integration_tests/verify_e2e_probe_budget.py [--budgets 2,5,10]` | no `--quick` |
+| `verify_depstore_pipeline.py` | The depstore sequence in its own fingerprint namespace: eval-only fails before training, training PUTs, a second train is a cache hit, eval-only still fails until evals ran, then the full pass. | `python integration_tests/verify_depstore_pipeline.py [--keep]` | no `--quick` |
+| `verify_onnet.py` | On-Internet cases on small deployments, nothing leaves the machine: `equivalence` (emulator = shim = dry run on 3 sites, identical advertisement and trajectory), `paper_table` (3 sites / 150 user groups, every table cell identical across the three), `bringup` (APNIC bring-up rehearsal, 3 sites, 2 prefixes, pinger only) and `selftest` (`python -m onnet selftest --quick`). Needs Linux with `unshare` and the peering_measurements state directory. | `python integration_tests/verify_onnet.py [--quick] [--only <case>]`; `make integration-onnet` | new 2026-12-23 |
+| `generate_full_paper_figures.py` | The local smoke intent (`evaluations/intents/paper_intent.smoke.json`) through `run_all_paper_evaluations.py` twice in a hermetic state: the cold run must train and store everything, the warm run must train nothing. | `python integration_tests/generate_full_paper_figures.py [--keep]` | not run by `make` |
+| `test_convergence_vs_budget.py` | Convergence vs measurement budget at `small`: sweeps `SCULPTOR_PROBE_N` on paired deployments and plots trajectory and final objective per budget. A study more than a pass/fail test. | `python integration_tests/test_convergence_vs_budget.py --seeds 5 --budgets 2,5,10,20,40 --iters 60` | not run by `make`; not collected by pytest |
+| `test_probe_merge.py` | A/B/C/D check that the merged smart probing in the production solver behaves like the ablation fork (budget binds, similar outcomes) at budgets 5 and 20. | `python integration_tests/test_probe_merge.py --seeds 20 --budgets 5,20` | not run by `make`; one-off merge check |
 
-All four drive the real `evaluations/` drivers rather than reimplementing their
+**`make` targets.** `make integration` and `make integration-quick` run every
+`verify_*.py` in alphabetical order and stop at the first failure.
+`verify_depstore_pipeline.py`, `verify_e2e_hotstart.py` and
+`verify_e2e_probe_budget.py` do not accept `--quick` (their argparse rejects
+it), so `make integration-quick` stops at the first of them,
+`verify_depstore_pipeline.py`. `make integration-onnet` runs only
+`verify_onnet.py`.
+
+The `verify_e2e_*` cases drive the real `evaluations/` drivers rather than reimplementing their
 loops, so the figures are the ones the paper sweeps produce. Artifacts land in
 `figures/integration_tests/<case>/` — deliberately separate from real sweep
 output, so a test run can never be mistaken for one of your evaluations.

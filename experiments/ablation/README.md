@@ -1,5 +1,25 @@
 # Ablation study: PAINTER → SCULPTOR, and measurement policies (agent notes)
 
+## Files
+
+| file | purpose | who calls it / how to run | status |
+|---|---|---|---|
+| `__init__.py` | Empty package marker. | — | |
+| `sculptor_fork.py` | Ablation fork of the real solver: subclasses `Sparse_Advertisement_Solver`, replays its orchestrator and asserts every iteration that the rung's feature flags bind. `RUNGS` defines the ladder. | `run_fork_ladder.py` | |
+| `run_fork_ladder.py` | One (seed, rung) run: seeded deployment, real worker stack, the fork solver, scored by the repo's own evaluation. | `python -m experiments.ablation.run_fork_ladder --seed 1 --rung full ...`; launched by the queue | |
+| `run_n_sweep_queue.py` | THE harness: global work queue of (N, seed, rung) cells over a slot pool, manifest mode, RAM governor, inline artifact harvest. Deletes run dirs on success. | `python -m experiments.ablation.run_n_sweep_queue --manifest ...`; `evaluations/ablation.py` | |
+| `mc_off_worker.py` | Worker with monte-carlo routing turned off (one deterministic averaged pseudo-path), for the `no_mc` rung. | `sculptor_fork.py` via `ACTOR_CLS` | |
+| `rescore_fork.py` | Authoritative re-scoring of ladder results in a fresh process per seed, driver-side LPs only. | the queue; `python -m experiments.ablation.rescore_fork ...` | |
+| `eval_ladder_metrics.py` | Scores ladder advertisements through the full `evaluate_all_metrics` pipeline (per-seed subprocess, rescore canary). | by hand | |
+| `cdf_fork.py` | CDF figures and quantile table of the painter → OPP benefit per rung; defines `LADDER` (rung order, labels, colours). | `evaluations/ablation.py` (imports `LADDER`, draws the CDF) | |
+| `plot_normalized.py` | Normalised ladder figure: per seed, PAINTER = 0 %, one_per_peering = 100 %. | `python -m experiments.ablation.plot_normalized --in-dir ...`; used by `cdf_fork.py` | |
+| `test_mc_off_unit.py` | No-Gurobi checks that the `no_mc` refactor is bit-identical and the MC-off worker is deterministic. Not collected by `pytest -m unit` (no marker, outside `unit_tests/`). | `python -m pytest experiments/ablation/test_mc_off_unit.py` | test outside unit_tests |
+
+`policy_table.py`, `table_fork.py`, `compare_paradigms.py`, `normalization_lab.py`,
+`objective_difficulty.py` and `run_ablation_grid.py` are in `old_scripts/ablation/`.
+
+## Notes
+
 Feature-by-feature ablation of SCULPTOR's methodological leaps, run as
 env-flag overrides on a fork of the REAL production solver, now extended
 with a **measurement-policy axis** (how/when the solver spends real

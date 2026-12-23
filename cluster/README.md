@@ -124,21 +124,29 @@ Served by the loop already running: `python -m dashboard.refresh --loop 180`
 
 ## Files
 
-| file | role |
-|---|---|
-| `vmctl.py` | VM lifecycle: list/start/stop/terminate/df/grow-disk/ssh/status |
-| `expctl.py` | experiment lifecycle: push/launch/status/watch/pull/kill/finish |
-| `vmlib.py` | shared: EC2 lookup, ssh/rsync, run registry, alert-JSON contract |
-| `harvest_all.py` | pull every live run; safe from cron, no-ops when nothing runs |
-| `vms.json` | instance aliases + notes (which box has what) |
-| `hooks/` | Claude Code hooks: block unguarded stops, don't end a turn on a live VM |
-| `ray-cluster.yaml` | Ray autoscaler config. **Last touched 2026-05-23** — verify before any `ray up`. The tools above do not use it |
-| `teardown.sh` | last-resort cost control; only sees `project=sculptor`-tagged boxes |
-| `fleet/` | multi-VM share-nothing bootstrap (SCALE-500) |
-| `cluster_dashboard.py` | older ops dashboard under `~/sculptor_dashboard/`; cron every 10 min |
-| `plot_phase_timings.py` | parses `[mem]` tags into per-phase plots; helper of the above |
-| `manifests/` | 19 campaign manifests driving the ablation queue |
-| `kill_zombie_workers.py`, `watch_v3.sh`, `chain_v3.sh`, `send_report.py` | campaign-era helpers |
+Status: blank = in use; "campaign-era" = written for the 2026-08 AWS campaigns, no boxes run today (see "The boxes").
+
+| file | purpose | who calls it / how to run | status |
+|---|---|---|---|
+| `vmctl.py` | VM lifecycle: list, start (grows the disk), stop (harvest-gated), terminate, df, grow-disk, ssh, status. | `python -m cluster.vmctl <verb> <alias>` | |
+| `expctl.py` | Experiment lifecycle: push code, launch a preset, status, watch, pull, kill, ack, finish; judges runs from the log (`verdict()`). | `python -m cluster.expctl <verb> ...` | |
+| `vmlib.py` | Shared plumbing for `vmctl` and `expctl`: EC2 lookup, ssh/rsync, the local run registry, the alert-JSON contract. | imported by the two CLIs | |
+| `harvest_all.py` | Pulls every live run's logs and results; a no-op when nothing runs, safe from cron. | `python -m cluster.harvest_all [--quiet]`; the dashboard refresh loop | |
+| `dashloop.py` | Fast refresh loop for the dashboard's Cluster runs tab only (every 30 s), separate from the full `dashboard/refresh.py` loop. | `python -m cluster.dashloop [--interval N \| --once]` | |
+| `depstorectl.py` | Ops for the global deployment/eval store (`core/depstore.py`): ls, fsck, why-miss, mirror to S3, ingest a legacy pickle. | `python -m cluster.depstorectl <verb>` | |
+| `vms.json` | Friendly aliases (`head`, `preflight`, `oldhead`) for instance ids, with notes. | read by `vmlib.py` | instances terminated 2026-10-03 |
+| `queue_governor.json` | Live-tunable RAM governor settings for `run_n_sweep_queue` (max active cells, RAM target); the live copy sits at `~/queue_governor.json` on the head. | read by `experiments/ablation/run_n_sweep_queue.py` | template |
+| `ray-cluster.yaml` | Ray autoscaler config. **Last touched 2026-05-23** — verify before any `ray up`. The tools above do not use it. | `ray up cluster/ray-cluster.yaml` | stale |
+| `teardown.sh` | Last-resort cost control: tears down the Ray cluster and checks nothing tagged `project=sculptor` is still billing. | `./cluster/teardown.sh [yaml]` | |
+| `cluster_dashboard.py` | Older ops dashboard: pulls cluster logs, stores timing stats in SQLite under `~/sculptor_dashboard/`, redraws plots. | `sculptor_dashboard_refresh.sh` (cron, every 10 min) | campaign-era |
+| `sculptor_dashboard_refresh.sh` | Cron wrapper that runs `cluster_dashboard.py` and regenerates its `index.html`. Hard-codes an old checkout path. | cron | campaign-era |
+| `plot_phase_timings.py` | Parses `[mem]` tags from sweep logs into per-phase timing plots. | `cluster_dashboard.py`; by hand | |
+| `kill_zombie_workers.py` | Kills Ray actor processes left running on a worker node after the driver died. | by hand on the cluster | campaign-era |
+| `hooks/` | Claude Code hooks: block unguarded VM stops, do not end a turn while a VM is up. See [hooks/README.md](hooks/README.md). | `.claude/settings.json` | |
+| `manifests/` | Queue manifests of past campaigns. See [manifests/README.md](manifests/README.md). | `run_n_sweep_queue --manifest` | archival |
+| `fleet/` | Multi-VM share-nothing bootstrap (SCALE-500). See [fleet/README.md](fleet/README.md). | `python -m cluster.fleet.<module>` | campaign-era |
+
+`watch_v3.sh`, `chain_v3.sh` and `send_report.py`, listed here before, are no longer in this directory.
 
 ## The boxes
 
