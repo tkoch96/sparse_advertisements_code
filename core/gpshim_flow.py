@@ -747,6 +747,12 @@ class FlowModel:
 			if (rhs[net.free_row] != 0.0).any():
 				raise _NotTransport('MLU capacity rows with a nonzero right-hand side')
 			st, t, _ = h.solve_mlu(net.ycoef, w, net.t)
+			if st == 3:
+				# volume left on the artificial arcs: the MLU the LP needs is beyond the scale the
+				# penalty cost BIG can express (seen at MLU ~6e6 on measured-anycast capacities), so
+				# the penalised flow prefers "unplaced" to a larger t. The LP itself is feasible for
+				# any t: let HiGHS solve it instead of reporting infeasible.
+				raise _NotTransport('MLU search left {:.3g} of volume unplaced at t={:.3g}'.format(float(h.penalty), float(t)))
 			if st == 2:
 				net.t = t
 			objv = h.obj + w * t

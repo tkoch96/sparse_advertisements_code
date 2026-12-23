@@ -552,6 +552,10 @@ class Sparse_Advertisement_Wrapper(Optimal_Adv_Wrapper):
 
 		### Idea: first adv is the base, rest are deltas from the base
 		### transmit the base and the deltas
+		if len(self.lb_args_queue) == 0:
+			# nothing queued (every failure scenario was skipped, e.g. no user is routed anywhere
+			# after an all-stranded objective): no jobs, no gradient contribution
+			return []
 		n_workers = min(self.get_n_workers(), len(self.lb_args_queue))
 
 		for i,(a,kwa) in enumerate(self.lb_args_queue):

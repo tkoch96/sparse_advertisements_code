@@ -1,3 +1,4 @@
+import os
 """Cross-module utilities.
 
 Catch-all for things used everywhere: file paths,
@@ -70,6 +71,10 @@ def pref_to_ip(pref):
 	return ".".join(pref.split(".")[0:3]) + ".1"
 
 def deployment_to_prefixes(deployment):
+	# SCULPTOR_N_PREFIXES: plan with exactly this many prefixes (on-Internet bring-up: PEERING allocated two)
+	_ov = os.environ.get('SCULPTOR_N_PREFIXES', '').strip()
+	if _ov:
+		return max(2, int(_ov))
 	if deployment['dpsize'] == 'small':
 		return 6
 	elif deployment['dpsize'] == 'actual_first_prototype':

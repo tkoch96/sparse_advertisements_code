@@ -128,7 +128,12 @@ def n_pops_from_dpsize(deployment_size):
 	if deployment_size in ACTUAL_DEPLOYMENT_SIZES:
 		return len(CONSIDERING_POPS_ACTUAL_DEPLOYMENT[deployment_size])
 	elif 'actual' in deployment_size:
-		return int(re.search('actual\-(.+)',deployment_size).group(1))
+		m = re.search(r'actual-(\d+)', deployment_size)
+		if m:
+			return int(m.group(1))
+		# a named deployment (actual-apnic, dryrun-actual-apnic): the site list is explicit
+		pops = [p for p in _os.environ.get("SCULPTOR_POPS", "").split(',') if p.strip()]
+		return len(pops) if pops else 3
 	elif deployment_size == 'small':
 		# Preserve original return value (2) even though small actually has
 		# 3 pops; downstream callers depend on this.

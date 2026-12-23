@@ -713,15 +713,17 @@ def solve_lp_assignment_with_site_cost_with_failure_catch(sas, routed_through_in
 	util_col = np.zeros((n_entries_util))
 
 	for i in range(n_popps): ## set the entire first column to -1 (Variable Y)
-		util_data[i] = -1 
+		# [onnet] each utilisation row is scaled by its capacity (volume - MLU*cap <= 0 instead of volume/cap - MLU <= 0):
+		# the same LP, but 1/cap reached 2e7 on measured-anycast capacities and HiGHS called a feasible LP infeasible
+		util_data[i] = -(1000000.0 if i == NO_PATH_INGRESS(sas) else caps[i])
 		util_row[i] = i
 		util_col[i] = 0
 
 	for i,(ug,poppi) in enumerate(available_paths):
 		if poppi == NO_PATH_INGRESS(sas):
-			util_data[n_popps+i] = 1 / 1000000.0 ## very high "capacity" for no path
+			util_data[n_popps+i] = 1.0 ## no-path row: scaled by its very high capacity (1e6)
 		else:
-			util_data[n_popps+i] = 1 / caps[poppi]
+			util_data[n_popps+i] = 1.0
 		util_row[n_popps+i] = poppi
 		util_col[n_popps+i] = 1 + i
 
@@ -1422,15 +1424,17 @@ def _solve_generic_lp_with_failure_catch_impl(sas, routed_through_ingress, obj, 
 	# vol_to_link_row = np.zeros((n_entries_util))
 	# vol_to_link_col = np.zeros((n_entries_util))
 	for i in range(n_popps): ## set the entire first column to -1
-		util_data[i] = -1 
+		# [onnet] each utilisation row is scaled by its capacity (volume - MLU*cap <= 0 instead of volume/cap - MLU <= 0):
+		# the same LP, but 1/cap reached 2e7 on measured-anycast capacities and HiGHS called a feasible LP infeasible
+		util_data[i] = -(1000000.0 if i == NO_PATH_INGRESS(sas) else caps[i])
 		util_row[i] = i
 		util_col[i] = 0
 
 	for i,(ug,poppi) in enumerate(available_paths):
 		if poppi == NO_PATH_INGRESS(sas):
-			util_data[n_popps+i] = 1 / 1000000.0 ## very high "capacity" for no path
+			util_data[n_popps+i] = 1.0 ## no-path row: scaled by its very high capacity (1e6)
 		else:
-			util_data[n_popps+i] = 1 / caps[poppi]
+			util_data[n_popps+i] = 1.0
 		util_row[n_popps+i] = poppi
 		util_col[n_popps+i] = 1 + i
 
@@ -1509,7 +1513,8 @@ def _solve_generic_lp_with_failure_catch_impl(sas, routed_through_ingress, obj, 
 			"without any row (first: {}); total volume {:.3g}; inputs kept in {}").format(model.status, n_paths, len(ugs),
 			_no_path_rows, len(_missing), _missing[:3], float(np.sum(sas.whole_deployment_ug_vols)), _dump)
 		print(_msg, flush=True)
-		raise RuntimeError(_msg)
+		# the advertisement is scored as all-stranded (bounded price) so training can continue; the dump above has the inputs
+		return _joint_unsolved_ret(sas)
 
 	## Distribution is the amount of volume (not percent) placed on each path
 	## a path is specified by a <user, popp>
@@ -1784,14 +1789,16 @@ def solve_lp_with_failure_catch(sas, adv, **kwargs):
 	util_row = np.zeros((n_entries_util))
 	util_col = np.zeros((n_entries_util))
 	for i in range(n_popps): ## set the entire first column to -1
-		util_data[i] = -1 
+		# [onnet] each utilisation row is scaled by its capacity (volume - MLU*cap <= 0 instead of volume/cap - MLU <= 0):
+		# the same LP, but 1/cap reached 2e7 on measured-anycast capacities and HiGHS called a feasible LP infeasible
+		util_data[i] = -(1000000.0 if i == NO_PATH_INGRESS(sas) else caps[i])
 		util_row[i] = i
 		util_col[i] = 0
 	for i,(ug,poppi) in enumerate(available_paths):
 		if poppi == NO_PATH_INGRESS(sas):
-			util_data[n_popps+i] = 1 / 1000000.0 ## very high "capacity" for no path
+			util_data[n_popps+i] = 1.0 ## no-path row: scaled by its very high capacity (1e6)
 		else:
-			util_data[n_popps+i] = 1 / caps[poppi]
+			util_data[n_popps+i] = 1.0
 		util_row[n_popps+i] = poppi
 		util_col[n_popps+i] = 1 + i
 	A_util = csr_matrix((util_data, (util_row, util_col)), shape=(n_popps, 1+n_paths))
@@ -1830,9 +1837,12 @@ def solve_lp_with_failure_catch(sas, adv, **kwargs):
 
 
 	if model.status != 2:
-		### infeasible problem, likely no route for some users
-		print("Infeasible problem, exiting")
-		exit(0)
+		### infeasible problem, likely no route for some users. [onnet] This used to exit(0): the whole
+		### run died with rc=0 and no traceback (seen on the APNIC 2-prefix dry run). Report and return
+		### unsolved; callers fall back (optimal_adv_wrapper.calculate_user_choice -> mode 'best').
+		_n_ug_nopath = sum(1 for ug in ugs if len(paths_by_ug.get(ug, [])) == 0) if isinstance(paths_by_ug, dict) else -1
+		print("Infeasible MLU fallback LP (status {}; {} paths, {} ugs, {} ugs without a path, volume {:.3g}, caps {:.3g})".format(
+			model.status, n_paths, len(ugs), _n_ug_nopath, float(np.sum(conservation_b)), float(np.sum(caps[:-1]))), flush=True)
 		return {
 			'solved': False,
 		}
