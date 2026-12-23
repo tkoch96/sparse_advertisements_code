@@ -25,7 +25,7 @@
 #
 # Environment: REALBIN_PINGER_SRC (binary to copy; default testbed/pinger/target/release/pinger, else ~/pinger/...),
 # REALBIN_PYTHON (interpreter for realbin.py; default: the command if it is a python, else python3),
-# PEERING_MEASUREMENTS_DIR (default: ../peering_measurements next to this repository).
+# PEERING_MEASUREMENTS_DIR (default: testbed/peering_measurements of this repository).
 set -eu
 if [ "${1:-}" != "--dir" ] || [ $# -lt 3 ]; then echo "usage: $0 --dir <state dir> <command> [args...]" >&2; exit 2; fi
 D=$(mkdir -p "$2" && cd "$2" && pwd); shift 2
@@ -34,8 +34,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 U=$(id -un); G=$(id -gn)
 PY="${REALBIN_PYTHON:-}"
 if [ -z "$PY" ]; then case "$(basename "$1")" in python*) PY="$1";; *) PY=python3;; esac; fi
-PMDIR="${PEERING_MEASUREMENTS_DIR:-$(cd "$REPO/.." && pwd)/peering_measurements}"
-REPO=$(cd "$(dirname "$0")/../.." && pwd)
+PMDIR="${PEERING_MEASUREMENTS_DIR:-$REPO/testbed/peering_measurements}"
 SRC="${REALBIN_PINGER_SRC:-$REPO/testbed/pinger/target/release/pinger}"
 [ -x "$SRC" ] || SRC=$HOME/pinger/target/release/pinger      # the VM's older build
 mkdir -p "$D/bin"
