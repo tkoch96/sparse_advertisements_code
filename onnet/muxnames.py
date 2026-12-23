@@ -6,6 +6,7 @@ goes into a client command, or a mux name comes back from client output, goes th
 deployment keeps its names and the testbed sees its own.
 """
 import glob
+import json
 import os
 
 SITE_TO_MUX = {'vtrnewyork': 'vtrnewjersey'}
@@ -16,11 +17,32 @@ MUX_TO_SITE = {m: s for s, m in SITE_TO_MUX.items()}
 SITES_ARE_MUXES_ENV = 'SCULPTOR_ONNET_SITES_ARE_MUXES'
 
 
+# A synthetic deployment (dpsize 'small': sites '0', '1', ...) has no PEERING mux of its own. The dry
+# run lends it real mux names, {site: mux} in this variable (set by onnet/dryrun/sandbox.py only).
+ALIASES_ENV = 'SCULPTOR_ONNET_SITE_ALIASES'
+_alias_cache = ('', {}, {})
+
+
+def _aliases():
+	global _alias_cache
+	raw = os.environ.get(ALIASES_ENV, '')
+	if raw != _alias_cache[0]:
+		fwd = json.loads(raw) if raw else {}
+		_alias_cache = (raw, fwd, {m: s for s, m in fwd.items()})
+	return _alias_cache[1], _alias_cache[2]
+
+
 def mux_of(site):
+	fwd, _ = _aliases()
+	if site in fwd:
+		return fwd[site]
 	return SITE_TO_MUX.get(site, site)
 
 
 def site_of(mux):
+	_, inv = _aliases()
+	if mux in inv:
+		return inv[mux]
 	if os.environ.get(SITES_ARE_MUXES_ENV) == '1':
 		return mux
 	return MUX_TO_SITE.get(mux, mux)
