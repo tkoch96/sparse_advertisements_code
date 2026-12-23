@@ -11,7 +11,7 @@ O=${7:-$HOME/onnet/runs/eq_${N}_L${L}}
 CSV=${PEERS_CSV:-$HOME/onnet/pm_state/data/vultr_peers_inferred.csv}
 rm -rf "$O"; mkdir -p "$O"; echo $$ > "$O/pid"
 LGJ=false; [ "$LG" = 1 ] && LGJ=true
-REAL='{"peers_csv": "'$CSV'", "max_communities": '$L', "large_allowed": '$LGJ', "encoding": "auto"}'
+REAL='{"peers_csv": "'$CSV'", "max_communities": '$L', "large_allowed": '$LGJ', "encoding": "auto", "intent": "'${INTENT:-care}'", "ixp": "'${IXP_MODE:-use}'"}'
 OV='{"probing": {"pinger_rounds": '$PR'}}'
 for b in emulator shim dryrun; do
   echo "$(date -u +%H:%M:%S) $b" >> "$O/status"
