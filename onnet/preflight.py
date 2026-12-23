@@ -232,6 +232,8 @@ def run(cfg, skip=()):
 	_check(rows, 'RIPE Atlas quotas fit one round; cost of a full run', c_atlas_quota)
 
 	def c_snapshot():
+		if _pinger_only:
+			return True, 'skipped: probing.pinger_only (no Atlas probes)'
 		fn = cfg['deployment']['probe_snapshot']
 		if not fn or not os.path.exists(fn):
 			return False, 'deployment.probe_snapshot {!r} not found'.format(fn)
