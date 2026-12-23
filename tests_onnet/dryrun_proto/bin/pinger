@@ -1,2 +1,0 @@
-#!/bin/sh
-exec "$DRYRUN_PY" -B "$DRYRUN_HOME/fake_tools.py" pinger "$@"
