@@ -1,0 +1,153 @@
+{
+  "title": "PrefixAnnouncement",
+  "type": "object",
+  "minProperties": 1,
+  "propertyNames": {
+    "$ref": "#/definitions/prefix"
+  },
+  "additionalProperties": {
+    "$ref": "#/definitions/prefixAnnouncement"
+  },
+  "definitions": {
+    "prefix": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F.:]+/[0-9]+$"
+    },
+    "ASN": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "community": {
+      "type": "array",
+      "minimum": 2,
+      "maximum": 3,
+      "items": {
+        "type": "number"
+      }
+    },
+    "peeringASN": {
+      "$ref": "#/definitions/ASN",
+      "enum": [
+        47065,
+        33207,
+        61574,
+        61575,
+        61576,
+        263842,
+        263843,
+        263844
+      ]
+    },
+    "peeringMux": {
+      "type": "string",
+      "enum": [
+        "all",
+        "amsterdam01",
+        "cfuseast1",
+        "clemson01",
+        "grnet01",
+        "isi01",
+        "neu01",
+        "saopaulo01",
+        "seattle01",
+        "ufmg01",
+        "utah01",
+        "uw01",
+        "wisc01",
+        "vtramsterdam",
+        "vtratlanta",
+        "vtrbangalore",
+        "vtrchicago",
+        "vtrdallas",
+        "vtrdelhi",
+        "vtrfrankfurt",
+        "vtrhonolulu",
+        "vtrjohannesburg",
+        "vtrlondon",
+        "vtrlosangelas",
+        "vtrmadrid",
+        "vtrmanchester",
+        "vtrmelbourne",
+        "vtrmexico",
+        "vtrmiami",
+        "vtrmumbai",
+        "vtrnewjersey",
+        "vtrosaka",
+        "vtrparis",
+        "vtrsantiago",
+        "vtrsaopaulo",
+        "vtrseattle",
+        "vtrseoul",
+        "vtrsilicon",
+        "vtrsingapore",
+        "vtrstockholm",
+        "vtrsydney",
+        "vtrtelaviv",
+        "vtrtokyo",
+        "vtrtoronto",
+        "vtrwarsaw"
+      ]
+    },
+    "announcement": {
+      "type": "object",
+      "properties": {
+        "muxes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/peeringMux"
+          }
+        },
+        "peers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "number"
+          }
+        },
+        "communities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/community"
+          }
+        },
+        "prepend": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/definitions/ASN"
+          }
+        },
+        "origin": {
+          "$ref": "#/definitions/peeringASN"
+        }
+      },
+      "required": [
+        "muxes"
+      ]
+    },
+    "prefixAnnouncement": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "withdraw": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/peeringMux"
+          }
+        },
+        "announce": {
+          "type": "array",
+          "minItems": 0,
+          "items": {
+            "$ref": "#/definitions/announcement"
+          }
+        }
+      }
+    }
+  }
+}

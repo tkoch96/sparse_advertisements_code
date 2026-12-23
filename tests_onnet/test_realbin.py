@@ -115,7 +115,7 @@ def _realbin(out, args, pinger=None, timeout=1500):
 	env.pop('REALBIN_PINGER_SRC', None)
 	if pinger:
 		env['REALBIN_PINGER_SRC'] = pinger
-	if not os.access(env.get('REALBIN_PINGER_SRC') or os.path.expanduser('~/pinger/target/release/pinger'), os.X_OK):
+	if not any(os.access(p, os.X_OK) for p in ([env['REALBIN_PINGER_SRC']] if env.get('REALBIN_PINGER_SRC') else [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'testbed', 'pinger', 'target', 'release', 'pinger'), os.path.expanduser('~/pinger/target/release/pinger')])):
 		pytest.skip('no pinger binary')
 	state = os.path.join(out, 'ns')
 	r = subprocess.run([ns, '--dir', state, sys.executable, '-W', 'ignore', os.path.join(ROOT, 'tests_onnet', 'dryrun_realbin.py'), '--out', out] + args,

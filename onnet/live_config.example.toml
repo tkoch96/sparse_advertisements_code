@@ -6,11 +6,11 @@
 # Check it with:  python -m onnet config   and   python -m onnet preflight
 
 [paths]
-peering_measurements    = "~/onnet/peering_measurements"     # git checkout (branch onnet-dryrun)
-resilient_advertisement = "~/onnet/Resilient_Advertisement"  # git checkout (branch onnet-dryrun)
+peering_measurements    = "testbed/peering_measurements"     # relative paths are relative to the repository root
+resilient_advertisement = "testbed/Resilient_Advertisement"
 state_dir               = "~/onnet/pm_state"                  # data/ cache/ tmp/ of peering_measurements; not in git
-peering_client          = "~/peering_measurements/client"     # PEERING client checkout: peering, certs/, prefixes.txt
-pinger_bin              = "~/pinger/target/release/pinger"
+peering_client          = "testbed/peering_client"            # PEERING client: peering, certs/ (not in git), prefixes.txt
+pinger_bin              = "testbed/pinger/target/release/pinger"   # cargo build --release in testbed/pinger
 
 [peering]
 client_cert = "certs/client.crt"       # relative to peering_client

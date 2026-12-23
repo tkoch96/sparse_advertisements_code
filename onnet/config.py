@@ -58,6 +58,13 @@ def config_path():
 	return DEFAULT if os.path.exists(DEFAULT) else EXAMPLE
 
 
+def _repo_path(p):
+	"""A configured path: '~' expanded; a relative path is relative to the repository root (so the
+	defaults point into testbed/ wherever the command is started from)."""
+	p = os.path.expanduser(p)
+	return os.path.abspath(p if os.path.isabs(p) else os.path.join(REPO, p))
+
+
 def load(fn=None):
 	"""-> config dict (defaults filled in), with '_file' = where it came from."""
 	fn = fn or config_path()
@@ -76,9 +83,9 @@ def load(fn=None):
 		raise ValueError("unknown key(s) in {}: {} (see onnet/live_config.example.toml)".format(fn, sorted(unknown)))
 	for k in ('peering_measurements', 'resilient_advertisement', 'state_dir', 'peering_client', 'pinger_bin'):
 		if cfg['paths'][k]:
-			cfg['paths'][k] = os.path.abspath(os.path.expanduser(cfg['paths'][k]))
+			cfg['paths'][k] = _repo_path(cfg['paths'][k])
 	if cfg['deployment']['probe_snapshot']:
-		cfg['deployment']['probe_snapshot'] = os.path.abspath(os.path.expanduser(cfg['deployment']['probe_snapshot']))
+		cfg['deployment']['probe_snapshot'] = _repo_path(cfg['deployment']['probe_snapshot'])
 	cfg['_file'] = os.path.abspath(fn)
 	return cfg
 

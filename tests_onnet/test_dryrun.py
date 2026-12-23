@@ -70,7 +70,7 @@ def test_fake_client_prints_usage_and_would_exit_0_on_unknown_options():
 
 
 def test_fake_client_matches_the_text_of_the_real_client():
-	fn = os.path.expanduser(os.environ.get('PEERING_REAL_CLIENT_SCRIPT', '~/sparse_advertisements_code/peering_measurements/client/scripts/peering-prefix'))
+	fn = os.path.expanduser(os.environ.get('PEERING_REAL_CLIENT_SCRIPT', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'testbed', 'peering_client', 'scripts', 'peering-prefix')))
 	if not os.path.exists(fn):
 		pytest.skip('real client script not on this machine')
 	src = open(fn).read()

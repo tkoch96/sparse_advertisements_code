@@ -23,7 +23,7 @@
 #     namespace is checked: every device is `lo` or a tap, and the route to 8.8.8.8 is absent or points
 #     at a tap. Every check is appended to <state dir>/ns_assert.log.
 #
-# Environment: REALBIN_PINGER_SRC (binary to copy; default ~/pinger/target/release/pinger),
+# Environment: REALBIN_PINGER_SRC (binary to copy; default testbed/pinger/target/release/pinger, else ~/pinger/...),
 # REALBIN_PYTHON (interpreter for realbin.py; default: the command if it is a python, else python3),
 # PEERING_MEASUREMENTS_DIR (default: ../peering_measurements next to this repository).
 set -eu
@@ -35,12 +35,14 @@ U=$(id -un); G=$(id -gn)
 PY="${REALBIN_PYTHON:-}"
 if [ -z "$PY" ]; then case "$(basename "$1")" in python*) PY="$1";; *) PY=python3;; esac; fi
 PMDIR="${PEERING_MEASUREMENTS_DIR:-$(cd "$REPO/.." && pwd)/peering_measurements}"
-SRC="${REALBIN_PINGER_SRC:-$HOME/pinger/target/release/pinger}"
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+SRC="${REALBIN_PINGER_SRC:-$REPO/testbed/pinger/target/release/pinger}"
+[ -x "$SRC" ] || SRC=$HOME/pinger/target/release/pinger      # the VM's older build
 mkdir -p "$D/bin"
 # a COPY of the pinger binary (the original directory is hidden inside the namespace). Not executed here.
 cp -f "$SRC" "$D/bin/pinger"; chmod 755 "$D/bin/pinger"
 rm -f "$D/ns_assert.log" "$D/leftover.txt" "$D/final_net.txt" "$D/rootd.sock"
-HIDE="${SCULPTOR_DRYRUN_HIDE:-}:$HOME/peering_measurements/client/peering:$HOME/peering_measurements/client/scripts:$HOME/sparse_advertisements_code/peering_measurements/client/peering:$HOME/sparse_advertisements_code/peering_measurements/client/scripts:$HOME/pinger/target"
+HIDE="${SCULPTOR_DRYRUN_HIDE:-}:$REPO/testbed/peering_client/peering:$REPO/testbed/peering_client/scripts:$REPO/testbed/pinger/target:$HOME/peering_measurements/client/peering:$HOME/peering_measurements/client/scripts:$HOME/sparse_advertisements_code/peering_measurements/client/peering:$HOME/sparse_advertisements_code/peering_measurements/client/scripts:$HOME/pinger/target"
 LOCAL_ADDRS=$(getent hosts "$(hostname)" | cut -d" " -f1 | grep -E "^[0-9.]+$" | grep -v "^127" | sort -u | tr "\n" " ")
 export SCULPTOR_DRYRUN_LOCAL_ADDRS="$LOCAL_ADDRS"
 export SCULPTOR_REALBIN_DIR="$D"

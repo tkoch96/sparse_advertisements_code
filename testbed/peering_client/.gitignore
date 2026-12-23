@@ -1,0 +1,15 @@
+prefixes.txt
+prefixes6.txt
+container.txt
+var
+configs/bird/prefix-filters
+configs/bird/route-announcements
+configs/bird6/prefix-filters
+configs/bird6/route-announcements
+utils/prefix-propagation/*.out
+utils/prefix-propagation/*.log
+
+# never in git: credentials and runtime state of a live client
+certs/client.crt
+certs/client.key
+certs/*.pem

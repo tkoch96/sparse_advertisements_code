@@ -12,7 +12,8 @@
 set -eu
 if [ $# -lt 1 ]; then echo "usage: $0 <command> [args...]" >&2; exit 2; fi
 U=$(id -un); G=$(id -gn)
-HIDE="${SCULPTOR_DRYRUN_HIDE:-}:$HOME/peering_measurements/client/peering:$HOME/peering_measurements/client/scripts:$HOME/sparse_advertisements_code/peering_measurements/client/peering:$HOME/sparse_advertisements_code/peering_measurements/client/scripts:$HOME/pinger/target"
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+HIDE="${SCULPTOR_DRYRUN_HIDE:-}:$REPO/testbed/peering_client/peering:$REPO/testbed/peering_client/scripts:$REPO/testbed/pinger/target:$HOME/peering_measurements/client/peering:$HOME/peering_measurements/client/scripts:$HOME/sparse_advertisements_code/peering_measurements/client/peering:$HOME/sparse_advertisements_code/peering_measurements/client/scripts:$HOME/pinger/target"
 LOCAL_ADDRS=$(getent hosts "$(hostname)" | cut -d" " -f1 | grep -E "^[0-9.]+$" | grep -v "^127" | sort -u | tr "\n" " ")
 export SCULPTOR_DRYRUN_LOCAL_ADDRS="$LOCAL_ADDRS"
 ENVFILE=$(mktemp)

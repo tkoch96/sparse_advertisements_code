@@ -1,0 +1,206 @@
+{
+  "title": "Experiment schema",
+  "type": "object",
+  "minProperties": 1,
+  "additionalProperties": false,
+  "required": [
+    "description",
+    "email",
+    "rounds"
+  ],
+  "properties": {
+    "rounds": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/prefixAnnouncement"
+      }
+    },
+    "description": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    }
+  },
+  "definitions": {
+    "prefix": {
+      "type": "string",
+      "pattern": "^[0-9.]+/[0-9]+$|[ABCD]"
+    },
+    "ASN": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "allocatedPrefix": {
+      "$ref": "#/definitions/prefix",
+      "enum": [
+        "184.164.224.0/24",
+        "184.164.225.0/24",
+        "184.164.226.0/24",
+        "184.164.227.0/24",
+        "184.164.228.0/24",
+        "184.164.229.0/24",
+        "184.164.230.0/24",
+        "184.164.231.0/24",
+        "184.164.232.0/24",
+        "184.164.233.0/24",
+        "184.164.234.0/24",
+        "184.164.235.0/24",
+        "184.164.236.0/24",
+        "184.164.237.0/24",
+        "184.164.238.0/24",
+        "184.164.239.0/24",
+        "184.164.240.0/24",
+        "184.164.241.0/24",
+        "184.164.242.0/24",
+        "184.164.243.0/24",
+        "184.164.244.0/24",
+        "184.164.245.0/24",
+        "184.164.246.0/24",
+        "184.164.247.0/24",
+        "184.164.248.0/24",
+        "184.164.249.0/24",
+        "184.164.250.0/24",
+        "184.164.251.0/24",
+        "184.164.252.0/24",
+        "184.164.253.0/24",
+        "184.164.254.0/24",
+        "204.9.168.0/24",
+        "204.9.169.0/24",
+        "204.9.170.0/24",
+        "204.9.171.0/24",
+        "138.185.228.0/24",
+        "138.185.229.0/24",
+        "138.185.230.0/24",
+        "138.185.231.0/24"
+      ]
+    },
+    "peeringASN": {
+      "$ref": "#/definitions/ASN",
+      "enum": [
+        47065,
+        33207,
+        61574,
+        61575,
+        61576,
+        263842,
+        263843,
+        263844
+      ]
+    },
+    "peeringMux": {
+      "type": "string",
+      "enum": [
+        "all",
+        "amsterdam01",
+        "cfuseast1",
+        "clemson01",
+        "grnet01",
+        "isi01",
+        "neu01",
+        "saopaulo01",
+        "seattle01",
+        "ufmg01",
+        "utah01",
+        "uw01",
+        "wisc01",
+        "vtramsterdam",
+        "vtratlanta",
+        "vtrbangalore",
+        "vtrchicago",
+        "vtrdallas",
+        "vtrdelhi",
+        "vtrfrankfurt",
+        "vtrhonolulu",
+        "vtrjohannesburg",
+        "vtrlondon",
+        "vtrlosangelas",
+        "vtrmadrid",
+        "vtrmanchester",
+        "vtrmelbourne",
+        "vtrmexico",
+        "vtrmiami",
+        "vtrmumbai",
+        "vtrnewjersey",
+        "vtrosaka",
+        "vtrparis",
+        "vtrsantiago",
+        "vtrsaopaulo",
+        "vtrseattle",
+        "vtrseoul",
+        "vtrsilicon",
+        "vtrsingapore",
+        "vtrstockholm",
+        "vtrsydney",
+        "vtrtelaviv",
+        "vtrtokyo",
+        "vtrtoronto",
+        "vtrwarsaw"
+      ]
+    },
+    "announcement": {
+      "type": "object",
+      "required": [
+        "muxes"
+      ],
+      "properties": {
+        "muxes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/peeringMux"
+          }
+        },
+        "peers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "number"
+          }
+        },
+        "prepend": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/definitions/ASN"
+          }
+        },
+        "origin": {
+          "$ref": "#/definitions/peeringASN"
+        }
+      }
+    },
+    "prefixAnnouncement": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/definitions/allocatedPrefix"
+      },
+      "patternProperties": {
+        "^": {
+          "properties": {
+            "withdraw": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/peeringMux"
+              }
+            },
+            "announce": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/announcement"
+              }
+            }
+          },
+          "minProperties": 1
+        }
+      }
+    }
+  }
+}

@@ -39,7 +39,7 @@ else
   PB=$HOME/onnet/runs/realbin_pinger_payload/target/release/pinger
   [ -z "${REALBIN_PINGER_SRC:-}" ] && [ -x "$PB" ] && export REALBIN_PINGER_SRC=$PB
   step "fault drills"                        'DRILLS_RESULT'       $ISO $PY -W ignore tests_onnet/dryrun_drills.py --out $O/drills
-  if [ -x "$HOME/pinger/target/release/pinger" ] || [ -n "${REALBIN_PINGER_SRC:-}" ]; then
+  if [ -x testbed/pinger/target/release/pinger ] || [ -x "$HOME/pinger/target/release/pinger" ] || [ -n "${REALBIN_PINGER_SRC:-}" ]; then
     step "real binaries on loopback"         '"reply_site_wrong": 0, "rtt_measured": [1-9]'      onnet/dryrun/realbin_ns.sh --dir $O/realbin/ns $PY -W ignore tests_onnet/dryrun_realbin.py --out $O/realbin --n-sites 3 --max-ugs 100 --n-adv 3 --pinger-rounds 3 --rate 200
   else skip "real binaries on loopback" "no pinger binary"; fi
   step "emulator = shim = dry run, 3 sites"  '"same_final_advertisement": true' bash -c "tests_onnet/run_equivalence.sh 3 12 0 5 20 0 $O/eq3 && cat $O/eq3/compare.txt && grep -q '\"catchment_rows_different\": 0' $O/eq3/compare.txt"

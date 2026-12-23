@@ -1,0 +1,70 @@
+diff -u -r src.orig/main.rs src/main.rs
+--- src.orig/main.rs	2026-12-15 20:50:54.768525484 +0000
++++ src/main.rs	2026-12-15 20:50:54.779525137 +0000
+@@ -31,6 +31,7 @@
+     let mut rate = 0;
+     let mut identifier = 1337;
+     let mut sequence_number = 1;
++    let mut payload = "".to_string();
+     {
+         let mut ap = ArgumentParser::new();
+         ap.set_description("Performs pings to IP-addresses received from STDIN");
+@@ -48,6 +49,10 @@
+             .add_option(&["-n", "--sequence-number"],
+                         Store,
+                         "Sequence number to use in Echo Request");
++        ap.refer(&mut payload)
++            .add_option(&["-p", "--payload"],
++                        Store,
++                        "Text appended to every Echo Request as payload (e.g. a URL that describes the measurement)");
+         ap.parse_args_or_exit();
+     }
+ 
+@@ -66,8 +71,12 @@
+     let mut handle = stdin.lock();
+ 
+     // Create new ICMP-header (IPv4 and IPv6)
+-    let icmp4header = net::ICMP4Header::echo_request(identifier, sequence_number).to_byte_array();
+-    let icmp6header = net::ICMP6Header::echo_request(identifier, sequence_number).to_byte_array();
++    if payload.len() > 1024 {
++        eprintln!("payload longer than 1024 bytes");
++        std::process::exit(2);
++    }
++    let icmp4header = net::echo_request_bytes(8, identifier, sequence_number, payload.as_bytes());
++    let icmp6header = net::echo_request_bytes(128, identifier, sequence_number, payload.as_bytes());
+ 
+     // Initialize TokenBucketFilter for rate-limiting
+     let mut tbf = tbf::TokenBucketFilter::new(rate);
+diff -u -r src.orig/net/mod.rs src/net/mod.rs
+--- src.orig/net/mod.rs	2026-12-15 20:50:54.768525484 +0000
++++ src/net/mod.rs	2026-12-15 20:50:54.779525137 +0000
+@@ -143,6 +143,29 @@
+     }
+ }
+ 
++/// Echo Request of `icmp_type` (8 = ICMPv4, 128 = ICMPv6) followed by `payload`. The checksum
++/// covers header and payload (the kernel recomputes it for ICMPv6).
++pub fn echo_request_bytes(icmp_type: u8, identifier: u16, sequence_number: u16, payload: &[u8]) -> Vec<u8> {
++    let mut b: Vec<u8> = vec![icmp_type, 0, 0, 0,
++                              (identifier >> 8) as u8, (identifier & 0xFF) as u8,
++                              (sequence_number >> 8) as u8, (sequence_number & 0xFF) as u8];
++    b.extend_from_slice(payload);
++    let mut sum: u32 = 0;
++    let mut i = 0;
++    while i < b.len() {
++        let lo = if i + 1 < b.len() { b[i + 1] as u32 } else { 0 };
++        sum += ((b[i] as u32) << 8) | lo;
++        i += 2;
++    }
++    while (sum >> 16) != 0 {
++        sum = (sum & 0xFFFF) + (sum >> 16);
++    }
++    let c = !(sum as u16);
++    b[2] = (c >> 8) as u8;
++    b[3] = (c & 0xFF) as u8;
++    b
++}
++
+ pub fn new_icmpv4_socket() -> Result<i32> {
+     let handle = unsafe { socket(AF_INET, SOCK_RAW, IPPROTO_ICMP) };
+     if handle == -1 {
