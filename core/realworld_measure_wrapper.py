@@ -1612,7 +1612,12 @@ class RIPE_Atlas_Utilities:
 			pingable_targets = {}
 			pingable_24s = {}
 			import tqdm
-			for row in tqdm.tqdm(open(os.path.join("..", "peering_measurements", "data", "addresses_that_respond_to_ping.csv"),'r'), 
+			# the 2024 layout had peering_measurements checked out next to this repository; it is now
+			# testbed/peering_measurements, whose data lives in the configured state directory
+			_ping_fns = [os.path.join(d, "addresses_that_respond_to_ping.csv") for d in (os.environ.get('PEERING_MEASUREMENTS_DATA_DIR'),
+				os.path.join("..", "peering_measurements", "data")) if d]
+			_ping_fn = next((f for f in _ping_fns if os.path.exists(f)), _ping_fns[-1])
+			for row in tqdm.tqdm(open(_ping_fn,'r'), 
 				desc="Reading pingable addresses..."):
 				addr,responds = row.strip().split(',')
 				if responds == '0': continue
