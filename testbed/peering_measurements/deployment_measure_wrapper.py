@@ -328,10 +328,6 @@ class Deployment_Measure_Wrapper():
 		# the preflight row "muxes reachable" checks that the address answers.
 		if 'vtrnewyork' in self.vpn_ips:
 			self.vpn_ips.setdefault('vtrnewjersey', self.vpn_ips['vtrnewyork'])
-		# [onnet] a synthetic deployment's sites borrow real mux names in the dry run (onnet/muxnames.py
-		# SCULPTOR_ONNET_SITE_ALIASES); give each such site its mux's VPN address. A no-op otherwise.
-		for _m in list(self.vpn_ips):
-			self.vpn_ips.setdefault(site_of(_m), self.vpn_ips[_m])
 		self.pops_list = list(self.vpn_ips)
 
 		self.include_pops = kwargs.get('include_pops', self.pops)

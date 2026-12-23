@@ -129,16 +129,7 @@ def build(sandbox, world_dir, base_cfg=None, overrides=None):
 	# ---- fake client checkout
 	shutil.copy(os.path.join(FIXTURES, 'mux2dev.txt'), os.path.join(sandbox, 'client', 'var', 'mux2dev.txt'))
 	muxes = [r.split()[0] for r in open(os.path.join(FIXTURES, 'mux2dev.txt')) if r.strip()]
-	from onnet import muxnames as _mn
 	from onnet.muxnames import mux_of
-	sites = sorted(set(p[0] for p in fw.popps))
-	if sites and not (set(mux_of(s) for s in sites) & set(muxes)):
-		# a synthetic deployment (dpsize 'small': sites '0', '1', ...): lend each site a real Vultr mux name,
-		# so the real peering_measurements code, which only knows PEERING's muxes, can address it
-		vtr = sorted(m for m in muxes if m.startswith('vtr'))
-		if len(vtr) < len(sites):
-			raise RuntimeError("synthetic deployment has {} sites, only {} Vultr muxes to lend".format(len(sites), len(vtr)))
-		os.environ[_mn.ALIASES_ENV] = json.dumps(dict(zip(sites, vtr)))
 	missing = sorted(set(mux_of(p[0]) for p in fw.popps) - set(muxes))
 	if missing:
 		raise RuntimeError("the world has sites the PEERING client does not know (mux2dev.txt): {}".format(missing))

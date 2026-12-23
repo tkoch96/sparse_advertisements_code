@@ -32,9 +32,7 @@ invocation to <sandbox>/journal.jsonl.
 # as standalone scripts outside the package)
 _SITE_TO_MUX = {'vtrnewyork': 'vtrnewjersey'}
 def _mux_of(site):
-	import json as _json, os as _os
-	_al = _json.loads(_os.environ.get('SCULPTOR_ONNET_SITE_ALIASES') or '{}')   # synthetic sites (onnet/muxnames.py)
-	return _al.get(site) or _SITE_TO_MUX.get(site, site)
+	return _SITE_TO_MUX.get(site, site)
 
 import os, sys, json, time, re, signal, hashlib, fcntl, glob, socket
 

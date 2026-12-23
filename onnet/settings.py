@@ -85,8 +85,6 @@ _S = [
 		"Directory holding the 2024 run directories (onnet/prototype.py)."),
 	Setting('SCULPTOR_ONNET_SITES_ARE_MUXES', '0', 'rounds',
 		"1: deployment site names are already PEERING mux names (no onnet/muxnames.py translation)."),
-	Setting('SCULPTOR_ONNET_SITE_ALIASES', None, 'dryrun',
-		"Set by the dry run for a synthetic deployment (dpsize 'small'): JSON {site: Vultr mux name lent to it}."),
 	Setting('SCULPTOR_ONNET_CAPACITY_FIGS', '0', 'rounds',
 		"1: draw the two link-capacity PDFs on every ground-truth call (off: drawn once)."),
 	Setting('SCULPTOR_ONNET_WORKER_GUARD', '0', 'rounds',
