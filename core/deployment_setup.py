@@ -18,7 +18,7 @@ groups), `ug_perfs` (per-UG latency to each popp), `ug_to_vol` (per-UG
 traffic volume), `link_capacities`, `ingress_priorities` (BGP rank order
 per UG), `n_prefixes`, `dpsize`, and various derived caches.
 
-Env-var hooks (used by experiments/painter_hypothesis_sweep.py):
+Env-var hooks (used by the PAINTER hypothesis sweep, experiments/painter_hypothesis_sweep.py until 2026-12-23):
   - `SCULPTOR_SCALE_FACTOR`  override the link-capacity headroom factor
   - `SCULPTOR_VOL_SPREAD`    log-uniform per-UG volume spread
 """

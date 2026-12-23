@@ -22,7 +22,7 @@ paper_table, and any stage may instead declare its own 'cmd' template
 (list of argv tokens; '{py}' expands to the right interpreter) -- new
 stages need zero code here.
 
-grab_paper_artifacts.py remains as a thin back-compat shim.
+(grab_paper_artifacts.py, the old back-compat shim, was removed 2026-12-23: use `grab`.)
 """
 import argparse
 import json

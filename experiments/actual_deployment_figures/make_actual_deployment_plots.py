@@ -16,6 +16,93 @@ from paper_plotting_functions import *
 def apply_con_latency(lat,con):
 	return (1-con) * lat + con * NO_ROUTE_LATENCY
 
+
+def failure_metric_arr(metrics, k, solution, sim_inds, interesting_latency_suboptimalities, flip=False):
+	"""Volume-weighted latency differences of SOLUTION under the failure scenarios of metrics[k], with
+	the latency-threshold statistics per simulation. flip=True returns perf1-perf2 (the paper figure's
+	sign convention) instead of perf2-perf1. Used by the hotnets, ppt and paper plots."""
+	SIM_INDS_TO_PLOT = sim_inds
+	ret = []
+	avg_ret = []
+	mind,maxd = np.inf,-1*np.inf
+	all_vol = 0
+	actually_all_vol = 0
+	vol_congested = 0
+	vol_best_case_congested = 0
+	## storing latency threshold statistics
+	threshold_stats = {i:{} for i in SIM_INDS_TO_PLOT}
+
+	for ri in SIM_INDS_TO_PLOT:
+		these_metrics = metrics[k][ri][solution]
+		ugs={}
+
+		summaries_by_element = {}
+		this_diffs,this_vols = [],[]
+		this_sim_total_volume_congested = 0
+		this_sim_total_volume = 0
+		for fields in these_metrics:
+			if len(fields) == 6:
+				diff,vol,ug,element,perf1,perf2 = fields
+			else:
+				diff,vol,ug,element,perf1,perf2,_ = fields
+			ugs[ug] = None
+			actually_all_vol += vol
+			if perf1 == NO_ROUTE_LATENCY: ## the best-case scenario is congested
+				vol_best_case_congested += vol
+				perf2 = perf1
+			else:
+				this_sim_total_volume += vol
+				if perf2 != NO_ROUTE_LATENCY and perf1 != NO_ROUTE_LATENCY:
+					avg_ret.append((perf1-perf2,vol))
+					this_diffs.append(perf1-perf2)
+					this_vols.append(vol)
+				if perf2 == NO_ROUTE_LATENCY:
+					vol_congested += vol
+					this_sim_total_volume_congested += vol
+					perf2=perf2*100
+				all_vol += vol
+				if diff > maxd:
+					maxd=diff
+				if diff < mind:
+					mind=diff
+			ret.append(((perf1-perf2) if flip else -1 * (perf1-perf2), vol))
+
+		### Store the fraction of users that DONT satisfy a latency objective
+		this_sim_fraction_volume_congested = this_sim_total_volume_congested / (this_sim_total_volume + .0000001)
+		try:
+			this_x,this_cdf_x = get_cdf_xy(list(zip(this_diffs,this_vols)), weighted=True)
+			for lat_threshold in interesting_latency_suboptimalities:
+				xi = np.argmin(np.abs(this_x - (lat_threshold if flip else -1*lat_threshold)))
+				threshold_stats[ri][lat_threshold] = (1-this_sim_fraction_volume_congested) * this_cdf_x[xi] + this_sim_fraction_volume_congested
+		except IndexError: # no good data
+			for lat_threshold in interesting_latency_suboptimalities:
+				threshold_stats[ri][lat_threshold] = this_sim_fraction_volume_congested ## all users are within the latency
+
+		
+
+
+	x=np.linspace(mind,maxd,num=200)
+	if vol_congested > 0 and flip:
+		x[0] = -1*100*NO_ROUTE_LATENCY
+	elif vol_congested > 0:
+		x[-1] = 100*NO_ROUTE_LATENCY
+
+	try:
+		avg_latency_difference = np.average([el[0] for el in avg_ret], weights=[el[1] for el in avg_ret])
+	except ZeroDivisionError:
+		print("Problem doing {} {}".format(k,solution))
+		avg_latency_difference = NO_ROUTE_LATENCY
+	print("Average latency difference {},{}: {}".format(solution, k, avg_latency_difference))
+	print("{} pct. volume congested".format(round(100 * vol_congested / (actually_all_vol + .00001), 2)))
+	print("{} pct. optimally congested, all volume: {}".format(round(100 * vol_best_case_congested / (actually_all_vol+.00001), 2), actually_all_vol))
+
+	return ret, x, {
+		'avg_latency_difference': avg_latency_difference, 
+		'frac_vol_congested': vol_congested / (all_vol+.0000001), 
+		'frac_vol_bestcase_congested': vol_best_case_congested / (actually_all_vol+.0000001),
+	}, threshold_stats
+
+
 def make_hotnets_plots(cache_fn):
 	### for thesis defense
 	metrics = pickle.load(open(cache_fn, 'rb'))
@@ -44,84 +131,7 @@ def make_hotnets_plots(cache_fn):
 	metrics['stats_diurnal'] = {solution: {i:{} for i in SIM_INDS_TO_PLOT} for solution in soln_types}
 
 	def get_failure_metric_arr(k, solution, verb=False):
-		ret = []
-		avg_ret = []
-		mind,maxd = np.inf,-1*np.inf
-		all_vol = 0
-		actually_all_vol = 0
-		vol_congested = 0
-		vol_best_case_congested = 0
-		## storing latency threshold statistics
-		threshold_stats = {i:{} for i in SIM_INDS_TO_PLOT}
-
-		for ri in SIM_INDS_TO_PLOT:
-			these_metrics = metrics[k][ri][solution]
-			ugs={}
-
-			summaries_by_element = {}
-			this_diffs,this_vols = [],[]
-			this_sim_total_volume_congested = 0
-			this_sim_total_volume = 0
-			for fields in these_metrics:
-				if len(fields) == 6:
-					diff,vol,ug,element,perf1,perf2 = fields
-				else:
-					diff,vol,ug,element,perf1,perf2,_ = fields
-				ugs[ug] = None
-				actually_all_vol += vol
-				if perf1 == NO_ROUTE_LATENCY: ## the best-case scenario is congested
-					vol_best_case_congested += vol
-					perf2 = perf1
-				else:
-					this_sim_total_volume += vol
-					if perf2 != NO_ROUTE_LATENCY and perf1 != NO_ROUTE_LATENCY:
-						avg_ret.append((perf1-perf2,vol))
-						this_diffs.append(perf1-perf2)
-						this_vols.append(vol)
-					if perf2 == NO_ROUTE_LATENCY:
-						vol_congested += vol
-						this_sim_total_volume_congested += vol
-						perf2=perf2*100
-					all_vol += vol
-					if diff > maxd:
-						maxd=diff
-					if diff < mind:
-						mind=diff
-				ret.append((-1 * (perf1-perf2), vol))
-
-			### Store the fraction of users that DONT satisfy a latency objective
-			this_sim_fraction_volume_congested = this_sim_total_volume_congested / (this_sim_total_volume + .0000001)
-			try:
-				this_x,this_cdf_x = get_cdf_xy(list(zip(this_diffs,this_vols)), weighted=True)
-				for lat_threshold in interesting_latency_suboptimalities:
-					xi = np.argmin(np.abs(this_x- (-1*lat_threshold)))
-					threshold_stats[ri][lat_threshold] = (1-this_sim_fraction_volume_congested) * this_cdf_x[xi] + this_sim_fraction_volume_congested
-			except IndexError: # no good data
-				for lat_threshold in interesting_latency_suboptimalities:
-					threshold_stats[ri][lat_threshold] = this_sim_fraction_volume_congested ## all users are within the latency
-
-			
-
-
-		x=np.linspace(mind,maxd,num=200)
-		if vol_congested > 0:
-			x[-1] = 100*NO_ROUTE_LATENCY
-
-		try:
-			avg_latency_difference = np.average([el[0] for el in avg_ret], weights=[el[1] for el in avg_ret])
-		except ZeroDivisionError:
-			print("Problem doing {} {}".format(k,solution))
-			avg_latency_difference = NO_ROUTE_LATENCY
-		print("Average latency difference {},{}: {}".format(solution, k, avg_latency_difference))
-		print("{} pct. volume congested".format(round(100 * vol_congested / (actually_all_vol + .00001), 2)))
-		print("{} pct. optimally congested, all volume: {}".format(round(100 * vol_best_case_congested / (actually_all_vol+.00001), 2), actually_all_vol))
-
-		return ret, x, {
-			'avg_latency_difference': avg_latency_difference, 
-			'frac_vol_congested': vol_congested / (all_vol+.0000001), 
-			'frac_vol_bestcase_congested': vol_best_case_congested / (actually_all_vol+.0000001),
-		}, threshold_stats
-
+		return failure_metric_arr(metrics, k, solution, SIM_INDS_TO_PLOT, interesting_latency_suboptimalities, flip=False)
 
 	###### STEADY STATE LATENCY
 	soln_types = ['sparse', 'painter', 'anycast', 'one_per_peering']
@@ -221,84 +231,7 @@ def make_ppt_plots(cache_fn):
 	metrics['stats_diurnal'] = {solution: {i:{} for i in SIM_INDS_TO_PLOT} for solution in soln_types}
 
 	def get_failure_metric_arr(k, solution, verb=False):
-		ret = []
-		avg_ret = []
-		mind,maxd = np.inf,-1*np.inf
-		all_vol = 0
-		actually_all_vol = 0
-		vol_congested = 0
-		vol_best_case_congested = 0
-		## storing latency threshold statistics
-		threshold_stats = {i:{} for i in SIM_INDS_TO_PLOT}
-
-		for ri in SIM_INDS_TO_PLOT:
-			these_metrics = metrics[k][ri][solution]
-			ugs={}
-
-			summaries_by_element = {}
-			this_diffs,this_vols = [],[]
-			this_sim_total_volume_congested = 0
-			this_sim_total_volume = 0
-			for fields in these_metrics:
-				if len(fields) == 6:
-					diff,vol,ug,element,perf1,perf2 = fields
-				else:
-					diff,vol,ug,element,perf1,perf2,_ = fields
-				ugs[ug] = None
-				actually_all_vol += vol
-				if perf1 == NO_ROUTE_LATENCY: ## the best-case scenario is congested
-					vol_best_case_congested += vol
-					perf2 = perf1
-				else:
-					this_sim_total_volume += vol
-					if perf2 != NO_ROUTE_LATENCY and perf1 != NO_ROUTE_LATENCY:
-						avg_ret.append((perf1-perf2,vol))
-						this_diffs.append(perf1-perf2)
-						this_vols.append(vol)
-					if perf2 == NO_ROUTE_LATENCY:
-						vol_congested += vol
-						this_sim_total_volume_congested += vol
-						perf2=perf2*100
-					all_vol += vol
-					if diff > maxd:
-						maxd=diff
-					if diff < mind:
-						mind=diff
-				ret.append((-1 * (perf1-perf2), vol))
-
-			### Store the fraction of users that DONT satisfy a latency objective
-			this_sim_fraction_volume_congested = this_sim_total_volume_congested / (this_sim_total_volume + .0000001)
-			try:
-				this_x,this_cdf_x = get_cdf_xy(list(zip(this_diffs,this_vols)), weighted=True)
-				for lat_threshold in interesting_latency_suboptimalities:
-					xi = np.argmin(np.abs(this_x- (-1*lat_threshold)))
-					threshold_stats[ri][lat_threshold] = (1-this_sim_fraction_volume_congested) * this_cdf_x[xi] + this_sim_fraction_volume_congested
-			except IndexError: # no good data
-				for lat_threshold in interesting_latency_suboptimalities:
-					threshold_stats[ri][lat_threshold] = this_sim_fraction_volume_congested ## all users are within the latency
-
-			
-
-
-		x=np.linspace(mind,maxd,num=200)
-		if vol_congested > 0:
-			x[-1] = 100*NO_ROUTE_LATENCY
-
-		try:
-			avg_latency_difference = np.average([el[0] for el in avg_ret], weights=[el[1] for el in avg_ret])
-		except ZeroDivisionError:
-			print("Problem doing {} {}".format(k,solution))
-			avg_latency_difference = NO_ROUTE_LATENCY
-		print("Average latency difference {},{}: {}".format(solution, k, avg_latency_difference))
-		print("{} pct. volume congested".format(round(100 * vol_congested / (actually_all_vol + .00001), 2)))
-		print("{} pct. optimally congested, all volume: {}".format(round(100 * vol_best_case_congested / (actually_all_vol+.00001), 2), actually_all_vol))
-
-		return ret, x, {
-			'avg_latency_difference': avg_latency_difference, 
-			'frac_vol_congested': vol_congested / (all_vol+.0000001), 
-			'frac_vol_bestcase_congested': vol_best_case_congested / (actually_all_vol+.0000001),
-		}, threshold_stats
-
+		return failure_metric_arr(metrics, k, solution, SIM_INDS_TO_PLOT, interesting_latency_suboptimalities, flip=False)
 
 	###### STEADY STATE LATENCY
 	soln_types = ['anycast', 'one_per_pop', 'painter', 'sparse', 'one_per_peering']
@@ -391,84 +324,7 @@ def make_paper_plots(cache_fn):
 	metrics['stats_diurnal'] = {solution: {i:{} for i in SIM_INDS_TO_PLOT} for solution in soln_types}
 
 	def get_failure_metric_arr(k, solution, verb=False):
-		ret = []
-		avg_ret = []
-		mind,maxd = np.inf,-1*np.inf
-		all_vol = 0
-		actually_all_vol = 0
-		vol_congested = 0
-		vol_best_case_congested = 0
-		## storing latency threshold statistics
-		threshold_stats = {i:{} for i in SIM_INDS_TO_PLOT}
-
-		for ri in SIM_INDS_TO_PLOT:
-			these_metrics = metrics[k][ri][solution]
-			ugs={}
-
-			summaries_by_element = {}
-			this_diffs,this_vols = [],[]
-			this_sim_total_volume_congested = 0
-			this_sim_total_volume = 0
-			for fields in these_metrics:
-				if len(fields) == 6:
-					diff,vol,ug,element,perf1,perf2 = fields
-				else:
-					diff,vol,ug,element,perf1,perf2,_ = fields
-				ugs[ug] = None
-				actually_all_vol += vol
-				if perf1 == NO_ROUTE_LATENCY: ## the best-case scenario is congested
-					vol_best_case_congested += vol
-					perf2 = perf1
-				else:
-					this_sim_total_volume += vol
-					if perf2 != NO_ROUTE_LATENCY and perf1 != NO_ROUTE_LATENCY:
-						avg_ret.append((perf1-perf2,vol))
-						this_diffs.append(perf1-perf2)
-						this_vols.append(vol)
-					if perf2 == NO_ROUTE_LATENCY:
-						vol_congested += vol
-						this_sim_total_volume_congested += vol
-						perf2=perf2*100
-					all_vol += vol
-					if diff > maxd:
-						maxd=diff
-					if diff < mind:
-						mind=diff
-				ret.append((perf1-perf2, vol))
-
-			### Store the fraction of users that DONT satisfy a latency objective
-			this_sim_fraction_volume_congested = this_sim_total_volume_congested / (this_sim_total_volume + .0000001)
-			try:
-				this_x,this_cdf_x = get_cdf_xy(list(zip(this_diffs,this_vols)), weighted=True)
-				for lat_threshold in interesting_latency_suboptimalities:
-					xi = np.argmin(np.abs(this_x-lat_threshold))
-					threshold_stats[ri][lat_threshold] = (1-this_sim_fraction_volume_congested) * this_cdf_x[xi] + this_sim_fraction_volume_congested
-			except IndexError: # no good data
-				for lat_threshold in interesting_latency_suboptimalities:
-					threshold_stats[ri][lat_threshold] = this_sim_fraction_volume_congested ## all users are within the latency
-
-			
-
-
-		x=np.linspace(mind,maxd,num=200)
-		if vol_congested > 0:
-			x[0] = -1*100*NO_ROUTE_LATENCY
-
-		try:
-			avg_latency_difference = np.average([el[0] for el in avg_ret], weights=[el[1] for el in avg_ret])
-		except ZeroDivisionError:
-			print("Problem doing {} {}".format(k,solution))
-			avg_latency_difference = NO_ROUTE_LATENCY
-		print("Average latency difference {},{}: {}".format(solution, k, avg_latency_difference))
-		print("{} pct. volume congested".format(round(100 * vol_congested / (actually_all_vol + .00001), 2)))
-		print("{} pct. optimally congested, all volume: {}".format(round(100 * vol_best_case_congested / (actually_all_vol+.00001), 2), actually_all_vol))
-
-		return ret, x, {
-			'avg_latency_difference': avg_latency_difference, 
-			'frac_vol_congested': vol_congested / (all_vol+.0000001), 
-			'frac_vol_bestcase_congested': vol_best_case_congested / (actually_all_vol+.0000001),
-		}, threshold_stats
-
+		return failure_metric_arr(metrics, k, solution, SIM_INDS_TO_PLOT, interesting_latency_suboptimalities, flip=True)
 
 	###### STEADY STATE LATENCY
 	soln_types = ['anycast', 'one_per_pop', 'painter', 'sparse', 'one_per_peering']

@@ -455,7 +455,7 @@ resilience from the ground-truth LPs: one OVH draw = 261 LPs per strategy), on t
 `lim10_200` draw, per-UG and per-ingress OVH drift (smooth7 pool: 7-day trailing mean,
 network-median detrend), 50 draws per horizon. The reported quantity is each strategy's OWN change in
 units of OPP's fresh value: `measured_rel_opp = 100 * (obj_h - obj_0) / |OPP_0|` ("OPP 100 -> 95,
-SCULPTOR 105 -> 100, ..."). `evaluations/staleness_percentiles.py` gives the 10/25/50/75/90% tails (a
+SCULPTOR 105 -> 100, ..."). `python -m evaluations.staleness_tables percentiles` gives the 10/25/50/75/90% tails (a
 5-8x spread between the tails). Output: `figures/stale_obj_<objective>_<unit>/`.
 
 Days until a strategy is 5% of OPP's fresh value worse than its own day-0 value, 10%-risk / median
