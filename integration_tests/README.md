@@ -98,3 +98,5 @@ correct re-run command.
 
 `--port` is not passed by any of these: nothing binds it under Ray
 (`path_distribution_computer` sets `self.port = 0` outright).
+
+Known as of 2026-12-23: `verify_e2e_probe_budget.py` fails its budget-3 case ("underspent (2/3) with ZERO logged skips") on `onnet-dryrun` as well; `verify_e2e_objectives.py` without `--no-cache` reuses whatever `e2etable` pickles are in `cache/`, so run it with `--no-cache` to test the code.

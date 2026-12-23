@@ -113,3 +113,16 @@ before runs: 5 and 7 advertisements measured, different final sha), so it is jud
 invariants only. A cold deployment cache changes the random state and the user volumes of the
 APNIC rehearsal; one cold run hit an infeasible LP at iteration 4 (a pre-existing issue).
 The 10-site leg was dropped: integration testing uses small deployments.
+
+`make integration-quick` on this branch (same container):
+
+| Script | Result |
+|---|---|
+| `verify_depstore_pipeline.py` | 8/8 steps |
+| `verify_e2e_dpsizes.py --quick` | pass |
+| `verify_e2e_eval.py --quick` (small, actual-5) | pass, pass |
+| `verify_e2e_hotstart.py` | pass |
+| `verify_e2e_objectives.py --quick --no-cache` | pass after the test fix (01f9efa); without `--no-cache` it reads result pickles from September and fails on the old code too |
+| `verify_e2e_prefixes.py --quick` | pass |
+| `verify_e2e_probe_budget.py` | budget 5 pass; budget 3 "underspent (2/3) with zero logged skips" **on the old code too** (pre-existing, not touched here) |
+| `verify_onnet.py --quick` | equivalence pass (451 s), bring-up rehearsal pass (206 s) |
