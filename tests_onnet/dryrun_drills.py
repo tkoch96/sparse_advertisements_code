@@ -8,7 +8,7 @@ testbed: NOTHING IS LEFT ANNOUNCED, no policy route or tcpdump is left behind, t
 the way it should (clean result, or a clear refusal), and a restart works.
 Prints one line per drill and DRILLS_RESULT + JSON; exit status 0 only when every drill passes.
 """
-import os, sys, json, time, signal, argparse, subprocess, shutil
+import os, sys, json, time, signal, argparse, subprocess
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', required=True)
 ap.add_argument('--only', default='')

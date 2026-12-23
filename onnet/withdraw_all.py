@@ -11,7 +11,7 @@ Afterwards the client is asked again; anything still exported is reported and th
 
 Also the command the dead-man timer runs and the hook the backend calls on exit and on signals.
 """
-import os, re, sys, json, time, subprocess
+import os, re, json, time, subprocess
 
 
 def _run(cmd, timeout):

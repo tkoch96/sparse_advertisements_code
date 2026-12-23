@@ -1,5 +1,5 @@
 """Fake testbed backend: shapes, truth rule, virtual clock, imperfections. No Ray, runs in seconds."""
-import os, sys, time, pickle, glob, json
+import os, sys, time, pickle, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H
 import numpy as np

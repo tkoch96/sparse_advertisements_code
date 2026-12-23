@@ -9,7 +9,7 @@ creates an Atlas measurement or sends a probe to a client: it reads files, asks 
 for status, pings the PEERING muxes' own addresses with scamper (the round does the same), and asks
 the Atlas API for the credit balance.
 """
-import os, re, sys, time, json, shutil, subprocess, datetime
+import os, re, time, json, shutil, subprocess, datetime
 
 from onnet import config as _config, deadman as _deadman, withdraw_all as _wa
 
@@ -151,7 +151,7 @@ def run(cfg, skip=()):
 		_config.apply_env(cfg)
 		_config.import_measurement_stack(cfg)
 		from peering_measurements import helpers as pmh
-		from peering_measurements import config as pmc
+		from peering_measurements import config as pmc  # noqa: F401  (imported for its checks of the environment)
 		from onnet import clock as _clock
 		if _clock.installed() is not None:
 			_clock.install(_clock.installed())

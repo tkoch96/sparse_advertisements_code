@@ -20,7 +20,7 @@ false runs the fixed 2024 round instead), a dead-man timer, signal handlers and 
 withdraw whatever is announced.
 """
 from onnet.muxnames import mux_of as _mux_of   # deployment site -> PEERING mux name (vtrnewyork -> vtrnewjersey)
-import os, sys, json, time, signal, atexit, threading, subprocess
+import os, sys, json, time, signal, atexit, threading
 
 import onnet
 from onnet import config as _config, clock as _clock

@@ -1,5 +1,5 @@
 """The itemised campaign clock and the replay tool. No Ray."""
-import os, sys, json
+import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H
 from campaign_replay import replay

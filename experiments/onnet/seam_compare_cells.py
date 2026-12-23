@@ -6,7 +6,7 @@ Reads, per run tag: figures/onnet_seam/table_<tag>/paper_table_full_stats.csv (w
 emitted with --out), the cell's metrics pickle (final advertisements, seam accounting). Writes <out>.md and
 <out>_metrics.csv / <out>_accounting.csv. No solver, no Ray.
 """
-import os, sys, csv, glob, json, pickle, argparse, hashlib
+import os, sys, csv, glob, pickle, argparse, hashlib
 import numpy as np
 ap = argparse.ArgumentParser()
 ap.add_argument('--n-sites', type=int, default=10)

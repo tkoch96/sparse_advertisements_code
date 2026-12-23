@@ -4,7 +4,6 @@ import os, sys, json, glob, shutil, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tests_onnet"))
 import harness as H
 from campaign_replay import replay
-import numpy as np
 
 ROOT = H._ROOT
 OUT = os.path.join(ROOT, 'onnet_results', 'r3')

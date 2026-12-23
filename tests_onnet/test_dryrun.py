@@ -8,7 +8,7 @@ on-Internet configuration (SCULPTOR_ONNET_CONFIG, default onnet/live_config.exam
 need it are skipped where it is not checked out. NOTHING here can reach PEERING or RIPE Atlas: the
 fast tests start no process of the measurement stack, the integration tests run in the namespace.
 """
-import os, sys, re, json, glob, pickle, shutil, subprocess
+import os, sys, re, json, glob, pickle, subprocess
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

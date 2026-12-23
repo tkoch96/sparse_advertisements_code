@@ -1,0 +1,85 @@
+# 2026-12-23 restructure: what changed, what was kept
+
+Branch `onnet-refactor`, from `onnet-dryrun` (0ff7ac6) of this repository and 022330c of
+peering_measurements. No result may change: see "Verification" at the end.
+
+## One repository
+
+* `testbed/peering_measurements/`: git subtree of peering_measurements `onnet-dryrun`, history kept.
+  The imported history is a rewritten copy: two RIPE Atlas keys that `atlas_pinger.py` once hard-coded
+  (removed upstream long ago) were replaced by environment reads in every commit. The final tree is
+  byte-identical to 022330c. **The keys are still in the public github.com/tkoch96/peering_measurements
+  history and should be revoked at RIPE Atlas.**
+* `testbed/Resilient_Advertisement/`: files of its `onnet-dryrun` branch (b15f5db), no history (its
+  upstream history holds an API key), without the two 21 MB probe-archive snapshots and output CSVs.
+* `testbed/peering_client/`: PEERINGTestbed/client 5912a3c, unmodified; client certificates ignored by git.
+* `testbed/pinger/`: Woutifier/pinger a503e30 with the `--payload` patch applied.
+* `onnet/live_config.example.toml` points into `testbed/`; relative configured paths are relative to
+  the repository root. A VM's existing `live_config.toml` keeps working unchanged.
+
+## On-Internet code
+
+* Moved out of `core/` (imports repointed, code unchanged): `testbed_backend.py` → `onnet/testbed.py`,
+  `fake_testbed.py` → `onnet/fake_testbed.py`, `onnet_invariants.py` → `onnet/invariants.py`,
+  `onnet_flags.py` → `onnet/settings.py`, `measurement_store.py` → `onnet/measurement_store.py`;
+  `onnet/backend.py` → `onnet/real_testbed.py`.
+* `onnet/settings.py` declares every on-Internet environment variable once (default, group, meaning).
+  `tests_onnet/test_settings.py` fails on an undeclared or unused one. `python -m onnet config` prints
+  every setting with its value and source (`--json` gives the old output).
+* `SCULPTOR_ONNET_LEGACY_BUGS` removed from core (`optimal_adv_wrapper`, `realworld_measure_wrapper`,
+  `sparse_advertisements_v3`): the fixed behaviour stays; the switches that re-enabled 13 fixed defects
+  for before/after tests are gone. The "before" halves of `test_round2.py` and the before columns of
+  the round-2 study need commit 0ff7ac6.
+
+## Tests
+
+* `integration_tests/verify_onnet.py`: emulator = shim = dry run (3 sites), paper-table equality
+  (3 sites, 150 user groups), the APNIC bring-up rehearsal and the selftest, judged on artifacts.
+* `Makefile`: `test`, `test-unit`, `test-onnet`, `selftest`, `integration`, `integration-quick`,
+  `integration-onnet`.
+* Studies moved from `tests_onnet/` to `experiments/onnet/` (renamed; `r2_show`, `r2_table`, `r3_tables`
+  merged into `round_tables.py`; `compare_failure_tuples`, `compare_sentinel_flips` into
+  `compare_failure_pickles.py`). `tests_onnet/dryrun_proto/` deleted (superseded by `onnet/dryrun/`).
+* Fixture `prefix_P_garbage` renamed `prefix_Popt_garbage`: it differed from `prefix_p_garbage` only by
+  case, so on macOS the two were one file and `test_fake_client_replays_the_capture_byte_for_byte`
+  failed.
+* `run_equivalence.sh` registers intent `care`, as the builder has used since 2026-12-16; the dry-run
+  leg had been stopping on the realisability consistency check.
+
+## Analysis
+
+* `evaluations/staleness_tables.py` replaces `staleness_aggregate.py`, `staleness_percentiles.py`,
+  `staleness_share_days.py`.
+* `make_actual_deployment_plots.py`: one `failure_metric_arr` instead of three nested copies (outputs
+  checked identical).
+* Deleted as unreferenced one-offs: see commit a421bc5.
+
+## Docs
+
+`docs/onnet/` is now `ARCHITECTURE.md`, `RUNBOOK.md`, `DRYRUN.md` (dated decision log), `RESULTS.md`,
+this file and `REFACTOR_BRIEF.md`. LIVE_RUNBOOK, LIVE_WIRING, REALBIN, PORT_NOTES, ONNET_UNIFY_PLAN,
+ONNET_REPORT, ANYOPT_PLAN, STALENESS_PLAN were folded in. Every directory has a README listing its files.
+
+## Kept on purpose (bug-looking, but changing them would change results or is Tom's call)
+
+* `tools/ovh_daily_loads.classify_role` and `tools/ovh_link_drift.role_of` classify OVH links with
+  different keyword sets and order; the staleness numbers depend on which one ran. Pick one.
+* The 2024 community builder in `peering_measurements/deployment_measure_wrapper.py` is still the
+  default when `PEERING_COMMUNITY_ENCODING` is unset (stand-alone scripts); `onnet` always sets `auto`.
+  `tests_onnet/test_dryrun.py` and `comm_stats.py` still compare against it.
+* The `ablation_cdf` stage of `evaluations/intents/paper_intent.por.json` calls
+  `evaluations/run_ablation_cdf.py`, deleted 2026-09-08; `python -m evaluations.ablation run` has other
+  options, so the stage was left for Tom to re-point.
+* `experiments/deployment_sizes_full_timing_investigation/run_deployment_sweep.py` is a second copy of
+  the deployment-size sweep loop of `evaluations/evaluate_over_deployment_sizes.py` (README recommends
+  it); `experiments/actual_deployment_figures/vm_src/` holds frozen copies of helpers needed to unpickle
+  old results.
+* `core/` onnet blocks: the seam calls in core stay inline (with their comments); extracting each into
+  an onnet hook was not done in this pass.
+* In the local test container (no network interface) two selftest refusal checks cannot pass
+  ("isolated flag spoofed on a real network" needs a real interface; the third-prototype incident check
+  needs `cache/active_probes_20240426.json`); they fail identically before and after.
+
+## Verification
+
+Filled in from runs/before and runs/after of the local no-network container (see below).

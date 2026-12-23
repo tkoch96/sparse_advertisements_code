@@ -14,7 +14,7 @@ Three things live here, all free of SCULPTOR and of any real testbed import:
 The 2024 control flow (peering_measurements/deployment_measure_wrapper.py L1232-1391) has none of
 those properties; onnet/fake_testbed.py keeps a line-by-line mirror of it for comparison.
 """
-import os, json, math
+import os, json
 
 # --------------------------------------------------------------------------------------
 # Durations and limits. value, source. "assumption" = not readable from code on this machine.

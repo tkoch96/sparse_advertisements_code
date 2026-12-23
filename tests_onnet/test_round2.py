@@ -1,11 +1,10 @@
 """Round-2 fixes and switches. No Ray. Each defect test checks the fixed behaviour; the defective one
 is reproducible from commit 0ff7ac6 (SCULPTOR_ONNET_LEGACY_BUGS=<name>), see CHANGES.md."""
-import os, sys, glob, json, shutil, contextlib
+import os, sys, glob, json, contextlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H
 import driver_only
 import numpy as np
-import pytest
 
 
 @contextlib.contextmanager

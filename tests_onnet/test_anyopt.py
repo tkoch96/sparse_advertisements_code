@@ -1,7 +1,6 @@
 """AnyOpt (core/anyopt.py: independent anycast clouds under the shared budget) on a small SIMULATED deployment. No Ray."""
-import os, sys, pickle
+import os, pickle
 import numpy as np
-import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEP = os.path.join(ROOT, 'cache', 'deployments', 'actual_deployment_cache_atl-del-mum.pkl')
 P = 5

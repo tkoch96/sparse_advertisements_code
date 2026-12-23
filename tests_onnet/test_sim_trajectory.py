@@ -3,7 +3,6 @@
 Each case starts a local Ray with 2 workers (a few seconds to a minute). Reference hashes:
 tests_onnet/sim_trajectory_reference.json (how they were recorded is in its '_about')."""
 import os, sys, json, subprocess
-import numpy as np
 import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REF = json.load(open(os.path.join(ROOT, 'tests_onnet', 'sim_trajectory_reference.json')))['cases']

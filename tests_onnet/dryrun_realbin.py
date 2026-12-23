@@ -27,7 +27,7 @@ After the round three small measurements of the real programs are made in the sa
 long tcpdump takes until it captures, what `killall tcpdump` leaves unwritten at the moment it
 returns, and whether scamper's pings can carry the payload (`ping -B`).
 """
-import os, sys, json, time, argparse, runpy
+import os, sys, json, argparse, runpy
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', required=True)
 ap.add_argument('--n-sites', type=int, default=3)

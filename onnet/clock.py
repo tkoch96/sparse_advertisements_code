@@ -14,7 +14,7 @@ Before the driver advances the clock it waits (really, a few ms) until the fake 
 processes it started (`... &`: tcpdump, pinger) have done their work, so "sleep 5 s for tcpdump to
 start" is causally what it says and runs are deterministic.
 """
-import os, sys, time as _real_time, json, fcntl, types
+import os, sys, time as _real_time, json, types
 
 ENV_DIR = 'SCULPTOR_DRYRUN_DIR'
 

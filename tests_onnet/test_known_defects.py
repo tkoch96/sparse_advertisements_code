@@ -1,7 +1,7 @@
 """Confirms (by running) defects of the ORIGINAL on-Internet code that do not need the solver.
 Each test reproduces the original behaviour in isolation; where the working copy carries a fix,
 the test asserts the fixed behaviour and documents the original one."""
-import os, sys, tempfile, pytest
+import os, sys, pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H
 import numpy as np
