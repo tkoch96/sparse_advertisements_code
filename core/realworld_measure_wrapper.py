@@ -360,7 +360,21 @@ class Advertisement_Experiments_Wrapper:
 			cache_fn = os.path.join(self.run_dir, 'tmp_ripe_results-{}.pkl'.format(int(_now())))
 
 		if not (os.path.exists(popp_lat_fn) and os.path.exists(cache_fn)):
-			atlas_probes = list([[self.client_to_ripe_probe(addr) for addr in sub_every_client_of_interest] for sub_every_client_of_interest in every_client_of_interest])
+			# [onnet] a client whose /24 has no probe in the snapshot cannot be measured on the Internet
+			# (its probe left Atlas since the deployment was recorded): drop it from this call and say so,
+			# instead of KeyError (first live start on the 2024 prototype, 2026-12-24)
+			atlas_probes, _kept, _n_noprobe = [], [], 0
+			for sub_every_client_of_interest in every_client_of_interest:
+				_ps, _cs = [], []
+				for addr in sub_every_client_of_interest:
+					try:
+						_ps.append(self.client_to_ripe_probe(addr)); _cs.append(addr)
+					except KeyError:
+						_n_noprobe += 1
+				atlas_probes.append(_ps); _kept.append(_cs)
+			if _n_noprobe:
+				print("[rw] {} client addresses have no probe in the snapshot: not measured in this call".format(_n_noprobe), flush=True)
+			every_client_of_interest = _kept
 			total_n_probe_measurements = sum(len(probe_set) for probe_set in atlas_probes)
 			print("About to conduct measurements using {} probes...".format(total_n_probe_measurements))
 			_sleep(20) # give me a chance to exit if this seems wrong
