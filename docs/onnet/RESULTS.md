@@ -1292,8 +1292,9 @@ Two bugs the rehearsal exposed, both in the 2024 path, both fixed:
    attempts; the refusal message now lists `sys.path`. Full selftest on the final tree (b5698fa): SELFTEST PASS, 10 steps,
    paper-table pipeline 814 cells identical across emulator, shim and dry run (dry-run leg 604 s).
 
-Still missing for the live relaunch: the RIPE Atlas API key file (`~/onnet/secrets/ripe_atlas.key`, mode 600, first line
-the key) or `RIPE_ATLAS_API_KEY`; the key in the 2024 scripts must not be copied by an agent. Launcher: `~/onnet/live_run_2024.sh`.
+The RIPE Atlas key was placed by Tom's order at 10:40 UTC (`~/onnet/secrets/ripe_atlas.key`, mode 600). It has no permission
+to read the account's credits (403), so `preflight` proves it by listing the account's measurements instead and the balance is
+unknown: watch for 400 "not enough credits". Launcher: `~/onnet/live_run_2024.sh`.
 
 ### Dead-man timer was a dud (found 2026-12-24 06:35 UTC, fixed 07:33 UTC)
 
@@ -1306,3 +1307,41 @@ unit first. Proof: armed for 90 s under the live gates with nothing announced; t
 still exported: nothing`, exit 0. Re-armed for 3 h (fires 10:33 UTC). Arming right after a firing can race the still-running
 service ("Failed to start transient timer unit"): wait for it or arm again.
 
+
+### Live run on the 2024 prototype (2026-12-24, from 13:48 UTC)
+
+Deployment `actual_third_prototype`, sites vtrnewyork (mux vtrnewjersey), vtratlanta, vtrmiami; 382 user groups, 109 ingresses;
+2 real prefixes for a 12-prefix plan, so a full measurement is 6 rounds of 2 at the 3600 s per-prefix wait, about 6 h. Probe
+gate: Tom's order "one measurement every 25 iters" = `SCULPTOR_PROBE_MODE=scheduled SCULPTOR_PROBE_N=2` over 50 iterations
+(groundings at 25 and 50, re-measuring only prefixes whose ingress sets changed), on top of the initial full measurement.
+
+Three starts failed before anything was announced (`peering_measurements` imported before `apply_env`, a leftover run
+directory, a `KeyError` on a 2024 client whose probe left Atlas: all fixed, 63e2ee7 and 1aa3606). The start of 13:48 UTC was
+killed by the operator at 13:38 after an anchored `grep "^138\."` on `peering bgp adv` read "nothing exported" at every mux:
+the first exported route is printed on the `bird>` prompt line. BIRD had reconfigured all three muxes and 325 RIS peers saw
+the prefix. Use `grep -o '138\.185\.23[01]\.0/24'` and cross-check RIPEstat before stopping a run.
+
+The run of 13:48 (smart gate) completed round 1 (4 announcements, 530 pinger rows) and was stopped between rounds for the
+scheduled gate; its data is in `runs/live_2024_3s_20261224_round1_smartgate_1444utc`.
+
+**Round 1 of the 14:45 start found a data bug (16:00 UTC).** `peering_measurements/config.py POP_INTERFACE_INFO` is the 2024
+mux table; it has no entry for `vtrnewjersey` (tap57). `Pinger_Wrapper.tap_to_nexthop` returned None, `ip route add default
+via None` failed ("any valid address is expected rather than None", two lines in the log, ignored by `call`), and the New
+York pass of the pinger sent its probes through BIRD's default route, Miami's tunnel. Replies came back at New York as the
+catchment says, but with the request seen at Miami, and `ping_adv_sets` keeps only rows whose request and reply were seen at
+the same mux: 230/24 announced at all three sites got 75 rows (56 Atlanta, 10 Miami, 9 New York) where the New York capture
+shows 381 replying clients. Worse, `parse_from_results_fn` deletes a client that has a traceroute but no pinger result the
+first time it happens (`SCULPTOR_ONNET_PROBE_MISS_LIMIT` defaults to 1), so after round 6 the 372 clients would have been
+removed from the deployment. Atlas itself was fine: 2 traceroute measurements, 435 probes scheduled, 426 results each.
+
+Fix (d47a432): `tap_to_nexthop` reads the next hop out of the tap from BIRD's table 20000 (the procedure of
+`get_next_hops.py`; tap57 -> 100.121.2.103, tap24 -> 100.88.2.4, tap23 -> 100.87.2.2), falls back to the 2024 table, and
+`setup_iptable` raises when no next hop is known or the per-source default route is not installed. The run was stopped
+between rounds with nothing exported (16:09 UTC), its round-1 data archived in `runs/live_2024_3s_20261224_round1_nygw_bug_1612utc`,
+and relaunched with the fix; the first announcement waits for the 3600 s damping of 230/24 (16:24 UTC).
+
+| round 1 of the 14:45 start | 138.185.230.0/24 at Atlanta, Miami, New York | 138.185.231.0/24 at Atlanta |
+|---|---|---|
+| Atlas probes scheduled, results | 435, 426 | 435, 426 |
+| pinger rows written | 75 | 447 |
+| clients replying in the New York capture | 381 | 0 |
