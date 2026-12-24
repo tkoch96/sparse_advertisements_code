@@ -1285,6 +1285,13 @@ Two bugs the rehearsal exposed, both in the 2024 path, both fixed:
    advertisements under the best-effort realisation model; the builder now re-derives that encoding (logs
    `best-effort encoding reaches 80 of 80 wanted peers (+7 unwanted)`) and only refuses when even best effort has nothing.
 
+3. The selftest's paper-table step (dry-run leg) looped for ever: `core/hard_objectives.py` computed the repository root one
+   level too high and put the repository's PARENT first on `sys.path`, so the sibling checkout `~/onnet/peering_measurements`
+   shadowed `testbed/peering_measurements`, `import_measurement_stack` refused, and `eval_all_solution_types` retried the
+   deployment draw 1,400 times (its bare `except` was meant for bad random PoP draws). Root fixed; the retry re-raises after 25
+   attempts; the refusal message now lists `sys.path`. Full selftest on the final tree (b5698fa): SELFTEST PASS, 10 steps,
+   paper-table pipeline 814 cells identical across emulator, shim and dry run (dry-run leg 604 s).
+
 Still missing for the live relaunch: the RIPE Atlas API key file (`~/onnet/secrets/ripe_atlas.key`, mode 600, first line
 the key) or `RIPE_ATLAS_API_KEY`; the key in the 2024 scripts must not be copied by an agent. Launcher: `~/onnet/live_run_2024.sh`.
 
