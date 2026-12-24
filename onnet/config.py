@@ -38,6 +38,7 @@ DEFAULTS = {
 		'daily_traceroute_cap': 15000, 'min_credit_balance': 1000000, 'credits_per_traceroute': 40,
 		'max_concurrent_measurements': 100, 'daily_results_limit': 100000, 'expected_advertisements': 750,
 		'create_max_waits': 2, 'create_wait_s': 3600, 'max_wait_s': 720, 'poll_s': 30,
+		'retry_missing': 1, 'retry_wait_s': 300,
 	},
 	'deployment': {'probe_snapshot': ''},
 	'safety': {'deadman_hours': 3.0, 'min_free_disk_gb': 20, 'robust_rounds': True},

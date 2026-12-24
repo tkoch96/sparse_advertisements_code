@@ -275,6 +275,18 @@ def _make_classes():
 		def now(self):
 			return time.time()
 
+		def heartbeat(self):
+			"""[2026-12-24] Called by the round runner at the start of every round: push the dead-man
+			back, so a measure call longer than the timer (6 rounds of 2 at a 3600 s wait) is covered.
+			Never fails a round over the timer; the failure is printed."""
+			if c['safety']['deadman_hours'] <= 0:
+				return
+			from onnet import deadman as _dm
+			try:
+				_dm.arm(c, refresh=True)
+			except Exception as e:
+				print("[testbed] dead-man refresh failed: {}".format(e))
+
 		def sleep(self, seconds, category):
 			vc = vclock()
 			if vc is not None:
@@ -289,6 +301,7 @@ def _make_classes():
 				'route_convergence_s': pe['route_convergence_s'], 'propagate_s': pe['propagate_s'], 'cmd_timeout_s': pe['cmd_timeout_s'],
 				'atlas_poll_s': at['poll_s'], 'atlas_max_wait_s': at['max_wait_s'], 'credit_wait_s': at['create_wait_s'],
 				'max_credit_waits': at['create_max_waits'], 'atlas_daily_cap': at['daily_traceroute_cap'],
+				'atlas_retry_missing': at['retry_missing'], 'atlas_retry_wait_s': at['retry_wait_s'],
 				'pinger_rounds': pr['pinger_rounds'], 'pinger_rate_pps': pr['pinger_rate_pps'], 'n_usable_prefixes': len(self.prefixes)})
 			return d
 

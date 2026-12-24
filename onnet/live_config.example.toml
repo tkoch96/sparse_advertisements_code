@@ -60,6 +60,8 @@ create_max_waits = 2                   # waits of create_wait_s when Atlas refus
 create_wait_s    = 3600
 max_wait_s       = 720
 poll_s           = 30
+retry_missing    = 1                   # probes that did not report get this many repeat one-off traceroutes while the prefix is still announced (0 = off)
+retry_wait_s     = 300                 # longest wait for one repeat traceroute
 
 [deployment]
 probe_snapshot = "~/onnet/pm_state/cache/active_probes.json"   # RIPE's daily probe archive (ftp.ripe.net/ripe/atlas/probes/archive)

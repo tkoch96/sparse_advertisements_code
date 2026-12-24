@@ -1345,3 +1345,33 @@ and relaunched with the fix; the first announcement waits for the 3600 s damping
 | Atlas probes scheduled, results | 435, 426 | 435, 426 |
 | pinger rows written | 75 | 447 |
 | clients replying in the New York capture | 381 | 0 |
+
+### Unmeasured clients: retry in the round, then the 2024 rule (2026-12-24, 16:30-18:00 UTC)
+
+Tom's question: what does the emulation say happens to a client whose measurement is missing? Today: nothing is
+recorded for it, the seam marks the user group -1 in that column and the solver treats it as "no route" through that
+prefix (`NO_ROUTE_LATENCY` if nothing else reaches it); the preference cache keeps it ambiguous, so it is re-measured
+only when that exact ingress set is measured again. A transient miss is a sticky artefact; a probe that never answers is a
+permanently unreachable group the solver cannot fix. The 2024 code deleted such clients at the first miss
+(`parse_from_results_fn`; knob `SCULPTOR_ONNET_PROBE_MISS_LIMIT`, default 1), which keeps the deployment consistent.
+
+Data: the same 9 of 435 probes missed both traceroutes of the first live round, all "Connected", none answering the
+pinger either: persistent non-responders, not shaky-once. The miss limit of 3 set at the 16:13 restart was therefore the
+wrong knob (it keeps them as unreachable groups through all three groundings) and is withdrawn from the launcher.
+
+Change (this commit): the round runner re-requests one one-off traceroute for just the probes that did not report, while
+the prefix is still announced, bounded by `atlas.retry_wait_s` (300 s); `atlas.retry_missing` (default 1) repeats.
+The dead-man is also pushed back at the start of every round (`Live_Primitives.heartbeat`), not only of every measure
+call: a 6-round call is 6 h against a 3 h timer (re-armed by hand at 17:06 UTC for the running call).
+
+Proof, one dry-run round, 3 sites, 80 user groups, 3 advertisements, simulated probe-miss rate 15 percent, same seed:
+
+| | retry off | retry on |
+|---|---|---|
+| catchment rows right | 199 | 228 |
+| wrong | 2 | 0 |
+| unanswered | 39 | 12 |
+| probes missing after the round | 43 | 8 |
+| probes retried, recovered | 0, 0 | 40, 32 |
+
+Goes live with the `--resume` restart after the initial measurement is parsed; the running call is untouched.

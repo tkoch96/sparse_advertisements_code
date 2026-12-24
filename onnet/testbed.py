@@ -52,6 +52,8 @@ DURATIONS = {
 	'max_credit_waits':     (2,     "new policy: credit waits per advertisement before giving up"),
 	'max_daily_waits':      (2,     "new policy: a daily Atlas quota (credits or results per day) is waited out until the next UTC day, at most this many times per advertisement"),
 	'min_complete_frac':    (0.5,   "new policy: fraction of requested probes that must report for a measurement to count"),
+	'atlas_retry_missing':  (1,     "2026-12-24: probes that did not report get this many repeat one-off traceroutes while the prefix is still announced (0 = off)"),
+	'atlas_retry_wait_s':   (300,   "2026-12-24: longest wait for one repeat traceroute of the missing probes"),
 }
 
 CATEGORIES = ['wrapper_pause', 'announce_cmd', 'settle', 'propagation', 'rfd_prefix_wait', 'rfd_as_wait',
@@ -133,7 +135,8 @@ class Robust_Round_Runner:
 		self.journal_fn = journal_fn
 		self.parse_traceroute = parse_traceroute
 		self.stats = {'retries': 0, 'gave_up': 0, 'quarantined_prefixes': 0, 'recovered_prefixes': 0,
-			'late_or_missing_probes': 0, 'malformed_dropped': 0, 'duplicates_dropped': 0, 'credit_waits': 0}
+			'late_or_missing_probes': 0, 'malformed_dropped': 0, 'duplicates_dropped': 0, 'credit_waits': 0,
+			'retried_probes': 0, 'retry_recovered': 0}
 
 	# ---- journal ----
 	def _journal_read(self):
@@ -248,8 +251,23 @@ class Robust_Round_Runner:
 		elif first_of_round and now - most_recent < self.d['rfd_as_s']:
 			self.p.sleep(self.d['rfd_as_s'] - (now - most_recent) + self.d['rfd_margin_s'], 'rfd_as_wait')
 
+	def _absorb_traceroutes(self, raws, parsed, kept):
+		"""Validate and de-duplicate raw Atlas results into parsed {probe: path} and kept [raw]."""
+		for raw in raws:
+			if not valid_traceroute(raw):
+				self.stats['malformed_dropped'] += 1
+				continue
+			if raw['prb_id'] in parsed:
+				self.stats['duplicates_dropped'] += 1
+				continue
+			parsed[raw['prb_id']] = self.parse_traceroute(raw)
+			kept.append(raw)
+
 	def _round(self, batch, usable, prefix_popps, client_sets, probe_sets, propagate_time, meas_info, atlas, pings, status):
 		d, p = self.d, self.p
+		# [2026-12-24] the dead-man is pushed back at the start of every round, not only of every
+		# measure call: a 6-round call outlives a 3-hour timer (a no-op outside the live testbed)
+		getattr(p, 'heartbeat', lambda: None)()
 		last = p.last_announce_times()
 		free = sorted(usable, key=lambda x: last.get(x, 0))
 		journal = self._journal_read()
@@ -341,16 +359,41 @@ class Robust_Round_Runner:
 					del live[i]
 					continue
 				parsed, kept = {}, []
-				for raw in raws:
-					if not valid_traceroute(raw):
-						self.stats['malformed_dropped'] += 1
-						continue
-					if raw['prb_id'] in parsed:
-						self.stats['duplicates_dropped'] += 1
-						continue
-					parsed[raw['prb_id']] = self.parse_traceroute(raw)
-					kept.append(raw)
+				self._absorb_traceroutes(raws, parsed, kept)
 				wanted = set(probe_sets[i])
+				# [2026-12-24] a probe that did not report gets one more chance while the prefix is still
+				# announced: a repeat one-off traceroute for just the missing probes, bounded wait. A probe
+				# that never answers (the same 9 of 435 missed both measurements of the first live round)
+				# then leaves the deployment as in 2024 (parse_from_results_fn, miss limit); a probe that
+				# missed once is measured instead of being modelled as "no route" until the next grounding.
+				for attempt in range(int(d['atlas_retry_missing'])):
+					missing = sorted(int(x) for x in wanted - set(parsed))
+					if not missing:
+						break
+					target = ".".join(live[i].split(".")[0:3]) + ".1"
+					self.stats['retried_probes'] += len(missing)
+					try:
+						h2 = self._retry('atlas_create', lambda: p.atlas_create(target, list(missing), d['rpc_timeout_s']))
+					except TestbedError as e:
+						print("[testbed] repeat traceroute for {} probes not started: {}".format(len(missing), e))
+						break
+					t0 = p.now()
+					while p.now() - t0 < d['atlas_retry_wait_s']:
+						try:
+							if h2 not in p.atlas_active(d['rpc_timeout_s']):
+								break
+						except TestbedError:
+							pass
+						p.sleep(min(d['atlas_poll_s'], max(1, d['atlas_retry_wait_s'] - (p.now() - t0))), 'atlas_wait')
+					try:
+						raws2 = self._retry('atlas_fetch', lambda: p.atlas_fetch(h2, d['rpc_timeout_s']))
+					except TestbedError as e:
+						print("[testbed] repeat traceroute for {} probes not fetched: {}".format(len(missing), e))
+						break
+					before = len(parsed)
+					self._absorb_traceroutes(raws2, parsed, kept)
+					self.stats['retry_recovered'] += len(parsed) - before
+					print("[testbed] repeat traceroute: {} of {} missing probes reported".format(len(parsed) - before, len(missing)))
 				n_missing = len(wanted - set(parsed))
 				self.stats['late_or_missing_probes'] += n_missing
 				frac = 1.0 if not wanted else len(wanted & set(parsed)) / float(len(wanted))
