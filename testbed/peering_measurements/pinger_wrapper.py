@@ -141,9 +141,34 @@ class Pinger_Wrapper:
 		self.pop_to_intf = pop_to_intf
 	
 	def tap_to_nexthop(self, tap):
+		"""Gateway on `tap` for the per-source default route. [onnet 2026-12-24] The live next hop is
+		read from BIRD's table (the procedure of get_next_hops.py), the 2024 table POP_INTERFACE_INFO
+		is only the fallback: that table has no entry for muxes that did not exist in 2024 (vtrnewjersey
+		= tap57), so this returned None, `ip route add default via None` failed silently, and the probes
+		of that pass left through BIRD's default (another mux). Replies then arrived at the right site
+		but with the request seen elsewhere, and ping_adv_sets dropped them (startpop != endpop): the
+		first live round lost 372 of 381 New-York-catchment clients of 230/24."""
+		try:
+			out = check_output("ip route show table {}".format(self.bird_table), shell=True).decode()
+			for row in out.split('\n'):
+				fields = row.split()
+				if 'via' in fields and 'dev' in fields and fields[fields.index('dev') + 1] == tap:
+					return fields[fields.index('via') + 1]
+		except Exception as e:
+			print("[pinger] could not read BIRD's table {}: {}".format(self.bird_table, e))
 		for pop, info in POP_INTERFACE_INFO.items():
 			if info['dev'] == tap:
 				return info['ip']
+		return None
+
+	def _source_route_ok(self, ip_address, tap):
+		"""[onnet] True if the per-source table has its default route out of `tap`."""
+		try:
+			out = check_output("ip route show table {}".format(self.src_to_table[ip_address]), shell=True).decode()
+		except Exception:
+			return False
+		return any(row.split()[:1] == ['default'] and 'dev' in row.split() and
+			row.split()[row.split().index('dev') + 1] == tap for row in out.split('\n'))
 
 	#### NOTE -- if you kill the program and these don't delete properly, could cause problems
 	#### so manually delete them from time to time
@@ -151,10 +176,20 @@ class Pinger_Wrapper:
 		if not CAREFUL:
 			## set up rule that packets with source address ip_address should go out interface tap
 			next_hop = self.tap_to_nexthop(tap)
+			if next_hop is None:
+				raise RuntimeError("[pinger] no next hop known for {}: BIRD's table {} has no route out of it and "
+					"POP_INTERFACE_INFO has no entry for it; refusing to probe from {} through another mux".format(
+					tap, self.bird_table, ip_address))
 			call("sudo ip rule add from {} table {}".format(ip_address, self.src_to_table[ip_address]), shell=True)
 			call("sudo ip route add default via {} dev {} table {}".format(
 				next_hop, tap, self.src_to_table[ip_address]), shell=True)
 			call("sudo ip route flush cache", shell=True)
+			# [onnet 2026-12-24] `call` ignores ip's exit status; a failed add used to go unnoticed
+			if not self._source_route_ok(ip_address, tap):
+				raise RuntimeError("[pinger] source route for {} out of {} via {} (table {}) was not installed; "
+					"probes would leave through BIRD's default route and their replies be discarded".format(
+					ip_address, tap, next_hop, self.src_to_table[ip_address]))
+			print("[pinger] {} -> {} via {} (table {})".format(ip_address, tap, next_hop, self.src_to_table[ip_address]))
 
 	def remove_iptable(self, ip_address, tap):
 		if not CAREFUL:
