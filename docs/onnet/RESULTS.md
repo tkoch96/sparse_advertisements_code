@@ -1246,3 +1246,20 @@ PY experiments/onnet/round2_run.py r4_sparse_posteval SCULPTOR_ONNET_FAST_DEDUCE
 
 All 254,428 catchment rows were still correct after the evaluation rounds. One run, one deployment,
 one seed; the L1 number is a lower bound from final knowledge.
+
+## First live session on PEERING (2026-12-24, started 03:34 UTC)
+
+Tom: "we want to do experiments on the internet go go go". Steps and what each showed:
+
+| Step | Result |
+|---|---|
+| tunnels + BIRD at vtrnewjersey, vtratlanta, vtrtoronto | Established in 4 s; Miami dropped from the config: the APNIC campaign has no Miami data |
+| dead-man timer, preflight | armed 3 h; 19 of 19 PASS once the live gates were set (the mux ping check needs them) |
+| smoke test, 138.185.230.0/24 at New Jersey, 600 s | PASS; RIPE RIS: 23 collectors, 328 peers, origin AS47065 via AS20473 within 5 min; withdrawn clean |
+| `onnet run --apnic --sites vtrnewjersey,vtratlanta,vtrtoronto --iters 50` | 960 user groups, 48 ingresses, 10-prefix plan measured 2 at a time; first round announced 230/24 at all three sites and 231/24 at Atlanta; 1054 pinger replies in the first 6 min |
+
+Bugs found live, fixed on `onnet-dryrun`: the client needs an empty `prefixes6.txt`; pinger-only mode tried to
+load a RIPE Atlas probe snapshot (`core/realworld_measure_wrapper.py`, the sandbox had fabricated that file).
+Compute settings: SCULPTOR_GRAD_BUDGET_SCALE=8, SCULPTOR_MC_NUM=10 (shim: 12 s/iter default, ~60 s/iter ramped,
+objective unchanged at these sites; the RFD wait is 3600 s per prefix, so compute is free). Launcher `~/onnet/live_run.sh`,
+tmux session `live`, log `~/onnet/runs/live_apnic3_20261224.log`, run directory `runs/live_apnic3_20261224`.
