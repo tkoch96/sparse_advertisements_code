@@ -199,8 +199,7 @@ python -m onnet run --apnic --sites vtrnewjersey,vtratlanta,vtrtoronto --name <r
 
 Run it inside `tmux`. One run at a time: two runs would fight over the same prefixes. The run
 directory is `runs/<run name>`; an existing one is refused unless `--resume` is given. `--sites`
-restricts a deployment to the sites whose tunnels are ours; `--prefixes` is capped at the prefixes
-PEERING allocated; live mode restricts the deployment to `peering.muxes`.
+restricts a deployment to the sites whose tunnels are ours; `--prefixes` overrides the plan's budget; the allocated prefixes only set how many advertisements are measured per round, not the budget (the 2026-12-23 cap was reverted 2026-12-24); live mode restricts the deployment to `peering.muxes`.
 
 Loading the deployment pings its client addresses once with scamper (reachability). The objective
 must be one that trains on measurements: `frozen_prefix` is emulator-only and cannot be used here.

@@ -33,7 +33,7 @@ def main(argv=None):
 	ap.add_argument('--apnic', action='store_true', help='user groups, volumes and seed latencies from the APNIC campaign '
 		'(SCULPTOR_APNIC=1) at the sites of --sites; no Atlas: catchments from the pinger alone (SCULPTOR_ONNET_PINGER_ONLY=1). '
 		'Latency is a constant of (user group, ingress); the run learns the routing.')
-	ap.add_argument('--prefixes', type=int, default=0, help='number of prefixes to plan with (default: the deployment\'s usual count, capped at the prefixes PEERING allocated)')
+	ap.add_argument('--prefixes', type=int, default=0, help='number of prefixes to plan with (default: the deployment\'s usual count; the allocated prefixes only set how many are measured at a time PEERING allocated)')
 	args = ap.parse_args(argv)
 	ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 	os.chdir(ROOT)
@@ -150,19 +150,19 @@ def main(argv=None):
 	from core.sparse_advertisements_v3 import Sparse_Advertisement_Solver
 	from core.worker_comms import Worker_Manager
 	n_prefixes = deployment_to_prefixes(dep)
-	# [onnet bring-up] never plan with more prefixes than PEERING allocated (the client refuses to announce
-	# any other, which used to surface only in the first round)
+	# The plan uses the deployment's usual prefix budget whatever PEERING allocated: the testbed layer
+	# measures the advertisements len(allocated) at a time (onnet/testbed.py measure(), fake/real
+	# testbeds count n_adv_rounds), and the virtual clock charges every round. Fewer physical prefixes
+	# mean longer measurement rounds, never a smaller model.
 	try:
 		allocated = list(backend.cfg()['peering']['prefixes_v4'])
 	except Exception:
 		allocated = []
 	if args.prefixes:
-		if allocated and args.prefixes > len(allocated):
-			sys.exit("--prefixes {}: only {} allocated ({})".format(args.prefixes, len(allocated), allocated))
 		n_prefixes = args.prefixes
-	elif allocated and n_prefixes > len(allocated):
-		print("[onnet run] {} prefixes allocated, the deployment's usual {} capped to {}".format(len(allocated), n_prefixes, len(allocated)), flush=True)
-		n_prefixes = len(allocated)
+	if allocated and n_prefixes > len(allocated):
+		print("[onnet run] {} prefixes allocated, planning with {}: each measurement takes {} rounds of {}".format(
+			len(allocated), n_prefixes, -(-n_prefixes // len(allocated)), len(allocated)), flush=True)
 	if n_prefixes < 2:
 		sys.exit("need at least 2 prefixes (anycast + one to steer); have {}".format(n_prefixes))
 	report['n_prefixes'] = n_prefixes

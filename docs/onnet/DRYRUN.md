@@ -337,7 +337,8 @@ Round-3 recommendations, in order of effect (campaign numbers: `RESULTS.md`):
    wait; effect on learning not measured), or ask RIPE for a higher limit. Not implemented. The
    pinger-only bring-up (2026-12-23) avoids Atlas entirely.
 2. Match optimiser prefixes to testbed prefixes (10 and 10, or get 12): about a third fewer rounds.
-   Since 2026-12-23 the plan never exceeds the allocated prefixes (`--prefixes`, commit `9784ee9`).
+   2026-12-23 commit `9784ee9` capped the plan at the allocated prefixes; reverted 2026-12-24: the plan keeps
+   the deployment's budget and the testbed measures len(allocated) advertisements per round.
 3. Use the robust round runner. Done: it is the live and dry-run path.
 4. If PEERING allows it, shorten damping to 30 minutes; below that the pinger becomes the limit, so
    parallelise its passes first. Not decided (needs PEERING).
@@ -1283,7 +1284,8 @@ From commits `9784ee9`, `29c2871`, `f9c4b6e` and the runbook. Rehearsal results:
   a constant of (user group, ingress); the run learns routing. The dry run uses the seed priorities as
   its truth; live converts with `fake_testbed.sim_to_real_deployment`. Advertisements the testbed could
   not measure are logged with their reason.
-- `--sites` and `--prefixes`; the plan never exceeds the allocated prefixes; live mode restricts the
+- `--sites` and `--prefixes`; the plan keeps the deployment's prefix budget whatever is allocated (cap of
+  2026-12-23 reverted 2026-12-24); live mode restricts the
   deployment to `peering.muxes`.
 - The generic objective LP used to `exit(0)` when the solver status was not optimal, ending the run
   silently with status 0. It now prints the status, path and user-group counts, keeps its inputs in
@@ -1356,5 +1358,7 @@ to the two real prefixes). Emulator leg and dry-run leg agree to 0.1 ms except t
 | emulator | 49.09 | 49.51 | 50.38 | 52.79 | 60.43 | 0.75% | 2.98% |
 | dry run | 49.09 | 49.63 | 50.38 | 52.80 | 60.43 | 1.54% | 3.85% |
 
-No tracebacks, no HiGHS demotions in either leg. Live on PEERING we own two /24s, so a 5-site live run
-needs more prefixes from PEERING or accepts the 2-prefix regime.
+No tracebacks, no HiGHS demotions in either leg. The placeholder prefixes were unnecessary: the testbed layer
+measures the model's advertisements len(allocated) at a time (`onnet/testbed.py measure()`), so two real /24s
+serve a 10-prefix plan in 5 rounds per measurement; the virtual clock charges every round. The budget cap that
+`onnet run` applied (commit 9784ee9) was wrong and is removed. See the demo5_real leg below.
