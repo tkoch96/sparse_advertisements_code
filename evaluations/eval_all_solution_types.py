@@ -347,6 +347,10 @@ def evaluate_all_metrics(dpsize, port, save_run_dir=None, **kwargs):
 						## Just keep trying and it will eventually work
 						import traceback
 						traceback.print_exc()
+						if _attempt >= 25:
+							# [onnet] not a bad draw: the same error every time (an import conflict looped here
+							# 1,400 times on 2026-12-24). Fail loudly instead of forever.
+							raise
 			metrics['deployment'][random_iter] = deployment
 
 			# ---- depstore lookup (SCULPTOR_DEPSTORE=1, Tom 2026-08-30):

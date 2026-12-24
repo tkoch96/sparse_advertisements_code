@@ -52,8 +52,9 @@ import numpy as np
 
 from core.solve_lp_assignment import obj_round
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # core/ -> repo root (was one level too high: the
+                                                                             # repo's PARENT went first on sys.path and a sibling
+                                                                             # checkout of peering_measurements shadowed testbed/)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 

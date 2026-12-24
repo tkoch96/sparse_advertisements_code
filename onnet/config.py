@@ -184,8 +184,8 @@ def import_measurement_stack(cfg):
 		got = os.path.realpath(list(mod.__path__)[0])
 		want = os.path.realpath(cfg['paths'][key])
 		if got != want:
-			raise RuntimeError("`{}` resolves to {} but the config says {}: another copy is earlier on sys.path".format(
-				mod.__name__, got, want))
+			raise RuntimeError("`{}` resolves to {} but the config says {}: another copy is earlier on sys.path {} (cwd {}, PYTHONPATH {!r}, loaded from {})".format(
+				mod.__name__, got, want, [p for p in sys.path if 'site-packages' not in p and '/python3' not in p], os.getcwd(), os.environ.get('PYTHONPATH'), getattr(mod, '__file__', None)))
 	return pm, ra
 
 
