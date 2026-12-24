@@ -1568,6 +1568,11 @@ class RIPE_Atlas_Utilities:
 		self.atlas_24_to_probe_ids = {}
 
 
+		if pinger_only():
+			# [onnet apnic] no RIPE Atlas probes at all: the catchment comes from the pinger. Nothing to load
+			# (the live run of 2026-12-24 failed here on a snapshot file that does not exist in pinger-only mode).
+			self._probe_rows, self._probe_rows_fn = [], None
+			return
 		if os.environ.get('SCULPTOR_ONNET_PROBE_SNAPSHOT'):
 			# [onnet] deployment.probe_snapshot of the on-Internet configuration (absolute path); it
 			# wins over the 2024 per-prototype defaults (a 2024 snapshot does not describe today's probes)
