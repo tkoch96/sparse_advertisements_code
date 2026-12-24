@@ -188,7 +188,18 @@ def run(cfg, skip=()):
 		_config.apply_env(cfg)
 		_config.import_measurement_stack(cfg)
 		from Resilient_Advertisement import start_measurement as sm
-		cr = sm.Ilgar_Prober().credits()
+		try:
+			cr = sm.Ilgar_Prober().credits()
+		except Exception as e:
+			if '403' not in str(e):
+				raise
+			# A key may be granted "create/list measurements" without "view credits" (Tom's 2024 key is
+			# one, 2026-12-24): a 403 here says nothing about the key. Prove it with a list of its own
+			# measurements instead, and report the balance as unknown.
+			n_my = sm.Ilgar_Prober()._get('/api/v2/measurements/my/', page_size=1).get('count')
+			if n_my is None:
+				raise
+			return True, 'key accepted by {} ({:,} measurements on the account); the key has no permission to read credits, so the balance is unknown: watch for 400 "not enough credits" errors in the run log'.format(at['server'], int(n_my))
 		bal = int(cr.get('current_balance', 0))
 		spent = cr.get('past_day_credits_spent')
 		ok = bal >= at['min_credit_balance']

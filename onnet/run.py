@@ -15,6 +15,7 @@ The run directory is runs/<name> (state-N.pkl checkpoints, measurement store, ro
 answers every advertisement already measured, and whatever an earlier process left announced is
 withdrawn before anything new is announced. Without --resume an existing run directory is refused.
 """
+from onnet import config as _config
 import os, sys, json, time, argparse, pickle, shutil, hashlib
 
 
@@ -118,6 +119,11 @@ def main(argv=None):
 			dep, _truth = ft.sim_to_real_deployment(_apnic_deployment(args, report), dpsize=report['deployment'])
 			del _truth                                       # seed priorities are a guess, not a truth: the live run learns them
 		else:
+			# the 2024 loader imports peering_measurements.helpers itself (deployment_setup line ~698):
+			# make the configured checkout importable first (the dry-run path gets it from the sandbox)
+			_cfg = _config.load()
+			_config.apply_env(_cfg)                  # PEERING_CLIENT_DIR etc. are read when peering_measurements.config is imported
+			_config.import_measurement_stack(_cfg)
 			dep = load_actual_deployment(args.deployment)      # pings the clients once (guarded: confirmed live run only)
 		# [onnet bring-up] the experiment's sites are peering.muxes; a prototype deployment with more sites
 		# than that would plan announcements at sites whose tunnels are not ours
