@@ -3426,16 +3426,23 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 		no self-assessment, spends exactly N over the horizon."""
 		period = max(1, int(round(float(self.probe_tconv)
 								  / max(1, self.probe_n))))
-		due = (self.iter - self._probe_last_iter) >= period
+		# [2026-12-24] the setup measurement (calculate_ground_truth_ingress at iter 0) IS the first
+		# grounding: count from it. With _probe_last_iter at its "never" sentinel the first probe was
+		# due at iter 0, skipped there (current advertisement already measured), retried 3 iterations
+		# later and fired at iter 3 of a 50-iteration live run that was meant to ground at 25 and 50.
+		# max(0, .) also covers a checkpoint that restored the sentinel.
+		last_iter = max(0, self._probe_last_iter)
+		last_attempt = max(0, self._probe_last_attempt)
+		due = (self.iter - last_iter) >= period
 		can = self.probes_spent < self.probe_n
-		retry_ok = (self.iter - self._probe_last_attempt >= min(3, period))
+		retry_ok = (self.iter - last_attempt >= min(3, period))
 		decision = due and can and retry_ok
 		if decision:
 			self._probe_last_attempt = self.iter
 			self._probe_arm_surprise()
 		print('[probe-gate] iter={} mode=scheduled period={} since_last={} '
 			  'spent={}/{} -> {}'.format(
-				  self.iter, period, self.iter - self._probe_last_iter,
+				  self.iter, period, self.iter - last_iter,
 				  self.probes_spent, self.probe_n,
 				  'PROBE' if decision else 'step'), flush=True)
 		return decision

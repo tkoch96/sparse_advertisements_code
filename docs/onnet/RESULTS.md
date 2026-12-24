@@ -1375,3 +1375,27 @@ Proof, one dry-run round, 3 sites, 80 user groups, 3 advertisements, simulated p
 | probes retried, recovered | 0, 0 | 40, 32 |
 
 Goes live with the `--resume` restart after the initial measurement is parsed; the running call is untouched.
+
+### Initial measurement done; the scheduled gate fired at iteration 3 (2026-12-24, 20:45-21:12 UTC)
+
+The initial measurement of the 16:13 start took 9 advertisements in 5 rounds (3 of the 12 planned prefixes were singletons the
+cache answers without announcing), 17 announcements, 16:24-20:45 UTC. Rows after the parse (one block per advertisement):
+
+| advertisement | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| client rows | 429 | 429 | 416 | 427 | 427 | 8 | 0 | 426 | 9 |
+
+The three small blocks are the narrow advertisements (1-5 peers per mux): few groups ambiguous, few asked, most without a path.
+Same 9 probes missing from every Atlas measurement. No client deleted during the parse (miss limit 3 in that process).
+
+Then the solver ran its iterations in seconds each and the probe gate said `iter=3 -> PROBE` and entered a grounding: the
+scheduled gate counted from the "never probed" sentinel, so the first probe was due at iteration 0, skipped there because the
+setup measurement covers the current advertisement, retried after `min(3, period)` iterations and fired at 3, with 11
+changed prefix entries to re-measure (up to 4 h). The run was stopped at 21:06:52 before it announced (nothing exported,
+`withdraw-all` clean). Fix in `_probe_scheduled_decision`: the setup measurement counts as the first grounding
+(`max(0, _probe_last_iter)`, also against a checkpoint that restored the sentinel). Proof, dry run with N=2 over 8
+iterations (period 4): PROBE at iterations 4 and 8 only. Note: scheduled mode in emulation had the same iteration-3 probe.
+
+Resumed at 21:11 UTC with `--resume` (checkpoint state-2, measurement store, journals empty): the new code (traceroute
+retry, per-round dead-man, gate fix, miss limit 1) is live. Iterations run at a few seconds each; the groundings at 25 and 50
+and the final evaluation are the remaining testbed time.
