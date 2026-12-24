@@ -51,12 +51,8 @@ Renamed 2026-12-23: `core/testbed_backend.py` -> `testbed.py`, `core/fake_testbe
 
 * `--deployment actual_third_prototype` (default): the 2024 prototype; clients are RIPE Atlas probe
   /24s; the dry run replays the 2024 measurements as its truth.
-* `--apnic --sites a,b,c`: user groups are the APNIC /24 targets of the 2026-09 ingress-latency
-  campaign with APNIC user counts as volume and the measured minimum latency per ingress as seed
-  (`core/data_profile.py`, `SCULPTOR_APNIC=1`). The targets have no Atlas probe, so the catchment is
-  measured with the pinger alone (`SCULPTOR_ONNET_PINGER_ONLY=1`): the tunnel that sees the reply
-  gives the site, the advertisement (one peer at that site) or the seed latency gives the peer.
-  Latency is treated as a constant of (user group, ingress); the run learns the routing.
+* `--apnic`: removed 2026-12-24 (refuses). APNIC /24 targets carry no RIPE Atlas probe and the on-Internet
+  path takes the ingress peer from traceroutes; `SCULPTOR_APNIC=1` remains an emulation data set.
 
 ## Options that matter
 

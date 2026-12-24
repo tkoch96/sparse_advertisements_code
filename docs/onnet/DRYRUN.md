@@ -1265,7 +1265,7 @@ Budget-capped rows are "AnyOpt's procedure stopped at SCULPTOR's budget", labell
 gives the paper's own cost. (8) Changing the default model changes every future AnyOpt cell; pin the oracle
 numbers first so the December tables stay reproducible.
 
-## 2026-12-23: bring-up deployment, mux names, pinger-only
+## 2026-12-23: bring-up deployment, mux names, pinger-only (pinger-only REMOVED 2026-12-24, see RESULTS.md)
 
 From commits `9784ee9`, `29c2871`, `f9c4b6e` and the runbook. Rehearsal results: `RESULTS.md`,
 "Rehearsals".
@@ -1382,3 +1382,13 @@ the virtual clock, from `accounting.json` rows (testbed hours by phase):
 Advertisement rounds 211 -> 266. So a live 5-site SCULPTOR training on two prefixes is about a day of
 measurement time, not a reason to change the plan. The AnyOpt decrease is route-flap-damping bookkeeping
 (fewer prefixes, fewer per-prefix waits overlapping its one-popp probes) and is worth a look if AnyOpt timing matters.
+
+## 2026-12-24: pinger-only removed; the 2024 path re-proved
+
+Removed: `SCULPTOR_ONNET_PINGER_ONLY`, `probing.pinger_only`, `onnet run --apnic`, `rehearse_apnic_3sites_2prefixes.sh`, the
+preflight skips, and the ingress-from-latency guess in `core/realworld_measure_wrapper.py`. Every on-Internet measurement now
+takes the ingress from a RIPE Atlas traceroute, as the 2024 code did; the shim (`onnet/fake_testbed.py make_traceroute`) and
+the dry run issue the same Atlas calls against the oracle. Proof table and the two 2024-path bugs it exposed: RESULTS.md,
+"Re-proof without pinger-only". `rehearse_3sites_2prefixes.sh` now overrides muxes to `vtrnewjersey` (the mux of site
+`vtrnewyork`); with `vtrnewyork` the sandbox preflight failed on "DOWN ['vtrnewyork']".
+

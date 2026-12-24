@@ -30,9 +30,8 @@ def main(argv=None):
 	ap.add_argument('--max-ugs', type=int, default=0, help='dry run only: keep this many user groups (a quick rehearsal)')
 	ap.add_argument('--max-sites', type=int, default=0, help='dry run only: keep the first N sites of the deployment')
 	ap.add_argument('--sites', default='', help='comma-separated mux names: run the deployment restricted to these sites (live: every one must be in peering.muxes; default live = peering.muxes)')
-	ap.add_argument('--apnic', action='store_true', help='user groups, volumes and seed latencies from the APNIC campaign '
-		'(SCULPTOR_APNIC=1) at the sites of --sites; no Atlas: catchments from the pinger alone (SCULPTOR_ONNET_PINGER_ONLY=1). '
-		'Latency is a constant of (user group, ingress); the run learns the routing.')
+	ap.add_argument('--apnic', action='store_true', help='REMOVED 2026-12-24 (refused): APNIC /24 targets carry no RIPE Atlas probe, and the '
+		'on-Internet path needs traceroutes for the ingress peer. SCULPTOR_APNIC=1 remains an emulation data set.')
 	ap.add_argument('--prefixes', type=int, default=0, help='number of prefixes to plan with (default: the deployment\'s usual count; the allocated prefixes only set how many are measured at a time PEERING allocated)')
 	args = ap.parse_args(argv)
 	ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -227,8 +226,8 @@ def _apnic_deployment(args, report):
 	campaign's minimum latency per ingress as seed. Sites = --sites, which must be sites of the campaign.
 	Latency is taken as a constant of (user group, ingress); the on-Internet loop learns which ingress
 	each user group reaches, from the pinger alone (the targets have no RIPE Atlas probe)."""
-	if not args.sites:
-		sys.exit("--apnic needs --sites a,b,c (sites of the APNIC campaign, e.g. vtrnewjersey,vtratlanta,vtrtoronto)")
+	sys.exit("--apnic was removed on 2026-12-24: the on-Internet path takes the ingress peer from RIPE Atlas traceroutes "
+		"(the 2024 design), and APNIC /24 targets have no probe. Use a 2024 prototype deployment (--deployment actual_third_prototype --sites ...).")
 	# the 2026 campaign already uses the current PEERING mux names as site names (vtrnewjersey, not
 	# vtrnewyork), so no site<->mux translation here; onnet/muxnames.py maps them to themselves
 	sites = sorted(set(args.sites.split(',')))
@@ -236,7 +235,6 @@ def _apnic_deployment(args, report):
 	os.environ['SCULPTOR_POPS'] = ",".join(sites)
 	from onnet import muxnames as _mn
 	os.environ[_mn.SITES_ARE_MUXES_ENV] = '1'             # the client's mux names ARE this deployment's site names
-	os.environ.setdefault('SCULPTOR_ONNET_PINGER_ONLY', '1')
 	from core import data_profile as dp
 	prof = dp.active()
 	prof.ensure_shards()
@@ -247,7 +245,7 @@ def _apnic_deployment(args, report):
 	dep_name = args.deployment if ('actual' in args.deployment and 'prototype' not in args.deployment) else 'actual-apnic'
 	report['deployment'] = dep_name
 	report['ground_truth'] = 'apnic seed (dry run: the seed priorities; live: learned)'
-	report['seed'] = {'profile': 'apnic', 'sites': sites, 'pinger_only': os.environ['SCULPTOR_ONNET_PINGER_ONLY'] == '1'}
+	report['seed'] = {'profile': 'apnic', 'sites': sites}
 	from core.deployment_setup import load_actual_deployment
 	em = load_actual_deployment(dep_name)
 	if args.max_ugs and len(em['ugs']) > args.max_ugs:

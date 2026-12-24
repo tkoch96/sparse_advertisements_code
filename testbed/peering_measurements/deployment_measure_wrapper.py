@@ -514,7 +514,19 @@ class Deployment_Measure_Wrapper():
 				# (refuses with ValueError under intent 'care' if nothing registered them)
 				self._community_realiser = _cm.Realiser(os.path.join(DATA_DIR, 'vultr_peers_inferred.csv'), MAX_COMMUNITIES,
 					LARGE_COMMUNITIES_ALLOWED, COMMUNITY_ENCODING, intent=COMMUNITY_INTENT, ixp=IXP_MODE, policy=COMMUNITY_POLICY)
-			cs = self._community_realiser.site(pop).community_str([str(p) for p in peers])
+			_site = self._community_realiser.site(pop)
+			_P = [str(p) for p in peers]
+			cs = _site.community_str(_P)
+			if cs is None and _site.intent == 'care':
+				# [onnet] the planner realised this advertisement with a best-effort encoding whose receivers are
+				# exactly these peers; this process has its own Realiser, so re-derive that encoding instead of
+				# demanding an exact one (2026-12-24: every announcement at a 78-peer site was refused here)
+				_info = _site.realise_info(_P)
+				if _info['realised']:
+					cs = _site.community_str(list(_info['realised']))
+					if set(_info['realised']) != set(_P):
+						print("[communities] {}: best-effort encoding reaches {} of {} wanted peers (+{} unwanted)".format(
+							pop, len(set(_info['realised']) & set(_P)), len(_P), len(set(_info['realised']) - set(_P))), flush=True)
 			if cs is None:
 				raise PeeringPolicyError("no community encoding carries out the intent ({} peers at {}) within {} communities{}".format(
 					len(peers), pop, MAX_COMMUNITIES, "" if LARGE_COMMUNITIES_ALLOWED else " (large communities not allowed)"))

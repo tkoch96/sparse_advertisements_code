@@ -1263,3 +1263,28 @@ load a RIPE Atlas probe snapshot (`core/realworld_measure_wrapper.py`, the sandb
 Compute settings: SCULPTOR_GRAD_BUDGET_SCALE=8, SCULPTOR_MC_NUM=10 (shim: 12 s/iter default, ~60 s/iter ramped,
 objective unchanged at these sites; the RFD wait is 3600 s per prefix, so compute is free). Launcher `~/onnet/live_run.sh`,
 tmux session `live`, log `~/onnet/runs/live_apnic3_20261224.log`, run directory `runs/live_apnic3_20261224`.
+
+**Stopped at 04:20 UTC after round 1** (`tmux kill-session`, `withdraw-all`: nothing left announced, `bgp adv` empty at every mux).
+Tom: pinger-only mode "is something you invented"; the 2024 on-Internet path takes the ingress from a RIPE Atlas traceroute,
+so the mode, `--apnic`, and their rehearsal were removed (commit below). The APNIC round-1 data stays in `runs/live_apnic3_20261224/`.
+
+### Re-proof without pinger-only (2026-12-24, 05:00-06:30 UTC, all inside `isolate.sh`)
+
+| Proof | Result |
+|---|---|
+| `python -m onnet selftest` | every step PASS (refusals, fast tests, operator commands, two full rounds with `"wrong": 0`, kill -9 and resume, fault drills, real binaries on loopback, emulator = shim = dry run, paper-table pipeline) |
+| equivalence 3 sites, 16 iters | emulator = shim = dry run: trajectory 2a921d0a7dba, final advertisement 3e0e3d786a80, objective 51.2224 on all three; the dry-run leg issued 12,728 simulated Atlas traceroutes |
+| 2024 prototype rehearsal (`onnet/bringup/rehearse_3sites_2prefixes.sh`, 3 sites, two /24s, 6 iters) | rc 0, no error; 495 user groups at start and end; 37 advertisements measured in 19 rounds of 2, 0 unmeasured; 15,631 simulated Atlas traceroutes; 43.6 testbed hours on the virtual clock |
+
+Two bugs the rehearsal exposed, both in the 2024 path, both fixed:
+
+1. `load_probe_perfs` crashed (`KeyError`) on a 2024 address whose probe is not in today's snapshot. Now those addresses drop out
+   of the deployment and are counted: 2,650 of the 2024 addresses are gone, 617 remain, 495 user groups after clustering.
+2. The client-side community builder (`deployment_measure_wrapper.get_communtiy_str_vultr_adv_to_peers`) demanded an exact
+   encoding and refused every announcement at New York (77-82 wanted peers, 20 communities). SCULPTOR had planned those
+   advertisements under the best-effort realisation model; the builder now re-derives that encoding (logs
+   `best-effort encoding reaches 80 of 80 wanted peers (+7 unwanted)`) and only refuses when even best effort has nothing.
+
+Still missing for the live relaunch: the RIPE Atlas API key file (`~/onnet/secrets/ripe_atlas.key`, mode 600, first line
+the key) or `RIPE_ATLAS_API_KEY`; the key in the 2024 scripts must not be copied by an agent. Launcher: `~/onnet/live_run_2024.sh`.
+

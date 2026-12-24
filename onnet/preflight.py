@@ -181,11 +181,7 @@ def run(cfg, skip=()):
 		return (rc == 0 and 'source-address' in (out + err), 'runs' if rc == 0 else 'exit {}: {}'.format(rc, (err or out).strip()[:200]))
 	_check(rows, 'pinger binary runs', c_pinger)
 
-	_pinger_only = bool(cfg['probing'].get('pinger_only')) or os.environ.get('SCULPTOR_ONNET_PINGER_ONLY') == '1'
-
 	def c_atlas():
-		if _pinger_only:
-			return True, 'skipped: probing.pinger_only (no traceroutes; catchments from the pinger alone)'
 		key = _config.atlas_key(cfg)
 		if not key:
 			return False, 'no API key: set ${} or atlas.api_key_file'.format(at['api_key_env'])
@@ -209,8 +205,6 @@ def run(cfg, skip=()):
 	_check(rows, 'RIPE Atlas key valid and credits sufficient', c_atlas)
 
 	def c_atlas_quota():
-		if _pinger_only:
-			return True, 'skipped: probing.pinger_only'
 		# static: what one measurement round asks of Atlas, against the account limits in the config
 		import math
 		n_probes = _n_probes(cfg)
@@ -232,8 +226,6 @@ def run(cfg, skip=()):
 	_check(rows, 'RIPE Atlas quotas fit one round; cost of a full run', c_atlas_quota)
 
 	def c_snapshot():
-		if _pinger_only:
-			return True, 'skipped: probing.pinger_only (no Atlas probes)'
 		fn = cfg['deployment']['probe_snapshot']
 		if not fn or not os.path.exists(fn):
 			return False, 'deployment.probe_snapshot {!r} not found'.format(fn)

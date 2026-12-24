@@ -6,9 +6,8 @@
 cd "$(dirname "$0")/.."
 PY=${PY:-$HOME/onnet/venv312/bin/python}
 ISO=onnet/dryrun/isolate.sh
-# The selftest is pinned to the example config: the operator's onnet/live_config.toml (pinger_only, probe
-# payload, mux list) would change what the rounds measure. 2026-12-24: pinger_only=true gave 25 wrong
-# catchment rows out of 1476 on the robust round, a limitation of pinger-only probing, not a defect.
+# The selftest is pinned to the example config: the operator's onnet/live_config.toml (probe payload, mux
+# list, prefixes) would change what the rounds measure.
 export SCULPTOR_ONNET_CONFIG=${SCULPTOR_ONNET_CONFIG:-onnet/live_config.example.toml}
 QUICK=0; O=$HOME/onnet/runs/selftest
 while [ $# -gt 0 ]; do case $1 in --quick) QUICK=1 ;; --out) O=$2; shift ;; esac; shift; done

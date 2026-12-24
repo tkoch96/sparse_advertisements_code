@@ -8,7 +8,6 @@ is announced. Both write `~/onnet/runs/<name>.log`, ending in `BRINGUP rc=<statu
 | File | Purpose | Who calls it / how to run |
 |---|---|---|
 | `rehearse_3sites_2prefixes.sh` | Dry-run rehearsal on the 2024 prototype (Atlas clients, replayed truth) at vtrnewyork (mux vtrnewjersey), vtratlanta, vtrmiami. Its two prefixes are placeholders (184.164.238/239.0/24). | `onnet/bringup/rehearse_3sites_2prefixes.sh` |
-| `rehearse_apnic_3sites_2prefixes.sh` | Dry-run rehearsal on the APNIC-seeded deployment, pinger only, with the two allocated prefixes; default sites vtrnewjersey, vtratlanta, vtrtoronto. | `onnet/bringup/rehearse_apnic_3sites_2prefixes.sh [sites] [iters]`; also `integration_tests/verify_onnet.py` (bring-up case) |
 | `README.md` | This file. | |
 
 vtrmiami has no APNIC campaign data, so the APNIC rehearsal uses Toronto as its third site; any

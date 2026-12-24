@@ -39,7 +39,7 @@ realisability model.
 | Module | Owns | Called by | Settings it reads |
 |---|---|---|---|
 | `core/learn_preferences.py` | The seam: picks the backend, exact-hit cache, accounting, advertisement budget/ledger, run-settings fingerprint | `sparse_advertisements_v3`, `optimal_adv_wrapper`, evaluation drivers | `SCULPTOR_MEASUREMENT_BACKEND`, `SCULPTOR_ONNET_BACKEND`, `SCULPTOR_SEAM_*`, `SCULPTOR_ADV_*`, `SCULPTOR_TRUE_OBJ_CADENCE`, `SCULPTOR_BELIEF_MEMO`, `SCULPTOR_ONNET_REALISABILITY`, `SCULPTOR_ONNET_WORKER_SEED` |
-| `core/realworld_measure_wrapper.py` | Real-mode measurement: announcements → catchments → preference edges; replay of past runs | the seam (shim, dryrun, live) | `SCULPTOR_ONNET_ROBUST_ROUNDS`, `_PINGER_ONLY`, `_PROBE_*`, `_MIN_EDGE_CONFIDENCE`, `SCULPTOR_MEAS_STORE*`, speed switches |
+| `core/realworld_measure_wrapper.py` | Real-mode measurement: announcements → catchments → preference edges; replay of past runs | the seam (shim, dryrun, live) | `SCULPTOR_ONNET_ROBUST_ROUNDS`, `_PROBE_*`, `_MIN_EDGE_CONFIDENCE`, `SCULPTOR_MEAS_STORE*`, speed switches |
 | `onnet/settings.py` | Declaration of every on-Internet environment variable (default, group, meaning); `fast()` speed switches | everything below | — |
 | `onnet/config.py` | The TOML configuration (paths, prefixes, muxes, community limits, probing, Atlas) and the `PEERING_*` environment exported from it; imports the measurement stack from `testbed/` | `onnet/__main__`, `run`, `real_testbed`, `preflight`, dry-run sandbox | `SCULPTOR_ONNET_CONFIG` |
 | `onnet/real_testbed.py` | Mode selection and gates, the live primitives (announce, withdraw, ping, Atlas) | the wrapper, `onnet/run.py`, `onnet/dryrun/seam.py` | `SCULPTOR_ONNET_BACKEND`, `SCULPTOR_LIVE_CONFIRM`, `SCULPTOR_DRYRUN_DIR` |

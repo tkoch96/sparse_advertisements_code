@@ -65,8 +65,6 @@ _S = [
 	# -- real-mode measurement wrapper (core/realworld_measure_wrapper.py)
 	Setting('SCULPTOR_ONNET_ROBUST_ROUNDS', '0', 'rounds',
 		"1: measurement rounds through onnet/testbed.py Robust_Round_Runner (the seam sets it)."),
-	Setting('SCULPTOR_ONNET_PINGER_ONLY', '0', 'rounds',
-		"1: no RIPE Atlas; the catchment site comes from the pinger, the peer from the advertisement or the seed latency."),
 	Setting('SCULPTOR_ONNET_PROBE_SNAPSHOT', None, 'rounds',
 		"RIPE Atlas probe-archive snapshot used instead of the 2024 file names."),
 	Setting('SCULPTOR_ONNET_PROBE_MISS_LIMIT', None, 'rounds',

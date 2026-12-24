@@ -32,8 +32,7 @@ DEFAULTS = {
 		'rfd_wait_prefix_s': 3600, 'rfd_wait_as_s': 2700, 'route_convergence_s': 30, 'propagate_s': 60,
 		'cmd_timeout_s': 120, 'min_reannounce_s': 600,
 	},
-	'probing': {'pinger_rate_pps': 1000, 'pinger_rounds': 30, 'pinger_max_total_pps': 1000, 'info_url': '', 'blocklist': '', 'scamper_monitor': '',
-		'pinger_only': False},
+	'probing': {'pinger_rate_pps': 1000, 'pinger_rounds': 30, 'pinger_max_total_pps': 1000, 'info_url': '', 'blocklist': '', 'scamper_monitor': ''},
 	'atlas': {
 		'api_key_env': 'RIPE_ATLAS_API_KEY', 'api_key_file': '', 'server': 'atlas.ripe.net',
 		'daily_traceroute_cap': 15000, 'min_credit_balance': 1000000, 'credits_per_traceroute': 40,
@@ -147,8 +146,6 @@ def env_for(cfg):
 		'RIPE_ATLAS_API_KEY_FILE': os.path.expanduser(at['api_key_file']) if at['api_key_file'] else '',
 		'SCULPTOR_ONNET_PROBE_SNAPSHOT': cfg['deployment']['probe_snapshot'],
 	}
-	if pr.get('pinger_only'):
-		env['SCULPTOR_ONNET_PINGER_ONLY'] = '1'     # false leaves the variable alone (onnet run --apnic sets it)
 	return env
 
 

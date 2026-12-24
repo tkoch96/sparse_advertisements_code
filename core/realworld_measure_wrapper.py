@@ -77,12 +77,6 @@ def latency_guess_confidence(candidate_lats, measured):
 		return 0.5
 	return round(d[1] / (d[0] + d[1]), 4)
 
-def pinger_only():
-	"""[onnet apnic] SCULPTOR_ONNET_PINGER_ONLY=1: clients have no RIPE Atlas probe (APNIC /24 targets). No
-	traceroutes are started; the SITE of the catchment comes from the pinger (which tunnel saw the reply)
-	and the PEER from the advertisement when it has one peer at that site, else from the seed latency."""
-	return os.environ.get('SCULPTOR_ONNET_PINGER_ONLY', '0') == '1'
-
 def popps_to_hash(popps):
 	popps = sorted(popps)
 	popps_str = ",".join(["-".join(el) for el in popps])
@@ -366,10 +360,7 @@ class Advertisement_Experiments_Wrapper:
 			cache_fn = os.path.join(self.run_dir, 'tmp_ripe_results-{}.pkl'.format(int(_now())))
 
 		if not (os.path.exists(popp_lat_fn) and os.path.exists(cache_fn)):
-			if pinger_only():
-				atlas_probes = [[] for _ in every_client_of_interest]     # no traceroutes: site and peer from the pinger alone
-			else:
-				atlas_probes = list([[self.client_to_ripe_probe(addr) for addr in sub_every_client_of_interest] for sub_every_client_of_interest in every_client_of_interest])
+			atlas_probes = list([[self.client_to_ripe_probe(addr) for addr in sub_every_client_of_interest] for sub_every_client_of_interest in every_client_of_interest])
 			total_n_probe_measurements = sum(len(probe_set) for probe_set in atlas_probes)
 			print("About to conduct measurements using {} probes...".format(total_n_probe_measurements))
 			_sleep(20) # give me a chance to exit if this seems wrong
@@ -423,7 +414,6 @@ class Advertisement_Experiments_Wrapper:
 			'3' if os.environ.get('SCULPTOR_ONNET_ROBUST_ROUNDS', '0') == '1' else '1'))
 		# [onnet] provenance of every inference made in this parse: (adv hash, client) -> (method, confidence, measured ms)
 		self.last_parse_meta = {}
-		_pinger_only = pinger_only()
 		with open(popp_lat_fn, 'w') as f:
 			for popps, client_set, ripe_results_set, pinger_results_set in zip(prefix_popps, every_client_of_interest, ripe_results, pinger_results):
 				_adv_hash = popps_to_hash(popps)
@@ -458,34 +448,31 @@ class Advertisement_Experiments_Wrapper:
 					except KeyError:
 						# since been removed as a ug
 						continue
-					if _pinger_only:
-						ripe_probe, ripe_trace_result = None, ["*"]
-					else:
+					try:
+						ripe_probe = self.client_to_ripe_probe(client)
+					except KeyError:
+						# since been deleted, continue
+						continue
+					try:
+						ripe_trace_result = ripe_results_set[0][ripe_probe]
+						self.has_had_measurement[ripe_probe] = None
+					except KeyError:
 						try:
-							ripe_probe = self.client_to_ripe_probe(client)
-						except KeyError:
-							# since been deleted, continue
-							continue
-						try:
-							ripe_trace_result = ripe_results_set[0][ripe_probe]
-							self.has_had_measurement[ripe_probe] = None
-						except KeyError:
-							try:
-								self.has_had_measurement[ripe_probe]
-								## It's possibly active, so just guess based on the popp
-								ripe_trace_result = ["*"]
-								if is_interesting_ug(ug):
-									print("Missed traceroute result for {} on {}, skipping...".format(ug, popps))
+							self.has_had_measurement[ripe_probe]
+							## It's possibly active, so just guess based on the popp
+							ripe_trace_result = ["*"]
+							if is_interesting_ug(ug):
+								print("Missed traceroute result for {} on {}, skipping...".format(ug, popps))
 
-							except KeyError:
-								# print("No results for probe {}, possibly remove".format(ripe_probe))
-								# [onnet r3] SCULPTOR_ONNET_PROBE_MISS_LIMIT=n: a probe/client that has never
-								# answered is only dropped after n advertisements without an answer (the
-								# original, n=1, deletes it the first time; one lost Atlas result did that)
-								if self._miss(('probe', ripe_probe)) < _miss_limit:
-									continue
-								self.remove_probe(ripe_probe)
+						except KeyError:
+							# print("No results for probe {}, possibly remove".format(ripe_probe))
+							# [onnet r3] SCULPTOR_ONNET_PROBE_MISS_LIMIT=n: a probe/client that has never
+							# answered is only dropped after n advertisements without an answer (the
+							# original, n=1, deletes it the first time; one lost Atlas result did that)
+							if self._miss(('probe', ripe_probe)) < _miss_limit:
 								continue
+							self.remove_probe(ripe_probe)
+							continue
 					if client not in pinger_results_set:
 						try:
 							self.has_had_measurement[client]
@@ -525,30 +512,6 @@ class Advertisement_Experiments_Wrapper:
 							self.del_client(client)
 							continue
 					this_pop_possible_popps = list([popp for popp in possible_popps if popp[0] == pop])
-					if _pinger_only:
-						# [onnet apnic] peer inference without a traceroute. Latency is taken as a constant of
-						# (user group, ingress), so among the advertised peers at the reached site the seed
-						# latency picks the peer; one advertised peer at the site needs no guess.
-						if len(this_pop_possible_popps) == 1:
-							winning_popp, _method, _conf = this_pop_possible_popps[0], 'only_popp_at_site', 0.97
-						elif len(this_pop_possible_popps) > 1:
-							winning_popp = this_pop_possible_popps[np.argmin([np.abs(self.ug_perfs[ug][popp] - latency) for popp in this_pop_possible_popps])]
-							_method, _conf = 'latency_guess', latency_guess_confidence([self.ug_perfs[ug][popp] for popp in this_pop_possible_popps], latency)
-						else:
-							at_site = [tuple(popp) for popp in popps_by_pop.get(pop, []) if tuple(popp) in self.ae.popps]
-							if len(at_site) == 1:
-								winning_popp = at_site[0]
-								self.add_ug_perf(ug, winning_popp, latency)   # an ingress the seed did not know for this user group
-								_method, _conf = 'added_popp', 0.8
-							else:
-								if is_interesting_ug(ug):
-									print("Pinger-only: {} reached {} with {} advertised peers there and no seed latency, skipping...".format(ug, pop, len(at_site)))
-								continue
-						f.write("{},{},{},{},{},{},{}\n".format(pref_to_ip(pref),int(time.time()),
-							client, winning_popp[0], winning_popp[1], 0, self.ug_perfs[self.ip_to_ug[client]][winning_popp]))
-						self.last_parse_meta[_adv_hash, client] = (_method, _conf, float(latency))
-						continue
-
 					## First, try a less-strict way of parsing the peer
 					confident_inference = False
 					_method, _conf = 'traceroute', 0.95
@@ -1568,11 +1531,6 @@ class RIPE_Atlas_Utilities:
 		self.atlas_24_to_probe_ids = {}
 
 
-		if pinger_only():
-			# [onnet apnic] no RIPE Atlas probes at all: the catchment comes from the pinger. Nothing to load
-			# (the live run of 2026-12-24 failed here on a snapshot file that does not exist in pinger-only mode).
-			self._probe_rows, self._probe_rows_fn = [], None
-			return
 		if os.environ.get('SCULPTOR_ONNET_PROBE_SNAPSHOT'):
 			# [onnet] deployment.probe_snapshot of the on-Internet configuration (absolute path); it
 			# wins over the 2024 per-prototype defaults (a 2024 snapshot does not describe today's probes)
@@ -1677,8 +1635,17 @@ class RIPE_Atlas_Utilities:
 				these_addresses_anycast_perfs[k]
 			except KeyError:
 				continue
+			if ip32_to_24(k) not in self.atlas_24_to_country:
+				# [onnet] the probe that measured this address in 2024 is not in today's snapshot (left Atlas,
+				# disconnected, or renumbered): it drops out of the deployment (RUNBOOK row 8)
+				n_departed = getattr(self, 'n_departed_probes', 0) + 1
+				self.n_departed_probes = n_departed
+				continue
 			country = self.atlas_24_to_country[ip32_to_24(k)]
 			asn = self.atlas_24_to_asn[ip32_to_24(k)]
+			if country is None or asn is None:
+				self.n_departed_probes = getattr(self, 'n_departed_probes', 0) + 1   # snapshot row without country/ASN: unusable as a user group key
+				continue
 			if country != 'US':
 				try:
 					already_used[country,asn]
@@ -1701,7 +1668,7 @@ class RIPE_Atlas_Utilities:
 		for k,v in pruned_these_addresses_perfs.items():
 			print("{} (Probe ID {}) -- {}".format(k,self.atlas_24_to_probe_ids[ip32_to_24(k[2])], v))
 			if np.random.random() > .99: break
-		print("{} interesting probes".format(len(pruned_these_addresses_perfs)))
+		print("{} interesting probes ({} 2024 addresses dropped: probe not in the snapshot)".format(len(pruned_these_addresses_perfs), getattr(self, 'n_departed_probes', 0)))
 
 		for ug in list(pruned_these_addresses_perfs):
 			if len(pruned_these_addresses_perfs[ug]) <= 1:

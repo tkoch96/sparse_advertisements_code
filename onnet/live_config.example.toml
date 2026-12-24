@@ -45,9 +45,6 @@ info_url        = ""          # payload of every probe: a page that describes th
                               # needs a pinger built with --payload (docs/onnet/RUNBOOK.md (Real binaries)); preflight FAILS while empty
 blocklist       = ""          # do-not-probe list, one address or CIDR per line; "" = <state_dir>/data/probe_blocklist.txt
 scamper_monitor = ""          # scamper -M <contact>
-pinger_only     = false        # true: no RIPE Atlas traceroutes; the catchment SITE comes from the pinger and the PEER
-                              # from the advertisement (one peer at that site) or the seed latency. Needed for
-                              # APNIC-seeded deployments (onnet run --apnic), whose clients have no Atlas probe
 
 [atlas]
 api_key_env  = "RIPE_ATLAS_API_KEY"    # name of the environment variable that holds the key
