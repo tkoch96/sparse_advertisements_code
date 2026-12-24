@@ -1362,3 +1362,23 @@ No tracebacks, no HiGHS demotions in either leg. The placeholder prefixes were u
 measures the model's advertisements len(allocated) at a time (`onnet/testbed.py measure()`), so two real /24s
 serve a 10-prefix plan in 5 rounds per measurement; the virtual clock charges every round. The budget cap that
 `onnet run` applied (commit 9784ee9) was wrong and is removed. See the demo5_real leg below.
+
+### demo5_real: the same 5-site run with only the two real /24s (`~/onnet/demo5_real.sh`, 2026-12-24)
+
+Default 10-prefix plan, PEERING prefixes 138.185.230.0/24 and 138.185.231.0/24 only. The table is identical
+to the 16-prefix dry run to every printed digit (SCULPTOR 49.63, PAINTER 50.38, AnyOpt 52.80, anycast 60.43,
+OPP 49.09): the testbed measures the advertisements two at a time, and nothing else changes. What changes is
+the virtual clock, from `accounting.json` rows (testbed hours by phase):
+
+| Phase | 16 prefixes | 2 prefixes |
+|---|---|---|
+| SCULPTOR training measurements, 50 iters | 5.7 h | 22.1 h |
+| SCULPTOR true-objective logging | 0.8 h | 3.7 h |
+| PAINTER training | 3.1 h | 6.0 h |
+| AnyOpt training | 40.6 h | 27.1 h |
+| Failure evaluation, paper-table only | 108.5 h | 122.6 h |
+| Whole pipeline, virtual days | 6.62 | 7.57 |
+
+Advertisement rounds 211 -> 266. So a live 5-site SCULPTOR training on two prefixes is about a day of
+measurement time, not a reason to change the plan. The AnyOpt decrease is route-flap-damping bookkeeping
+(fewer prefixes, fewer per-prefix waits overlapping its one-popp probes) and is worth a look if AnyOpt timing matters.
