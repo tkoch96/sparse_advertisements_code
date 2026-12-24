@@ -691,3 +691,39 @@ and leaves SCULPTOR's near zero. A 2-5 day re-solve period is motivated for
 AnyOpt and PAINTER under correlated drift; SCULPTOR does not need it at that
 scale. Numbers at 9 days can be below those at 3 days (50 draws per horizon,
 drawn independently).
+
+## A/B ladder: why the 3-site 2-prefix demo congested (2026-12-24)
+
+Start from the APNIC paper-table env of record (`SCULPTOR_APNIC=1 SCULPTOR_N_USERS_PER_PEER=42
+SCULPTOR_APNIC_VOL_XFORM=log SCULPTOR_GRAD_BUDGET_SCALE=0.25 SCULPTOR_MC_NUM=1`), plain emulator, default
+site choice and prefix budget, all strategies, avg_latency, 30 iters; then flip one demo setting per run.
+Scripts `~/onnet/ab_ladder.sh`, tables `figures/onnet_seam/table_ab_*`, summary `~/onnet/runs/ab_ladder/results.txt`.
+
+| Cell | OPP | SCULPTOR | PAINTER | AnyOpt | Anycast | SCULPTOR congested |
+|---|---|---|---|---|---|---|
+| paper env, 3 sites, 10 prefixes | 46.2 | 47.5 | 47.7 | 49.9 | 60.3 | 0 |
+| paper env, 5 sites, 10 prefixes | 49.4 | 49.9 | 51.0 | 52.7 | 61.8 | 0 |
+| paper env, 8 sites, 12 prefixes | 42.7 | 43.2 | 44.3 | 47.4 | 57.4 | 0 |
+| 3 sites, NA sites NJ Atlanta Toronto | 101.2 | 101.8 | 102.3 | 102.9 | 104.5 | 0 |
+| 3 sites, linear volumes | 72.7 | 73.2 | 75.4 | 81.4 | 86.0 | 0 |
+| 3 sites, 15 users per peer | 45.1 | 45.9 | 48.0 | 50.2 | 59.4 | 0 |
+| 3 sites, gradient scale 1 | 46.2 | 46.8 | 47.6 | 48.4 | 57.7 | 0 |
+| 3 sites, 2 prefixes | 46.2 | 63.2 | 50.9 | 56.8 | 57.7 | 28% |
+
+Only the 2-prefix budget breaks SCULPTOR; PAINTER and AnyOpt are unaffected by it. The earlier demo stacked
+2 prefixes on linear volumes and far-away sites, hence 95% congested. Known behaviour, not a bug: small
+prefix budgets are hard for SCULPTOR.
+
+### 5-site demo, default budget of 10 prefixes, 50 iters (`~/onnet/demo5.sh`)
+
+Sites Delhi, Manchester, Paris, Tokyo, Warsaw; paper env plus the on-Internet layer (pinger-only probing,
+sites as muxes, realisability care/20, dry-run overrides with 16 placeholder /24s so the budget is not capped
+to the two real prefixes). Emulator leg and dry-run leg agree to 0.1 ms except the resilience column.
+
+| Leg | OPP | SCULPTOR | PAINTER | AnyOpt | Anycast | SCULPTOR cong under PoPP failure | PAINTER cong under PoPP failure |
+|---|---|---|---|---|---|---|---|
+| emulator | 49.09 | 49.51 | 50.38 | 52.79 | 60.43 | 0.75% | 2.98% |
+| dry run | 49.09 | 49.63 | 50.38 | 52.80 | 60.43 | 1.54% | 3.85% |
+
+No tracebacks, no HiGHS demotions in either leg. Live on PEERING we own two /24s, so a 5-site live run
+needs more prefixes from PEERING or accepts the 2-prefix regime.
