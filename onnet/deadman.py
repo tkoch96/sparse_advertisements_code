@@ -54,8 +54,19 @@ def arm(cfg, hours=None, refresh=False):
 		if not refresh:
 			return False
 		disarm()
+	# a failed earlier firing leaves the service unit in "failed" and systemd-run then refuses the name
+	_run(['sudo', '-n', 'systemctl', 'reset-failed', UNIT + '.service'])
 	cmd = ['sudo', '-n', 'systemd-run', '--on-active={}'.format(int(hours * 3600)), '--unit=' + UNIT,
-		'--working-directory=' + _config.REPO, '--setenv=PYTHONPATH=' + _config.REPO] + command(cfg)
+		'--working-directory=' + _config.REPO, '--setenv=PYTHONPATH=' + _config.REPO]
+	# The unit runs under systemd with an empty environment: hand it the gates the arming shell holds,
+	# or the network guard refuses the withdraw (it did at 06:35 UTC on 2026-12-24, with nothing
+	# announced; a live run would have been left announced).
+	for k in ('SCULPTOR_ONNET_OPERATOR', 'SCULPTOR_ONNET_BACKEND', 'SCULPTOR_ONNET_CONFIG', 'SCULPTOR_DRYRUN_ISOLATED'):
+		if os.environ.get(k):
+			cmd.append('--setenv={}={}'.format(k, os.environ[k]))
+	# systemd runs the unit as root with HOME=/root: the config's "~/onnet/..." paths must still be this user's
+	cmd.append('--setenv=HOME=' + os.path.expanduser('~'))
+	cmd += command(cfg)
 	rc, out = _run(cmd)
 	if rc != 0 or not is_armed():
 		raise RuntimeError("could not arm the dead-man timer (exit {}): {}".format(rc, out[:300]))

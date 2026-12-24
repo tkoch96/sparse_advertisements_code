@@ -1295,3 +1295,14 @@ Two bugs the rehearsal exposed, both in the 2024 path, both fixed:
 Still missing for the live relaunch: the RIPE Atlas API key file (`~/onnet/secrets/ripe_atlas.key`, mode 600, first line
 the key) or `RIPE_ATLAS_API_KEY`; the key in the 2024 scripts must not be copied by an agent. Launcher: `~/onnet/live_run_2024.sh`.
 
+### Dead-man timer was a dud (found 2026-12-24 06:35 UTC, fixed 07:33 UTC)
+
+The 3-hour dead-man armed during the live session fired at 06:35 UTC and its `withdraw-all --blanket` was REFUSED by the
+network guard: the transient systemd unit had no `SCULPTOR_ONNET_OPERATOR` / `SCULPTOR_ONNET_BACKEND`, and ran as root with
+`HOME=/root`, so `~/onnet/peering_client/peering` did not exist either. Nothing was announced at the time, so no harm; with a
+live run dead it would have left prefixes announced. The dry-run drill never saw it because it runs the unit's command itself
+inside the isolate environment. `onnet/deadman.py arm` now passes the gates and `HOME` into the unit and clears a failed earlier
+unit first. Proof: armed for 90 s under the live gates with nothing announced; the unit ran `withdraw-all: 8 withdrawn, 0 failed,
+still exported: nothing`, exit 0. Re-armed for 3 h (fires 10:33 UTC). Arming right after a firing can race the still-running
+service ("Failed to start transient timer unit"): wait for it or arm again.
+
