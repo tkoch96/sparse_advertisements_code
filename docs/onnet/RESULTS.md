@@ -1399,3 +1399,47 @@ iterations (period 4): PROBE at iterations 4 and 8 only. Note: scheduled mode in
 Resumed at 21:11 UTC with `--resume` (checkpoint state-2, measurement store, journals empty): the new code (traceroute
 retry, per-round dead-man, gate fix, miss limit 1) is live. Iterations run at a few seconds each; the groundings at 25 and 50
 and the final evaluation are the remaining testbed time.
+
+### Run complete: 52 iterations, 3 groundings, 16.4 testbed hours (2026-12-25, 08:41 UTC)
+
+The 2024 prototype run finished on its own at iteration 52 when the probe budget was spent (setup grounding plus the
+scheduled groundings at 25 and 50). Nothing left announced, journal empty, 0 RIS peers, result in
+`runs/live_2024_3s_20261224/onnet_run_result_resume.json`.
+
+| step | UTC | testbed |
+|---|---|---|
+| setup measurement, 9 advertisements in 5 rounds | 12-24 16:24 to 20:45 | 17 announcements |
+| stop at iteration 3 for the gate fix, resume from state-2 | 21:06 to 21:11 | none |
+| grounding at iteration 25, 6 rounds | 21:13 to 02:52 | 30 announcements |
+| iterations 26 to 50 | 02:52 to 02:54 | none |
+| grounding at iteration 50, 6 rounds | 02:54 to 08:41 | 34 announcements |
+
+Totals over both processes: 81 announcements, 7,243 Atlas traceroutes, 7,125 pinger rows, 16.4 testbed hours, solver compute
+negligible. One round costs about 36 minutes of measuring and the 3,600 s damping wait, so 6 rounds are 6 hours.
+
+Measured ground truth (mean latency cost, lower is better) and the model's belief:
+
+| advertisement | ground truth | belief |
+|---|---|---|
+| initial, iteration 0 | 46.65 | 98.4 before the setup measurement |
+| iteration 25 | 46.04 | within about 1 of ground truth from iteration 2 on |
+| iteration 50 | 45.63 | 45.58 at the end, error 0.05 |
+
+The plotted one-prefix-per-peering reference sits near 45.3 (read from `convergence_over_iterations.pdf`), so the 12-prefix
+advertisement ends about 0.3 above a reference that would need 82 prefixes. The deployment file has 382 user groups and 109
+ingresses; the solver's setup step that merges user groups, the same as in emulation, left 228 user groups and 82 ingresses.
+Final advertisement: 12 prefixes with 42, 12, 27, 43, 21, 22, 21, 22, 19, 18, 26 and 18 ingresses.
+
+Not measured: the final advertisement. Iterations 51 and 52 changed 18 of the 984 entries across 11 prefixes after the last
+grounding, so the 45.63 is the ground truth of the iteration-50 advertisement; the final one has only the belief. Measuring it
+is the 2024 evaluation step (12 prefixes, 6 rounds of 2, about 6 hours minus cache hits) and is not started.
+
+Cache watch over the two groundings (Tom's order): each grounding re-measured only the ingress sets the solver changed, and each
+set was asked only at the groups still ambiguous for it, 11 to 392 of 444 probes; rows matched asks except for narrow sets where
+most asked groups have no path. The same 1 or 2 probes were missing from every Atlas measurement; the in-round retry got 0 of
+them back each time. No re-measurement of known information and no wrongly skipped set was seen. Whether the parse dropped the
+persistent non-responders under miss limit 1 is not verified (no deletion line in the log).
+
+Archive: result json, plots, csvs, announce log, journal, measurement store and the five run logs are on the storage box under
+`/box/home/ubuntu/sparse_advertisements_code/runs/live_2024_3s_20261224/` and `logs/onnet/` (70 files, md5-verified). The 53
+checkpoints stay on the VM only (126 MB).
