@@ -511,16 +511,24 @@ class Advertisement_Experiments_Wrapper:
 					except IndexError:
 						# backward compatability, tmp
 						pass
+					# [onnet 2026-12-26] the pinger's RTT includes the PEERING tunnel from the mux to this host
+					# (measured per site in self.ae.pop_vpn_lats, 16-39 ms here); the per-ingress latencies the
+					# guess below compares against were measured from the sites directly, so take the tunnel out.
+					# The csv writers in the testbed already do this (rtt - pop_vpn_lats); the parser never did,
+					# which made the closest-latency guess a coin flip (29% right, chance 31%).
+					_vpn = getattr(self.ae, 'pop_vpn_lats', {}) or {}
+					def _lat_at(_pop, _rtts):
+						return parse_lat(max(float(np.min(_rtts)) - float(_vpn.get(_pop, 0.0)), 0.0))
 					rtts_by_pop = get_rtts_by_pop(pinger_results_set[client])
 					if len(rtts_by_pop) == 1:
 						pop = list(rtts_by_pop)[0]
-						latency = parse_lat(np.min(rtts_by_pop[pop]))
+						latency = _lat_at(pop, rtts_by_pop[pop])
 					else:
 						last_n = 3 ## last N packets have to be to the same pop
 						rtts_by_pop = get_rtts_by_pop(pinger_results_set[client][-last_n:])
 						if len(rtts_by_pop) == 1:
 							pop = list(rtts_by_pop)[0]
-							latency = parse_lat(np.min(rtts_by_pop[pop]))
+							latency = _lat_at(pop, rtts_by_pop[pop])
 						else:
 							print("Oooooooops, not one PoP for client {}: {}.".format(client, pinger_results_set[client]))
 							self.del_client(client)
@@ -556,6 +564,15 @@ class Advertisement_Experiments_Wrapper:
 							prev_asn = asn
 					except IndexError:
 						pass
+					if ingress_peer is not None and (pop, ingress_peer) not in popps_with_siblings:
+						# [onnet 2026-12-26] the hop before Vultr may belong to a sibling ASN of an advertised peer
+						# (PCCW's 31713 for 3491, RETN's 57304 for 9002): same organisation in the siblings data.
+						# popps_with_siblings only pairs peers with peers, so resolve by organisation here.
+						_org = self.ae.utils.parse_asn(ingress_peer)
+						_sibs = [popp for popp in popps_by_pop.get(pop, []) if self.ae.utils.parse_asn(popp[1]) == _org]
+						if len(_sibs) == 1:
+							ingress_peer = _sibs[0][1]
+							_method, _conf = 'sibling_org', 0.9
 					if (pop, ingress_peer) not in popps_with_siblings: ## we wouldn't expect this peer, for whatever reason.  So be more strict
 						## Convert Traceroute to peer ASN. We are very strict here, only allowing direct observable connections. Absolutely no unresponsive hops
 						ingress_peer = None

@@ -344,6 +344,12 @@ class AS_Utils_Wrapper:
 			for as1 in v['siblingAs'][1:]:
 				if int(as1) == 20473: continue
 				uid = check_add_siblings(str(as0), str(as1), uid,v=1)
+		# [onnet 2026-12-26] local supplement for pairs the 2020-2022 files miss (data/siblings_supplement.json:
+		# {"pairs": [[asn, asn], ...]}); applied last so every organisation id above is unchanged
+		supp_fn = os.path.join(DATA_DIR, 'siblings_supplement.json')
+		if os.path.exists(supp_fn):
+			for sib_a, sib_b in json.load(open(supp_fn, 'r')).get('pairs', []):
+				uid = check_add_siblings(str(sib_a), str(sib_b), uid)
 		# form the inverse image of the mapping
 		self.org_to_as = {}
 		for sib_as, org_id in self.as_siblings.items():

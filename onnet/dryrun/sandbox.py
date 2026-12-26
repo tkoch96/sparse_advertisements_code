@@ -163,8 +163,10 @@ def build(sandbox, world_dir, base_cfg=None, overrides=None):
 	# ---- peering_measurements data: real reference files by link, session table + IP-to-AS for the world
 	src_data = overrides.get('pm_data_from') or os.path.join(base_cfg['paths']['state_dir'], 'data')
 	data = os.path.join(sandbox, 'pm_state', 'data')
-	for fn in REAL_DATA_FILES:
+	for fn in REAL_DATA_FILES + ['siblings_supplement.json']:
 		src = os.path.join(src_data, fn)
+		if fn == 'siblings_supplement.json' and not os.path.exists(src):
+			continue                     # optional local supplement (2026-12-26), see generic_measurement_utils.check_load_siblings
 		if not os.path.exists(src):
 			raise RuntimeError("{} is missing: the dry run runs the real AS utilities and needs the real {} "
 				"(paths.state_dir/data in {})".format(src, fn, base_cfg.get('_file')))

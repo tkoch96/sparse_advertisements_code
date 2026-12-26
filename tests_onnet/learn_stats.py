@@ -47,6 +47,9 @@ def closure(g):
 		out[s] = seen
 	return out
 known = {}; frac = {}
+# direct contradictions: a beats b in one measured set, b beats a in another (noise or a wrong answer)
+contra = sum(1 for ug in ugs for a in beats[ug] for b in beats[ug][a] if a in beats[ug].get(b, ()))
+direct = sum(len(v) for ug in ugs for v in beats[ug].values())
 for ug in ugs:
 	c = closure(beats[ug]); known[ug] = c
 	n = len(reach[ug]); tot = n * (n - 1) // 2
@@ -75,7 +78,7 @@ res = {'checkpoint': last, 'advertisements_in_store': len(advs), 'observations':
 	'by_method': dict(by_method), 'user_groups': len(ugs), 'user_groups_with_observations': len(n_obs_ug),
 	'observations_per_ug_median': float(np.median([n_obs_ug.get(ug, 0) for ug in ugs])),
 	'pairs_ordered_share': {'mean': round(float(f.mean()), 4), 'volume_weighted': round(float((f * w).sum() / w.sum()), 4), 'median': round(float(np.median(f)), 4)},
-	'ugs_by_share_ordered': hist,
+	'ugs_by_share_ordered': hist, 'direct_edges': direct, 'contradictory_edges': contra,
 	'final_columns': deducible(final_cols), 'anycast_column': deducible([popps])[0], 'site_columns': deducible([[p for p in popps if p[0] == s] for s in sites]),
 	'by_measurement_call': [{'source': s, 'obs': v[0], 'time': datetime.datetime.fromtimestamp(v[1], datetime.timezone.utc).strftime('%m-%d %H:%M') if v[1] else None} for s, v in by_source.items()][-6:]}
 if as_json:
@@ -85,6 +88,7 @@ else:
 		res['advertisements_in_store'], res['observations'], ', '.join('{} {}'.format(v, k) for k, v in by_method.items()), len(n_obs_ug), len(ugs), res['observations_per_ug_median']))
 	print('preference order known: {:.1f}% of pairs (volume-weighted {:.1f}%, median {:.1f}%); user groups by share ordered: {}'.format(
 		100 * res['pairs_ordered_share']['mean'], 100 * res['pairs_ordered_share']['volume_weighted'], 100 * res['pairs_ordered_share']['median'], hist))
+	print('direct preference edges: {} , of which contradictory (both directions seen): {} ({:.1f}%)'.format(direct, contra, 100 * contra / max(direct, 1)))
 	fc = res['final_columns']
 	print('final columns ({}): answerable from the order {} , ambiguous {} , no route {} (per column answerable/ambiguous: {})'.format(len(fc),
 		sum(r['answerable'] for r in fc), sum(r['ambiguous'] for r in fc), sum(r['no_route'] for r in fc), ' '.join('{}/{}'.format(r['answerable'], r['ambiguous']) for r in fc)))

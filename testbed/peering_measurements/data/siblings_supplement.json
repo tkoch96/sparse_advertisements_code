@@ -1,0 +1,2 @@
+{"_comment": "sibling ASN pairs missing from the 2020-2022 sibling files; seen as the hop before Vultr in Dec 2026 traceroutes. 57304 JSC RetnNet / 9002 RETN; 201011 Core-Backbone GmbH / 33891 Core-Backbone",
+ "pairs": [["57304", "9002"], ["201011", "33891"]]}
