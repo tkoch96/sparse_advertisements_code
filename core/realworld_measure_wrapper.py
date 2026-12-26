@@ -424,6 +424,22 @@ class Advertisement_Experiments_Wrapper:
 					rtts_by_pop[_pop] = [_rtt]
 			return rtts_by_pop
 		self.check_init_ae()
+		if getattr(self, '_replaying', False):
+			# [onnet 2026-12-26] a replay sees the FINAL pickle of a round, while the live parse saw it grow
+			# (re-parsed after every sub-round, missing probes repeated and merged, columns pruned). The
+			# "never answered -> delete the client" rule below is order-sensitive: live, a client that
+			# answered in a later sub-round had has_had_measurement set before an earlier gap was seen.
+			# Count every client / probe with an answer anywhere in this file as measured before parsing,
+			# so the rebuild keeps what the live run kept (a client with no answer in the file is still dropped).
+			for _prs in pinger_results:
+				for _client in _prs:
+					self.has_had_measurement[_client] = None
+			for _rrs in ripe_results:
+				try:
+					for _probe in _rrs[0]:
+						self.has_had_measurement[_probe] = None
+				except (IndexError, KeyError, TypeError):
+					pass
 		_miss_limit = int(os.environ.get('SCULPTOR_ONNET_PROBE_MISS_LIMIT',
 			'3' if os.environ.get('SCULPTOR_ONNET_ROBUST_ROUNDS', '0') == '1' else '1'))
 		# [onnet] provenance of every inference made in this parse: (adv hash, client) -> (method, confidence, measured ms)
@@ -692,8 +708,14 @@ class Advertisement_Experiments_Wrapper:
 
 	def check_info_consistent(self):
 		self.calls_to_update_deployment = []
+		# [onnet 2026-12-26] ingresses of the deployment itself are never "not a PoPP": the 2024 peer list
+		# (self.ae.popps) lacks some peers the deployment's latency data has (e.g. vtrnewyork/20764); pruning
+		# them here made a store rebuild delete knowledge the live run had kept (the live run never ran this).
+		_deployment_popps = set(tuple(p) for p in getattr(self, 'popps', []))
 		for ug in list(self.ug_perfs):
 			for popp in list(self.ug_perfs[ug]):
+				if popp in _deployment_popps:
+					continue
 				try:
 					self.ae.popps[popp]
 				except KeyError:

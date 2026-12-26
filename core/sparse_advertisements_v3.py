@@ -2773,6 +2773,14 @@ class Sparse_Advertisement_Solver(Sparse_Advertisement_Wrapper):
 				self.calc_cache.all_caches['parents_on'][ui][beaten_ingress,routed_ingress] = None
 			except KeyError:
 				self.calc_cache.all_caches['parents_on'][ui] = {(beaten_ingress,routed_ingress): None}
+		# [onnet 2026-12-26] the saved tracker can name UGs/ingresses the deployment no longer has (the
+		# measurement wrapper drops clients and UGs when it reloads its store, before this restore); the
+		# worker encoding indexes by the current deployment and raised KeyError. Prune as update_deployment does.
+		_n_before = sum(1 for v in self.parent_tracker.values() if v)
+		self._prune_parent_tracker()
+		_n_after = sum(1 for v in self.parent_tracker.values() if v)
+		if _n_after != _n_before:
+			print("load_optimization_state: pruned {} of {} parent-tracker entries for UGs/ingresses not in the current deployment".format(_n_before - _n_after, _n_before))
 		self.update_parent_tracker_workers()
 		print(np.sum(self.optimization_advertisement>.5,axis=0))
 

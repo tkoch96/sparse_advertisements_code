@@ -2155,7 +2155,11 @@ class Optimal_Adv_Wrapper:
 							beaten_ingress_obj.add_parent(routed_ingress_obj)
 						except AttributeError:
 							print("UG {} trying to add parent {} to {} but not in measured prefs, perfs: {}. popps in MP :{}".format(ug, routed_ingress, beaten_ingress, self.ug_perfs[ug], list(self.measured_prefs[ug])))
-							exit(0)
+							# [onnet 2026-12-26] was exit(0): an ingress the deployment has since dropped (check_info_consistent
+							# deletes perfs to peers that are not PoPPs, e.g. a route that entered through a non-advertised
+							# peer) can still be the recorded winner of an old measurement. That measurement cannot order
+							# anything for this UG any more; skip it instead of ending the process silently.
+							continue
 						routed_ingress_obj.add_child(beaten_ingress_obj)
 						self.parent_tracker[ug,beaten_ingress,routed_ingress] = True
 						try:
