@@ -86,19 +86,20 @@ except Exception as ex:
 	checks['catchments_right'] = False
 # 2. efficiency: rounds charged == rounds planned at the start of each phase (steady + pops_at_start + popps_at_start)
 p1 = res['eval1']['plan']; t1 = res['eval1']['testbed']
-planned = sum((p1.get(k) or {}).get('rounds') or 0 for k in ('steady', 'pops_at_start', 'popps_at_start') if isinstance(p1.get(k), dict))
+planned = sum((v or {}).get('rounds') or 0 for k, v in p1.items() if isinstance(v, dict) and (k.endswith(':steady') or k.endswith('_at_start')))
 res['eval1_rounds_planned'] = planned
 # the plan is an upper bound: columns measured early can make later ones deducible, so fewer rounds are charged
 checks['eval1_rounds_within_plan'] = planned > 0 and 0 < (t1.get('adv_rounds') or 0) <= planned
-checks['eval1_stats_present'] = bool(res['eval1']['stats']) and {r['scenario'] for r in res['eval1']['stats']} >= {'steady', 'sitefail', 'linkfail'}
+_st = res['eval1']['stats'] or []
+checks['eval1_stats_present'] = {(r['method'], r['scenario']) for r in _st} >= {('sculptor', 'steady'), ('sculptor', 'sitefail'), ('sculptor', 'linkfail'), ('anycast', 'steady'), ('anycast', 'linkfail'), ('unicast', 'steady')}
 # 3. idempotence: the second eval announces nothing and charges no time
 t2 = res['eval2']['testbed']; p2 = res['eval2']['plan']
-checks['eval2_no_announce'] = (t2.get('adv_rounds') or 0) == 0 and (t2.get('testbed_hours') or 0) == 0 and all(((p2.get(k) or {}).get('to_announce') or 0) == 0 for k in ('steady', 'pops', 'popps') if isinstance(p2.get(k), dict))
-g1 = (res['eval1']['result'] or {}).get('steady', {}).get('gt_objective'); g2 = (res['eval2']['result'] or {}).get('steady', {}).get('gt_objective')
+checks['eval2_no_announce'] = (t2.get('adv_rounds') or 0) == 0 and (t2.get('testbed_hours') or 0) == 0 and all(((v or {}).get('to_announce') or 0) == 0 for k, v in p2.items() if isinstance(v, dict))
+g1 = (res['eval1']['result'] or {}).get('sparse:steady', {}).get('gt_objective'); g2 = (res['eval2']['result'] or {}).get('sparse:steady', {}).get('gt_objective')
 checks['eval2_same_gt'] = g1 is not None and g1 == g2
 import math
 def _key(r):
-	return (r['scenario'], 'nan' if (isinstance(r['gap'], float) and math.isnan(r['gap'])) else round(r['gap'], 6), round(r['overloaded'], 6))
+	return (r['method'], r['scenario'], 'nan' if (isinstance(r['gap'], float) and math.isnan(r['gap'])) else round(r['gap'], 6), round(r['overloaded'], 6))
 s1 = {_key(r) for r in (res['eval1']['stats'] or [])}
 s2 = {_key(r) for r in (res['eval2']['stats'] or [])}
 checks['eval2_same_stats'] = bool(s1) and s1 == s2

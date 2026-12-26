@@ -32,6 +32,7 @@ def main(argv=None):
 		'prints the plan before announcing anything and writes onnet_run_result_eval.json')
 	ap.add_argument('--eval-plan', action='store_true', help='with --eval-final: print the plan of every phase (cache hits, columns to announce, rounds) and stop; nothing is announced')
 	ap.add_argument('--eval-phases', default='steady,pops,popps', help='with --eval-final: comma list of steady, pops (site failures), popps (ingress failures)')
+	ap.add_argument('--eval-strategies', default='sparse,anycast,one_per_pop', help='with --eval-final: sparse (the run\'s final advertisement), anycast (every ingress on one prefix), one_per_pop (one prefix per site); one prefix per ingress is the LP reference of the statistics')
 	ap.add_argument('--eval-max-rounds', type=int, default=0, help='with --eval-final: refuse a phase whose plan needs more measurement rounds than this (0 = no limit)')
 	ap.add_argument('--workers', type=int, default=int(os.environ.get('SCULPTOR_N_WORKERS', '2')))
 	ap.add_argument('--max-ugs', type=int, default=0, help='dry run only: keep this many user groups (a quick rehearsal)')
@@ -290,82 +291,116 @@ def _eval_final(sas, backend, args, run_dir):
 			return False
 		return True
 
-	# ---- steady state: the advertisement itself
-	cols_steady = [(j, [sas.popps[i] for i in np.where(a[:, j])[0]]) for j in range(a.shape[1]) if a[:, j].sum() >= 2]
-	pl = _plan(cols_steady)
-	pl['trivial_columns'] = int(a.shape[1]) - len(cols_steady)
-	out['plan']['steady'] = pl
-	_say('steady', pl, '; belief {} last measured {}'.format(out['belief_objective'], out['last_measured_objective']))
-	# ---- failures: plans from the current cache (a later phase benefits from what an earlier one measured)
+	# ---- the strategies compared: the run's advertisement, anycast, unicast (one prefix per site); one prefix per
+	# ingress is the LP reference the statistics measure every gap against (evaluations/actual_deployment_numbers.py)
+	strategies = {}
+	for name in [x.strip() for x in args.eval_strategies.split(',') if x.strip()]:
+		if name == 'sparse':
+			strategies[name] = a
+		elif name == 'anycast':
+			A = np.zeros_like(a); A[:, 0] = 1
+			strategies[name] = A
+		elif name == 'one_per_pop':
+			A = np.zeros_like(a)
+			sites = sorted(set(p[0] for p in sas.popps))
+			if len(sites) > a.shape[1]:
+				print('[onnet eval] one_per_pop needs {} prefixes, have {}: skipped'.format(len(sites), a.shape[1]), flush=True)
+				continue
+			for j, site in enumerate(sites):
+				for i, p in enumerate(sas.popps):
+					if p[0] == site:
+						A[i, j] = 1
+			strategies[name] = A
+		else:
+			print('[onnet eval] unknown strategy {}: skipped'.format(name), flush=True)
+	out['strategies'] = list(strategies)
+	# ---- plans, strategy by strategy, from the current cache
+	def _steady_cols(A):
+		return [(j, [sas.popps[i] for i in np.where(A[:, j])[0]]) for j in range(A.shape[1]) if A[:, j].sum() >= 2]
+	steady_to_announce = 0
+	for name, A in strategies.items():
+		pl = _plan(_steady_cols(A))
+		pl['trivial_columns'] = int(A.shape[1]) - len(_steady_cols(A))
+		out['plan'][name + ':steady'] = pl
+		steady_to_announce += pl['to_announce']
+		_say(name + ':steady', pl, '; belief {} last measured {}'.format(out['belief_objective'], out['last_measured_objective']) if name == 'sparse' else '')
+	# In real mode the user choice under an advertisement is a measured quantity: failure_scenarios_actual_deployment calls
+	# calculate_user_choice, which MEASURES an unmeasured advertisement (calculate_ground_truth_ingress). The failure plans
+	# therefore exist only once the steady states are measured; a plan-only run says so and stops instead of announcing
+	# (2026-12-26: the first plan run announced here).
 	scen = {}
-	# In real mode the user choice under `a` is a measured quantity: failure_scenarios_actual_deployment calls
-	# calculate_user_choice, which MEASURES an unmeasured advertisement (calculate_ground_truth_ingress). The plan
-	# of the failure phases therefore exists only once the steady state is measured; a plan-only run says so and
-	# stops instead of announcing (2026-12-26: the first plan run announced here).
-	if args.eval_plan and out['plan']['steady']['to_announce'] > 0:
-		print('[onnet eval] failure plans need the steady-state measurement first ({} columns to announce); run without --eval-plan, '
-			'or with --eval-phases steady, then plan again'.format(out['plan']['steady']['to_announce']), flush=True)
-		out['plan']['failures'] = 'not planned: steady state not measured yet'
+	if args.eval_plan and steady_to_announce > 0:
+		print('[onnet eval] failure plans need the steady-state measurements first ({} columns to announce); run without --eval-plan, '
+			'or with --eval-phases steady, then plan again'.format(steady_to_announce), flush=True)
+		out['plan']['failures'] = 'not planned: steady states not measured yet'
 		return out
-	for which in ('pops', 'popps'):
-		if which not in phases:
-			continue
-		iterover, iteri_to_ugs, carried = _we.failure_scenarios_actual_deployment(sas, a, which)
-		cols = _we.failure_columns_to_measure(sas, a, which, iterover)
-		cols_rw = [(k, [sas.popps[i] for i in np.where(c[:, 0])[0]]) for k, c in enumerate(cols)]
-		pl = _plan(cols_rw)
-		pl['scenarios'] = len(iterover)
-		pl['scenarios_total'] = len(sas.popps) if which == 'popps' else len(sas.pops)
-		pl['traffic_covered'] = round(float(sum(carried.get(i, 0) for i in iterover) / max(sum(carried.values()), 1e-12)), 4)
-		pl['columns_needed_before_cache'] = len(cols)
-		out['plan'][which] = pl
-		scen[which] = (iterover, iteri_to_ugs)
-		_say(which, pl, '; {} of {} scenarios, {:.1f}% of the traffic'.format(len(iterover), pl['scenarios_total'], 100 * pl['traffic_covered']))
-	tot_rounds = sum((out['plan'][k].get('rounds') or 0) for k in out['plan'] if k in phases)
+	for name, A in strategies.items():
+		for which in ('pops', 'popps'):
+			if which not in phases:
+				continue
+			iterover, iteri_to_ugs, carried = _we.failure_scenarios_actual_deployment(sas, A, which)
+			cols = _we.failure_columns_to_measure(sas, A, which, iterover)
+			pl = _plan([(k, [sas.popps[i] for i in np.where(c[:, 0])[0]]) for k, c in enumerate(cols)])
+			pl['scenarios'] = len(iterover)
+			pl['scenarios_total'] = len(sas.popps) if which == 'popps' else len(sas.pops)
+			pl['traffic_covered'] = round(float(sum(carried.get(i, 0) for i in iterover) / max(sum(carried.values()), 1e-12)), 4)
+			pl['columns_needed_before_cache'] = len(cols)
+			out['plan'][name + ':' + which] = pl
+			scen[(name, which)] = iterover
+			_say(name + ':' + which, pl, '; {} of {} scenarios, {:.1f}% of the traffic'.format(len(iterover), pl['scenarios_total'], 100 * pl['traffic_covered']))
+	tot_rounds = sum((v.get('rounds') or 0) for k, v in out['plan'].items() if isinstance(v, dict))
 	out['plan']['total_rounds_upper_bound'] = tot_rounds
-	print('[onnet eval] plan total: at most {} rounds (a failure phase re-plans after the earlier phases are measured)'.format(tot_rounds), flush=True)
+	print('[onnet eval] plan total: at most {} rounds (later phases re-plan after the earlier ones are measured)'.format(tot_rounds), flush=True)
 	if args.eval_plan:
 		return out
 
-	# ---- measure + evaluate
+	# ---- measure + evaluate, strategy by strategy
 	metrics = {'best_latencies': {0: {}}, 'latencies': {0: {}}, 'deployment': {0: {'ug_to_vol': dict(sas.ug_to_vol)}},
-		'popp_failures_latency_optimal_specific': {0: {}}, 'pop_failures_latency_optimal_specific': {0: {}}, 'adv': {0: {'sparse': a}}}
+		'popp_failures_latency_optimal_specific': {0: {}}, 'pop_failures_latency_optimal_specific': {0: {}}, 'adv': {0: dict(strategies)}}
 	t0 = time.time()
-	if 'steady' in phases and _allowed('steady', out['plan']['steady']):
-		sas.measure_ingresses(a)                               # training's grounding call (cache first)
-		gt = float(sas.measured_objective(a))
-		lats = sas.solve_lp_with_failure_catch(a)['lats_by_ug']
-		opp = sas.solve_lp_with_failure_catch(np.eye(sas.n_popps))['lats_by_ug']   # one prefix per ingress: the best case
-		metrics['latencies'][0]['sparse'] = {ug: float(lats[sas.ug_to_ind[ug]]) for ug in sas.ugs}
-		metrics['best_latencies'][0] = {ug: float(opp[sas.ug_to_ind[ug]]) for ug in sas.ugs}
-		out['result']['steady'] = {'gt_objective': gt, 'belief_objective': out['belief_objective'], 'last_measured_objective': out['last_measured_objective'],
-			'wall_s': round(time.time() - t0, 1)}
-		print('[onnet eval] steady: ground truth objective {:.4f} (belief {}, last measured {})'.format(gt, out['belief_objective'], out['last_measured_objective']), flush=True)
-	for which in ('pops', 'popps'):
-		if which not in phases:
-			continue
-		# re-plan: the steady state and the earlier phase may have answered some of these columns
-		iterover, _ = scen[which]
-		cols = _we.failure_columns_to_measure(sas, a, which, iterover)
-		pl = _plan([(k, [sas.popps[i] for i in np.where(c[:, 0])[0]]) for k, c in enumerate(cols)])
-		out['plan'][which + '_at_start'] = pl
-		if not _allowed(which, pl):
-			continue
-		t1 = time.time()
-		ret = _we.assess_failure_resilience_actual_deployment(sas, None, 'sparse', which=which, reload_wrapper=False, adv=a)
-		key = ('popp' if which == 'popps' else 'pop') + '_failures_latency_optimal_specific'
-		metrics[key][0]['sparse'] = ret['latency_delta_specific']
-		out['result'][which] = {'scenarios': len(iterover), 'rows': len(ret['latency_delta_specific']), 'wall_s': round(time.time() - t1, 1)}
-		print('[onnet eval] {}: {} scenarios evaluated, {} user rows'.format(which, len(iterover), len(ret['latency_delta_specific'])), flush=True)
+	opp = sas.solve_lp_with_failure_catch(np.eye(sas.n_popps))['lats_by_ug']   # one prefix per ingress: the best case
+	metrics['best_latencies'][0] = {ug: float(opp[sas.ug_to_ind[ug]]) for ug in sas.ugs}
+	for name, A in strategies.items():
+		if 'steady' in phases and _allowed(name + ':steady', out['plan'][name + ':steady']):
+			t1 = time.time()
+			if name == 'sparse':
+				sas.measure_ingresses(A)                           # training's grounding call (cache first)
+			else:
+				sas.calculate_ground_truth_ingress(A)              # the same measurement call, without touching the solver's record
+			gt = float(sas.measured_objective(A))
+			lats = sas.solve_lp_with_failure_catch(A)['lats_by_ug']
+			metrics['latencies'][0][name] = {ug: float(lats[sas.ug_to_ind[ug]]) for ug in sas.ugs}
+			out['result'][name + ':steady'] = {'gt_objective': gt, 'wall_s': round(time.time() - t1, 1)}
+			if name == 'sparse':
+				out['result'][name + ':steady'].update({'belief_objective': out['belief_objective'], 'last_measured_objective': out['last_measured_objective']})
+			print('[onnet eval] {} steady: ground truth objective {:.4f}'.format(name, gt), flush=True)
+		for which in ('pops', 'popps'):
+			if which not in phases:
+				continue
+			iterover = scen.get((name, which))
+			if iterover is None:
+				iterover, _, _ = _we.failure_scenarios_actual_deployment(sas, A, which)
+			# re-plan: the steady states and the earlier phases may have answered some of these columns
+			cols = _we.failure_columns_to_measure(sas, A, which, iterover)
+			pl = _plan([(k, [sas.popps[i] for i in np.where(c[:, 0])[0]]) for k, c in enumerate(cols)])
+			out['plan'][name + ':' + which + '_at_start'] = pl
+			if not _allowed(name + ':' + which, pl):
+				continue
+			t1 = time.time()
+			ret = _we.assess_failure_resilience_actual_deployment(sas, None, name, which=which, reload_wrapper=False, adv=A)
+			key = ('popp' if which == 'popps' else 'pop') + '_failures_latency_optimal_specific'
+			metrics[key][0][name] = ret['latency_delta_specific']
+			out['result'][name + ':' + which] = {'scenarios': len(iterover), 'rows': len(ret['latency_delta_specific']), 'wall_s': round(time.time() - t1, 1)}
+			print('[onnet eval] {} {}: {} scenarios evaluated, {} user rows'.format(name, which, len(iterover), len(ret['latency_delta_specific'])), flush=True)
 	# ---- the paper's statistics on a pickle of the paper's shape
 	pkl = os.path.join(run_dir, 'onnet_eval_metrics.pkl')
 	pickle.dump(metrics, open(pkl, 'wb'))
 	try:
 		from evaluations import actual_deployment_numbers as _adn
-		rows = [r for r in _adn.stats_from_pickle(pkl) if r['method'] == 'sculptor']
+		rows = _adn.stats_from_pickle(pkl)
 		out['stats'] = rows
 		for r in rows:
-			print('[onnet eval] {scenario:9s} gap {gap:.2f} ms  overloaded {overloaded:.1f}%  within 10/50/100 ms {within10:.1f}/{within50:.1f}/{within100:.1f}%  scenarios {n_scenarios}'.format(**r), flush=True)
+			print('[onnet eval] {method:8s} {scenario:9s} gap {gap:.2f} ms  overloaded {overloaded:.1f}%  within 10/50/100 ms {within10:.1f}/{within50:.1f}/{within100:.1f}%  scenarios {n_scenarios}'.format(**r), flush=True)
 	except Exception as e:
 		out['stats_error'] = repr(e)
 	# ---- every catchment the wrapper holds, for the dry-run truth check
