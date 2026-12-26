@@ -2006,6 +2006,10 @@ class Optimal_Adv_Wrapper:
 					continue
 				cols_to_measure.append((prefix_i, this_actives))
 
+			if kwargs.get('plan_only'):
+				# [onnet eval] what measuring `a` would cost, by the measurement wrapper's own filter (exact cache hits,
+				# then only the user groups still ambiguous per column); nothing is announced or recorded
+				return self.rw_measure_wrapper.measure_advs(cols_to_measure, plan_only=True) if len(cols_to_measure) > 0 else {}
 			_n_real_cols = a.shape[1]
 			_extra_cols = {}
 			if len(cols_to_measure) > 0 and _of.fast('FILL_ROUND') and not hasattr(self, 'worker_i'):

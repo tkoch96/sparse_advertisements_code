@@ -16,7 +16,7 @@ answers every advertisement already measured, and whatever an earlier process le
 withdrawn before anything new is announced. Without --resume an existing run directory is refused.
 """
 from onnet import config as _config
-import os, sys, json, time, argparse, pickle, shutil, hashlib
+import os, sys, json, time, argparse, pickle, shutil, hashlib, contextlib
 
 
 def main(argv=None):
@@ -27,6 +27,12 @@ def main(argv=None):
 	ap.add_argument('--gamma', type=float, default=0.0)
 	ap.add_argument('--seed', type=int, default=31415)
 	ap.add_argument('--resume', action='store_true')
+	ap.add_argument('--eval-final', action='store_true', help='with --resume: no training. Measure the ground truth of the advertisement in the '
+		'last checkpoint through the solver\'s own grounding call (the cache answers what is known, only ambiguous user groups are asked); '
+		'prints the plan before announcing anything and writes onnet_run_result_eval.json')
+	ap.add_argument('--eval-plan', action='store_true', help='with --eval-final: print the plan of every phase (cache hits, columns to announce, rounds) and stop; nothing is announced')
+	ap.add_argument('--eval-phases', default='steady,pops,popps', help='with --eval-final: comma list of steady, pops (site failures), popps (ingress failures)')
+	ap.add_argument('--eval-max-rounds', type=int, default=0, help='with --eval-final: refuse a phase whose plan needs more measurement rounds than this (0 = no limit)')
 	ap.add_argument('--workers', type=int, default=int(os.environ.get('SCULPTOR_N_WORKERS', '2')))
 	ap.add_argument('--max-ugs', type=int, default=0, help='dry run only: keep this many user groups (a quick rehearsal)')
 	ap.add_argument('--max-sites', type=int, default=0, help='dry run only: keep the first N sites of the deployment')
@@ -59,6 +65,8 @@ def main(argv=None):
 		sys.exit("runs/{} exists: continue it with --resume, or choose another --name (nothing is deleted for you)".format(name))
 	if args.resume and not os.path.isdir(run_dir):
 		sys.exit("--resume: runs/{} does not exist".format(name))
+	if args.eval_final and not args.resume:
+		sys.exit("--eval-final needs --resume: it evaluates the last checkpoint of an existing run")
 	free_gb = shutil.disk_usage(ROOT).free / 2 ** 30
 	if free_gb < 10:
 		sys.exit("REFUSING TO RUN: {:.1f} GB free under {} (checkpoints and the measurement store need room)".format(free_gb, ROOT))
@@ -186,7 +194,10 @@ def main(argv=None):
 	sas.load_solution_realworld_measure_wrapper('sparse')
 	err = None
 	try:
-		sas.solve()
+		if args.eval_final:
+			report['eval'] = _eval_final(sas, backend, args, run_dir)
+		else:
+			sas.solve()
 	except BaseException as e:
 		import traceback
 		traceback.print_exc()
@@ -217,14 +228,157 @@ def main(argv=None):
 	except Exception as e:
 		report['testbed_error'] = str(e)[:200]
 	report['rounded_advertisements'] = getattr(rw, 'rounded_advs', None)
-	json.dump(report, open(os.path.join(run_dir, 'onnet_run_result{}.json'.format('_resume' if args.resume else '')), 'w'), indent=1, default=str)
+	json.dump(report, open(os.path.join(run_dir, 'onnet_run_result{}.json'.format('_eval' if args.eval_final else ('_resume' if args.resume else ''))), 'w'), indent=1, default=str)
 	print('ONNET_RUN_RESULT', json.dumps(report, default=str), flush=True)
+	if args.eval_final and report.get('eval'):
+		print('ONNET_EVAL_RESULT', json.dumps(report['eval'], default=str), flush=True)
 	try:
 		wm.stop_workers()
 	except Exception:
 		pass
 	return 0 if err is None else 1
 
+
+def _eval_final(sas, backend, args, run_dir):
+	"""[onnet eval] The evaluation of the advertisement a run ended with, on the on-Internet path, reusing the
+	code the paper's evaluation runs: the solver's own grounding call for the steady state (measure_ingresses ->
+	calculate_ground_truth_ingress -> the measurement wrapper with its cache), the 2024 on-Internet failure
+	evaluation (evaluations/wrapper_eval.assess_failure_resilience_actual_deployment: site failures, then the
+	ingresses carrying 90 percent of the traffic) and the paper's statistics code
+	(evaluations/actual_deployment_numbers.stats_from_pickle) on a metrics pickle of the paper's shape.
+	Every phase is planned first through the same filter the measurement uses (exact cache hits cost nothing,
+	a new ingress set is asked only at the user groups still ambiguous for it); --eval-plan stops there,
+	--eval-max-rounds refuses a phase that would need more rounds. No checkpoint is written."""
+	import numpy as np
+	from helpers.helpers import threshold_a
+	os.environ['SCULPTOR_ONNET_FILL_ROUND'] = '0'          # no speculative columns: nothing is optimised after this
+	sas.load_optimization_state()                           # real mode: restores the state, measures nothing
+	a = threshold_a(np.asarray(sas.optimization_advertisement, dtype=float))
+	rw = sas.rw_measure_wrapper
+	m = getattr(sas, 'metrics', {}) or {}
+	phases = [p.strip() for p in args.eval_phases.split(',') if p.strip()]
+	try:
+		n_alloc = len(backend.cfg()['peering']['prefixes_v4'])
+	except Exception:
+		n_alloc = None
+	out = {'iteration': int(getattr(sas, 'iter', -1)), 'n_prefixes': int(a.shape[1]), 'ingresses_per_prefix': [int(x) for x in a.sum(axis=0)],
+		'belief_objective': float(m['pseudo_objectives'][-1]) if m.get('pseudo_objectives') else None,
+		'last_measured_objective': float(m['actual_nonconvex_objective'][-1]) if m.get('actual_nonconvex_objective') else None,
+		'already_measured': tuple(a.flatten()) in (getattr(sas, 'measured', None) or {}), 'prefixes_at_a_time': n_alloc,
+		'phases': phases, 'plan_only': bool(args.eval_plan), 'plan': {}, 'result': {}}
+	from evaluations import wrapper_eval as _we
+
+	def _plan(cols):
+		"""cols: [(i, [popp, ...])] -> plan dict of the measurement wrapper (plan_only), summarised."""
+		if not cols:
+			return {'columns': {}, 'to_announce': 0, 'probes_to_ask': 0, 'rounds': 0}
+		with open(os.devnull, 'w') as dn, contextlib.redirect_stdout(dn):
+			p = rw.measure_advs(cols, plan_only=True)
+		to_announce = sum(1 for v in p.values() if v['measure'])
+		return {'columns': {str(k): v for k, v in sorted(p.items())}, 'to_announce': to_announce,
+			'probes_to_ask': sum(v['clients_to_measure'] for v in p.values() if v['measure']),
+			'rounds': (-(-to_announce // n_alloc)) if n_alloc else None}
+
+	def _say(phase, pl, extra=''):
+		print('[onnet eval] plan {}: {} columns asked, {} answered by the cache, {} to announce in {} rounds of {}, {} probes{}'.format(
+			phase, len(pl['columns']), len(pl['columns']) - pl['to_announce'], pl['to_announce'], pl['rounds'], n_alloc, pl['probes_to_ask'], extra), flush=True)
+
+	def _allowed(phase, pl):
+		if args.eval_max_rounds and (pl['rounds'] or 0) > args.eval_max_rounds:
+			print('[onnet eval] {} REFUSED: {} rounds > --eval-max-rounds {}'.format(phase, pl['rounds'], args.eval_max_rounds), flush=True)
+			out['result'][phase] = {'refused': 'rounds {} > {}'.format(pl['rounds'], args.eval_max_rounds)}
+			return False
+		return True
+
+	# ---- steady state: the advertisement itself
+	cols_steady = [(j, [sas.popps[i] for i in np.where(a[:, j])[0]]) for j in range(a.shape[1]) if a[:, j].sum() >= 2]
+	pl = _plan(cols_steady)
+	pl['trivial_columns'] = int(a.shape[1]) - len(cols_steady)
+	out['plan']['steady'] = pl
+	_say('steady', pl, '; belief {} last measured {}'.format(out['belief_objective'], out['last_measured_objective']))
+	# ---- failures: plans from the current cache (a later phase benefits from what an earlier one measured)
+	scen = {}
+	# In real mode the user choice under `a` is a measured quantity: failure_scenarios_actual_deployment calls
+	# calculate_user_choice, which MEASURES an unmeasured advertisement (calculate_ground_truth_ingress). The plan
+	# of the failure phases therefore exists only once the steady state is measured; a plan-only run says so and
+	# stops instead of announcing (2026-12-26: the first plan run announced here).
+	if args.eval_plan and out['plan']['steady']['to_announce'] > 0:
+		print('[onnet eval] failure plans need the steady-state measurement first ({} columns to announce); run without --eval-plan, '
+			'or with --eval-phases steady, then plan again'.format(out['plan']['steady']['to_announce']), flush=True)
+		out['plan']['failures'] = 'not planned: steady state not measured yet'
+		return out
+	for which in ('pops', 'popps'):
+		if which not in phases:
+			continue
+		iterover, iteri_to_ugs, carried = _we.failure_scenarios_actual_deployment(sas, a, which)
+		cols = _we.failure_columns_to_measure(sas, a, which, iterover)
+		cols_rw = [(k, [sas.popps[i] for i in np.where(c[:, 0])[0]]) for k, c in enumerate(cols)]
+		pl = _plan(cols_rw)
+		pl['scenarios'] = len(iterover)
+		pl['scenarios_total'] = len(sas.popps) if which == 'popps' else len(sas.pops)
+		pl['traffic_covered'] = round(float(sum(carried.get(i, 0) for i in iterover) / max(sum(carried.values()), 1e-12)), 4)
+		pl['columns_needed_before_cache'] = len(cols)
+		out['plan'][which] = pl
+		scen[which] = (iterover, iteri_to_ugs)
+		_say(which, pl, '; {} of {} scenarios, {:.1f}% of the traffic'.format(len(iterover), pl['scenarios_total'], 100 * pl['traffic_covered']))
+	tot_rounds = sum((out['plan'][k].get('rounds') or 0) for k in out['plan'] if k in phases)
+	out['plan']['total_rounds_upper_bound'] = tot_rounds
+	print('[onnet eval] plan total: at most {} rounds (a failure phase re-plans after the earlier phases are measured)'.format(tot_rounds), flush=True)
+	if args.eval_plan:
+		return out
+
+	# ---- measure + evaluate
+	metrics = {'best_latencies': {0: {}}, 'latencies': {0: {}}, 'deployment': {0: {'ug_to_vol': dict(sas.ug_to_vol)}},
+		'popp_failures_latency_optimal_specific': {0: {}}, 'pop_failures_latency_optimal_specific': {0: {}}, 'adv': {0: {'sparse': a}}}
+	t0 = time.time()
+	if 'steady' in phases and _allowed('steady', out['plan']['steady']):
+		sas.measure_ingresses(a)                               # training's grounding call (cache first)
+		gt = float(sas.measured_objective(a))
+		lats = sas.solve_lp_with_failure_catch(a)['lats_by_ug']
+		opp = sas.solve_lp_with_failure_catch(np.eye(sas.n_popps))['lats_by_ug']   # one prefix per ingress: the best case
+		metrics['latencies'][0]['sparse'] = {ug: float(lats[sas.ug_to_ind[ug]]) for ug in sas.ugs}
+		metrics['best_latencies'][0] = {ug: float(opp[sas.ug_to_ind[ug]]) for ug in sas.ugs}
+		out['result']['steady'] = {'gt_objective': gt, 'belief_objective': out['belief_objective'], 'last_measured_objective': out['last_measured_objective'],
+			'wall_s': round(time.time() - t0, 1)}
+		print('[onnet eval] steady: ground truth objective {:.4f} (belief {}, last measured {})'.format(gt, out['belief_objective'], out['last_measured_objective']), flush=True)
+	for which in ('pops', 'popps'):
+		if which not in phases:
+			continue
+		# re-plan: the steady state and the earlier phase may have answered some of these columns
+		iterover, _ = scen[which]
+		cols = _we.failure_columns_to_measure(sas, a, which, iterover)
+		pl = _plan([(k, [sas.popps[i] for i in np.where(c[:, 0])[0]]) for k, c in enumerate(cols)])
+		out['plan'][which + '_at_start'] = pl
+		if not _allowed(which, pl):
+			continue
+		t1 = time.time()
+		ret = _we.assess_failure_resilience_actual_deployment(sas, None, 'sparse', which=which, reload_wrapper=False, adv=a)
+		key = ('popp' if which == 'popps' else 'pop') + '_failures_latency_optimal_specific'
+		metrics[key][0]['sparse'] = ret['latency_delta_specific']
+		out['result'][which] = {'scenarios': len(iterover), 'rows': len(ret['latency_delta_specific']), 'wall_s': round(time.time() - t1, 1)}
+		print('[onnet eval] {}: {} scenarios evaluated, {} user rows'.format(which, len(iterover), len(ret['latency_delta_specific'])), flush=True)
+	# ---- the paper's statistics on a pickle of the paper's shape
+	pkl = os.path.join(run_dir, 'onnet_eval_metrics.pkl')
+	pickle.dump(metrics, open(pkl, 'wb'))
+	try:
+		from evaluations import actual_deployment_numbers as _adn
+		rows = [r for r in _adn.stats_from_pickle(pkl) if r['method'] == 'sculptor']
+		out['stats'] = rows
+		for r in rows:
+			print('[onnet eval] {scenario:9s} gap {gap:.2f} ms  overloaded {overloaded:.1f}%  within 10/50/100 ms {within10:.1f}/{within50:.1f}/{within100:.1f}%  scenarios {n_scenarios}'.format(**r), flush=True)
+	except Exception as e:
+		out['stats_error'] = repr(e)
+	# ---- every catchment the wrapper holds, for the dry-run truth check
+	try:
+		from core.realworld_measure_wrapper import hash_to_popps
+		catch = [{'popps': [list(p) for p in hash_to_popps(h)], 'catchment': {str(ug): (list(popp) if popp is not None else None) for ug, popp in d.items()}}
+			for h, d in rw.prefix_popps_to_catchments.items()]
+		json.dump(catch, open(os.path.join(run_dir, 'onnet_eval_catchments.json'), 'w'), default=str)
+		out['cached_columns'] = len(catch)
+	except Exception as e:
+		out['catchments_error'] = repr(e)
+	out['wall_s'] = round(time.time() - t0, 1)
+	return out
 
 def _apnic_deployment(args, report):
 	"""[onnet apnic] A deployment seeded from the APNIC ingress-latency campaign (core/data_profile.py,

@@ -529,34 +529,86 @@ def _assess_failure_resilience(sas, adv, which='popps', opp_ref_results=None, **
 
 	return ret
 
-def assess_failure_resilience_actual_deployment(sas, adv_rep, solution, which='popps'):
-	ret = {'congestion_delta': [], 'latency_delta_specific': []}
-
-	plain_deployment = sas.output_deployment()
-	sas.load_solution_realworld_measure_wrapper(solution, match_file_patterns=['tmp_ripe_results*.pkl', 'painter*ripe_results.pkl'])
-
-	adv = sas.adv_rep_to_adv(adv_rep)
-	dep = sas.output_deployment()
-	if which == 'popps':
-		iterover = sas.popps
-	else: # pops
-		iterover = sas.pops
+def failure_scenarios_actual_deployment(sas, adv, which='popps'):
+	"""The failure scenarios the on-Internet evaluation runs for `adv`, and which user groups each failed
+	element carries. 2024 rule for ingresses: the ingresses carrying 90 percent of the traffic under this
+	advertisement, most traffic first (the 2024 code computed that order and then, by a slip, took the first
+	N ingresses in deployment order; fixed 2026-12-26). Sites: all of them. Then SCULPTOR_FAILURE_EVAL_TOPK
+	exactly as the emulated evaluation applies it (learn_preferences.failure_eval_topk). Returns
+	(iterover, iteri_to_ugs, carried) with carried = traffic volume each element carries under `adv`."""
+	from core import learn_preferences as _lp
+	iterover = list(sas.popps) if which == 'popps' else list(sas.pops)
 	_, ug_catchments = sas.calculate_user_choice(adv)
 	iteri_to_ugs = {}
 	for ugi in ug_catchments:
 		ug = sas.ugs[ugi]
-		for iteri,v in ug_catchments[ugi]:
+		for iteri, v in ug_catchments[ugi]:
 			iteri = sas.popps[iteri]
-			if which == 'popps':
-				try:
-					iteri_to_ugs[iteri].append((ug,v))
-				except KeyError:
-					iteri_to_ugs[iteri] = [(ug,v)]
-			else:
-				try:
-					iteri_to_ugs[iteri[0]].append((ug,v))
-				except KeyError:
-					iteri_to_ugs[iteri[0]] = [(ug,v)]
+			key = iteri if which == 'popps' else iteri[0]
+			iteri_to_ugs.setdefault(key, []).append((ug, v))
+	carried = {iteri: sum(fracv * sas.ug_to_vol[ug] for ug, fracv in iteri_to_ugs.get(iteri, [])) for iteri in iterover}
+	if which == 'popps':
+		sorted_popps = sorted(iterover, key=lambda popp: -carried.get(popp, 0))
+		csum = np.cumsum(np.array([carried.get(popp, 0) for popp in sorted_popps]))
+		cutoff_frac = .9
+		if csum[-1] > 0:
+			cutoff_index = int(np.where(csum >= cutoff_frac * csum[-1])[0][0])
+			updated = sorted_popps[:cutoff_index + 1]
+		else:
+			updated = []
+		print("Cutoff frac: {} Updated {} popps to {} popps".format(cutoff_frac, len(iterover), len(updated)))
+		iterover = updated
+	_topk = _lp.failure_eval_topk(which)
+	if _topk and _topk < len(iterover):
+		keep = set(sorted(iterover, key=lambda iteri: -carried[iteri])[:_topk])
+		iterover = [iteri for iteri in iterover if iteri in keep]
+		print("[eval] failure evaluation ({}): top {} of {} scenarios by carried volume ({:.1f}% of the traffic)".format(
+			which, len(iterover), len(carried), 100.0 * sum(carried[i] for i in iterover) / max(sum(carried.values()), 1e-12)), flush=True)
+	return iterover, iteri_to_ugs, carried
+
+
+def failure_advertisement(sas, adv, which, iteri):
+	"""`adv` with the failed ingress (which='popps') or every ingress of the failed site (which='pops') off."""
+	adv_cpy = np.copy(adv)
+	if which == 'popps':
+		adv_cpy[sas.popp_to_ind[iteri], :] = 0
+	else:
+		these_popps = np.array([sas.popp_to_ind[popp] for popp in sas.popps if popp[0] == iteri])
+		adv_cpy[these_popps, :] = 0
+	return adv_cpy
+
+
+def failure_columns_to_measure(sas, adv, which, iterover):
+	"""The distinct advertisement columns the testbed still has to measure before every failure scenario in
+	`iterover` can be evaluated (the measurement wrapper's cache answers the rest)."""
+	from core.realworld_measure_wrapper import popps_to_hash
+	all_cols_to_measure = []
+	for iteri in iterover:
+		all_cols_to_measure = all_cols_to_measure + sas.check_need_measure_actual_deployment(failure_advertisement(sas, adv, which, iteri))
+	filtered, already_in = [], {}
+	for _adv in all_cols_to_measure:
+		hash_adv = popps_to_hash(list([sas.popps[poppi] for poppi in np.where(_adv)[0]]))
+		if hash_adv in already_in:
+			continue
+		already_in[hash_adv] = None
+		filtered.append(_adv)
+	return filtered
+
+
+def assess_failure_resilience_actual_deployment(sas, adv_rep, solution, which='popps', reload_wrapper=True, adv=None):
+	"""The 2024 on-Internet failure evaluation: for every failure scenario, measure (through the measurement
+	wrapper's cache) how users route without the failed element, then the same LP as the emulated evaluation.
+	`latency_delta_specific` tuples have the shape the paper statistics read (actual_deployment_numbers.py).
+	reload_wrapper=False (the onnet eval): the loaded measurement wrapper is kept, nothing is re-read from files."""
+	ret = {'congestion_delta': [], 'latency_delta_specific': []}
+
+	plain_deployment = sas.output_deployment()
+	if reload_wrapper:
+		sas.load_solution_realworld_measure_wrapper(solution, match_file_patterns=['tmp_ripe_results*.pkl', 'painter*ripe_results.pkl'])
+
+	adv = sas.adv_rep_to_adv(adv_rep) if adv is None else adv
+	dep = sas.output_deployment()
+	iterover, iteri_to_ugs, _carried = failure_scenarios_actual_deployment(sas, adv, which)
 
 	base_soln = sas.solve_lp_with_failure_catch(adv)
 	base_user_latencies = base_soln['lats_by_ug']
@@ -581,76 +633,13 @@ def assess_failure_resilience_actual_deployment(sas, adv_rep, solution, which='p
 
 	best_solutions = {}
 	for i,iteri in enumerate(iterover):	
-		## best user latencies is not necessarily just lowest latency
-		## need to factor in capacity
 		best_solutions[iteri] = lp_rets[i]
-	
-	## Measure everything we need to measure
-
-	def get_needs_measuring(sub_iterover):
-		all_cols_to_measure = []
-		for i,iteri in enumerate(sub_iterover): ## only measure up to a certain point
-			adv_cpy = np.copy(adv)
-			if which == 'popps':
-				adv_cpy[sas.popp_to_ind[iteri],:] = 0
-			else:
-				these_popps = np.array([sas.popp_to_ind[popp] for popp in sas.popps if popp[0] == iteri])
-				adv_cpy = np.copy(adv)
-				adv_cpy[these_popps,:] = 0
-			## get the subset of columns that need measuring
-			all_cols_to_measure = all_cols_to_measure + sas.check_need_measure_actual_deployment(adv_cpy)
-		## Remove dups
-		from core.realworld_measure_wrapper import popps_to_hash
-		filtered_all_cols_to_measure = []
-		already_in = {}
-		for _adv in all_cols_to_measure:
-			hash_adv = popps_to_hash(list([sas.popps[poppi] for poppi in np.where(_adv)[0]]))
-			try:
-				already_in[hash_adv]
-				continue
-			except KeyError:
-				already_in[hash_adv] = None
-			filtered_all_cols_to_measure.append(_adv)
-
-		return filtered_all_cols_to_measure
-
-	if which == 'popps':
-		popp_to_vol = {}
-		for popp, ugvols in iteri_to_ugs.items():
-			for ug,volfrac in ugvols:
-				try:
-					popp_to_vol[popp] += volfrac * sas.ug_to_vol[ug]
-				except KeyError:
-					popp_to_vol[popp] = volfrac * sas.ug_to_vol[ug]
-		sorted_popps = sorted(iterover, key = lambda popp : -1 * popp_to_vol.get(popp,0))
-		sorted_popp_vols = np.array([popp_to_vol.get(popp,0) for popp in sorted_popps])
-		csum_sorted_popp_vols = np.cumsum(sorted_popp_vols)
-
-		## Maybe automate this -- i.e., keep increasing the cutoff fraction until some critical threshold of num advertisements
-		for cutoff_frac in [.9, .95, .97, .99]:
-			cutoff_index = np.where(csum_sorted_popp_vols >= cutoff_frac*csum_sorted_popp_vols[-1])[0][0]
-
-			updated_iterover = iterover[0:cutoff_index]
-			print("Cutoff frac: {} Updated {} popps to {} popps".format(cutoff_frac, len(iterover), len(updated_iterover)))
-			n_measure = len(get_needs_measuring(updated_iterover))
-			print("{} columns to measure".format(n_measure))
-			if n_measure >= 0:
-				break
-		iterover = updated_iterover
 
 	## populate call args
-	call_args = []
-	for i,iteri in enumerate(iterover): ## only measure up to a certain point
-		adv_cpy = np.copy(adv)
-		if which == 'popps':
-			adv_cpy[sas.popp_to_ind[iteri],:] = 0
-		else:
-			these_popps = np.array([sas.popp_to_ind[popp] for popp in sas.popps if popp[0] == iteri])
-			adv_cpy = np.copy(adv)
-			adv_cpy[these_popps,:] = 0
-		call_args.append((adv_cpy,dep,False))
+	call_args = [(failure_advertisement(sas, adv, which, iteri), dep, False) for iteri in iterover]
 
-	all_cols_to_measure = get_needs_measuring(iterover)
+	## Measure everything we need to measure
+	all_cols_to_measure = failure_columns_to_measure(sas, adv, which, iterover)
 	adv_round_i = 0
 	while len(all_cols_to_measure) > 0:
 		## Measure everything in the real Internet
@@ -660,15 +649,14 @@ def assess_failure_resilience_actual_deployment(sas, adv_rep, solution, which='p
 		for i in range(n_adv_batches):
 			sas.calculate_ground_truth_ingress(super_adv[:,i*N_PREFIXES:(i+1)*N_PREFIXES])
 			break
-		all_cols_to_measure = get_needs_measuring(iterover)
+		all_cols_to_measure = failure_columns_to_measure(sas, adv, which, iterover)
 		adv_round_i += 1
 
 
 	## Now that we've measured everything, this should return without needing to measure
-	# lp_rets = sas.solve_lp_with_failure_catch_mp(call_args, cache_res=True) ## maybe get working if I care
 	lp_rets = []
-	for adv,_,_ in tqdm.tqdm(call_args,desc="Solving linear programs..."):
-		lp_rets.append(sas.solve_lp_with_failure_catch(adv, verb=True))
+	for adv_f,_,_ in tqdm.tqdm(call_args,desc="Solving linear programs..."):
+		lp_rets.append(sas.solve_lp_with_failure_catch(adv_f, verb=True))
 
 	for i,iteri in enumerate(iterover):	
 
@@ -684,7 +672,6 @@ def assess_failure_resilience_actual_deployment(sas, adv_rep, solution, which='p
 		ret['congestion_delta'].append(this_soln['fraction_congested_volume'] - best_soln['fraction_congested_volume'])
 
 		these_ugs = {ug: fracv for ug,fracv in iteri_to_ugs.get(iteri,[])}
-		# routed_through_ingress = this_soln['routed_through_ingress']
 		for ug in sas.ugs:
 			#### Mutable decisions
 			old_perf = base_user_latencies[sas.ug_to_ind[ug]]
@@ -699,9 +686,11 @@ def assess_failure_resilience_actual_deployment(sas, adv_rep, solution, which='p
 			except KeyError:
 				pass
 
-	sas.deload_realworld_measure_wrapper(plain_deployment)
+	if reload_wrapper:
+		sas.deload_realworld_measure_wrapper(plain_deployment)
 
 	return ret
+
 
 def get_inflated_metro_deployments(sas, X_vals, Y_vals):
 	""" Gets deployments with modified user volumes and/or link capacities."""

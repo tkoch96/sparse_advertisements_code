@@ -1117,6 +1117,21 @@ class RealWorld_Measure_Wrapper:
 			if need_meas:
 				filtered_advs.append((prefix_i, all_available_options))
 
+		if kwargs.get('plan_only'):
+			# [onnet eval] what a measurement of `advs` would cost, decided by the same filter as the
+			# measurement itself: an exact cache hit costs nothing, otherwise only the user groups still
+			# ambiguous for that ingress set are asked. Nothing is announced or recorded.
+			plan = {}
+			need = dict(filtered_advs)
+			for prefix_i, all_available_options in advs:
+				ugs_amb = ugs_need_meas_by_prefix.get(prefix_i, {})
+				clients = set()
+				for ug in ugs_amb:
+					clients.update(self.ug_to_ip.get(ug, []))
+				plan[prefix_i] = {'n_ingresses': len(all_available_options), 'measure': prefix_i in need,
+					'ugs_known': len(routed_through_ingress.get(prefix_i, {})), 'ugs_to_measure': len(ugs_amb), 'clients_to_measure': len(clients)}
+			return plan
+
 		if len(filtered_advs) == 0:
 			## we knew everything
 			return routed_through_ingress, self.calls_to_update_deployment
