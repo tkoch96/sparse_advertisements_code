@@ -34,6 +34,8 @@ def main(argv=None):
 	ap.add_argument('--eval-phases', default='steady,pops,popps', help='with --eval-final: comma list of steady, pops (site failures), popps (ingress failures)')
 	ap.add_argument('--eval-strategies', default='sparse,anycast,one_per_pop', help='with --eval-final: sparse (the run\'s final advertisement), anycast (every ingress on one prefix), one_per_pop (one prefix per site); one prefix per ingress is the LP reference of the statistics')
 	ap.add_argument('--eval-max-rounds', type=int, default=0, help='with --eval-final: refuse a phase whose plan needs more measurement rounds than this (0 = no limit)')
+	ap.add_argument('--eval-painter-cap', type=int, default=0, help='with --eval-strategies painter: PAINTER measures its advertisement after every greedy step and stops after this many '
+		'measurements (sets SCULPTOR_PAINTER_MEASURE_CAP; 0 = the probe budget, SCULPTOR_PROBE_N, the same budget SCULPTOR had)')
 	ap.add_argument('--workers', type=int, default=int(os.environ.get('SCULPTOR_N_WORKERS', '2')))
 	ap.add_argument('--max-ugs', type=int, default=0, help='dry run only: keep this many user groups (a quick rehearsal)')
 	ap.add_argument('--max-sites', type=int, default=0, help='dry run only: keep the first N sites of the deployment')
@@ -294,6 +296,7 @@ def _eval_final(sas, backend, args, run_dir):
 	# ---- the strategies compared: the run's advertisement, anycast, unicast (one prefix per site); one prefix per
 	# ingress is the LP reference the statistics measure every gap against (evaluations/actual_deployment_numbers.py)
 	strategies = {}
+	want_painter = False
 	for name in [x.strip() for x in args.eval_strategies.split(',') if x.strip()]:
 		if name == 'sparse':
 			strategies[name] = a
@@ -311,9 +314,33 @@ def _eval_final(sas, backend, args, run_dir):
 					if p[0] == site:
 						A[i, j] = 1
 			strategies[name] = A
+		elif name == 'painter':
+			want_painter = True
 		else:
 			print('[onnet eval] unknown strategy {}: skipped'.format(name), flush=True)
-	out['strategies'] = list(strategies)
+	out['strategies'] = list(strategies) + (['painter'] if want_painter else [])
+
+	# ---- PAINTER (the 2024 deployment's baseline, core/painter.py): the greedy placement from the latency data
+	# and the learned preference order, then "announce, measure, re-solve" until its measurement budget is spent.
+	# It is built next to the SCULPTOR object and measures through the SAME wrapper (one store, one testbed, one
+	# journal, one flap-damping record), seeded with everything that wrapper knows; its own measurements enter the
+	# shared store like any other. It is solved after the fixed strategies are measured (its solve announces).
+	painter = None
+	if want_painter:
+		from core.painter import Painter_Adv_Solver
+		if args.eval_painter_cap:
+			os.environ['SCULPTOR_PAINTER_MEASURE_CAP'] = str(args.eval_painter_cap)
+		_kwa = dict(sas.get_init_kwa()); _kwa['onnet_shared_rw'] = rw
+		painter = Painter_Adv_Solver(sas.output_deployment(), **_kwa)
+		painter.set_worker_manager(sas.get_worker_manager())
+		n_known = painter.seed_from_shared_wrapper()
+		from helpers.constants import resolve_probe_budget as _rpb
+		try:
+			painter_cap = int(os.environ.get('SCULPTOR_PAINTER_MEASURE_CAP') or _rpb(a.shape[1]))
+		except Exception:
+			painter_cap = 1
+		out['painter'] = {'known_columns_seeded': n_known, 'measure_cap': painter_cap}
+		print('[onnet eval] painter: seeded with {} known columns; measurement cap {} (+1 initial, +1 final measurement)'.format(n_known, painter_cap), flush=True)
 	# ---- plans, strategy by strategy, from the current cache
 	def _steady_cols(A):
 		return [(j, [sas.popps[i] for i in np.where(A[:, j])[0]]) for j in range(A.shape[1]) if A[:, j].sum() >= 2]
@@ -324,6 +351,25 @@ def _eval_final(sas, backend, args, run_dir):
 		out['plan'][name + ':steady'] = pl
 		steady_to_announce += pl['to_announce']
 		_say(name + ':steady', pl, '; belief {} last measured {}'.format(out['belief_objective'], out['last_measured_objective']) if name == 'sparse' else '')
+	if painter is not None:
+		# PAINTER's first advertisement is pure computation (the greedy over latency data + learned order); its plan
+		# is the columns of that advertisement, once per measurement it will make (cap + initial + final). An
+		# estimate: each greedy step moves ingresses between prefixes, so later columns are only known then.
+		with contextlib.redirect_stdout(open(os.devnull, 'w')):
+			A0 = painter.painter_advs_to_sparse_advs(painter.painter_v4(cd=5000))
+		pl = _plan(_steady_cols(A0))
+		pl['trivial_columns'] = int(A0.shape[1]) - len(_steady_cols(A0))
+		n_meas = painter_cap + 2
+		pl['painter_measurements'] = n_meas
+		pl['rounds_estimate'] = (pl['rounds'] or 0) * n_meas
+		pl['rounds'] = pl['rounds_estimate']
+		out['plan']['painter:steady'] = pl
+		out['painter']['first_advertisement_ingresses_per_prefix'] = [int(x) for x in A0.sum(axis=0)]
+		_say('painter:steady', pl, '; estimate for {} measurements of its first advertisement ({} ingresses per prefix)'.format(
+			n_meas, [int(x) for x in A0.sum(axis=0)]))
+		if not args.eval_plan and not _allowed('painter:steady', pl):
+			painter = None
+			out['strategies'] = [x for x in out['strategies'] if x != 'painter']
 	# In real mode the user choice under an advertisement is a measured quantity: failure_scenarios_actual_deployment calls
 	# calculate_user_choice, which MEASURES an unmeasured advertisement (calculate_ground_truth_ingress). The failure plans
 	# therefore exist only once the steady states are measured; a plan-only run says so and stops instead of announcing
@@ -360,16 +406,18 @@ def _eval_final(sas, backend, args, run_dir):
 	t0 = time.time()
 	opp = sas.solve_lp_with_failure_catch(np.eye(sas.n_popps))['lats_by_ug']   # one prefix per ingress: the best case
 	metrics['best_latencies'][0] = {ug: float(opp[sas.ug_to_ind[ug]]) for ug in sas.ugs}
-	for name, A in strategies.items():
+	def _measure_strategy(obj, name, A):
+		"""Steady state and failure phases of advertisement A, evaluated on solver object `obj` (sas, or the
+		PAINTER object, which shares sas's wrapper and holds its own, larger, preference graph)."""
 		if 'steady' in phases and _allowed(name + ':steady', out['plan'][name + ':steady']):
 			t1 = time.time()
 			if name == 'sparse':
-				sas.measure_ingresses(A)                           # training's grounding call (cache first)
+				obj.measure_ingresses(A)                           # training's grounding call (cache first)
 			else:
-				sas.calculate_ground_truth_ingress(A)              # the same measurement call, without touching the solver's record
-			gt = float(sas.measured_objective(A))
-			lats = sas.solve_lp_with_failure_catch(A)['lats_by_ug']
-			metrics['latencies'][0][name] = {ug: float(lats[sas.ug_to_ind[ug]]) for ug in sas.ugs}
+				obj.calculate_ground_truth_ingress(A)              # the same measurement call, without touching the solver's record
+			gt = float(obj.measured_objective(A))
+			lats = obj.solve_lp_with_failure_catch(A)['lats_by_ug']
+			metrics['latencies'][0][name] = {ug: float(lats[obj.ug_to_ind[ug]]) for ug in obj.ugs}
 			out['result'][name + ':steady'] = {'gt_objective': gt, 'wall_s': round(time.time() - t1, 1)}
 			if name == 'sparse':
 				out['result'][name + ':steady'].update({'belief_objective': out['belief_objective'], 'last_measured_objective': out['last_measured_objective']})
@@ -379,21 +427,59 @@ def _eval_final(sas, backend, args, run_dir):
 				continue
 			iterover = scen.get((name, which))
 			if iterover is None:
-				iterover, _, _ = _we.failure_scenarios_actual_deployment(sas, A, which)
+				iterover, _, _ = _we.failure_scenarios_actual_deployment(obj, A, which)
 			# re-plan: the steady states and the earlier phases may have answered some of these columns
-			cols = _we.failure_columns_to_measure(sas, A, which, iterover)
-			pl = _plan([(k, [sas.popps[i] for i in np.where(c[:, 0])[0]]) for k, c in enumerate(cols)])
+			cols = _we.failure_columns_to_measure(obj, A, which, iterover)
+			pl = _plan([(k, [obj.popps[i] for i in np.where(c[:, 0])[0]]) for k, c in enumerate(cols)])
 			out['plan'][name + ':' + which + '_at_start'] = pl
 			if not _allowed(name + ':' + which, pl):
 				continue
 			t1 = time.time()
-			ret = _we.assess_failure_resilience_actual_deployment(sas, None, name, which=which, reload_wrapper=False, adv=A)
+			ret = _we.assess_failure_resilience_actual_deployment(obj, None, name, which=which, reload_wrapper=False, adv=A)
 			key = ('popp' if which == 'popps' else 'pop') + '_failures_latency_optimal_specific'
 			metrics[key][0][name] = ret['latency_delta_specific']
 			out['result'][name + ':' + which] = {'scenarios': len(iterover), 'rows': len(ret['latency_delta_specific']), 'wall_s': round(time.time() - t1, 1)}
 			print('[onnet eval] {} {}: {} scenarios evaluated, {} user rows'.format(name, which, len(iterover), len(ret['latency_delta_specific'])), flush=True)
-	# ---- the paper's statistics on a pickle of the paper's shape
+
+	for name, A in strategies.items():
+		_measure_strategy(sas, name, A)
+	if painter is not None:
+		# PAINTER solves and measures (core/painter.py painter_v5: initial measurement, then announce / measure /
+		# re-solve until the cap, then the final measurement), through the shared wrapper; its final advertisement
+		# is then evaluated like the others, on the PAINTER object.
+		from core import learn_preferences as _lp
+		def _rounds_so_far():
+			try:
+				return int(backend.seam_world().clock.summary().get('adv_rounds') or 0)
+			except Exception:
+				return None
+		t1 = time.time(); r0 = _rounds_so_far()
+		with _lp.tag('training_other'):
+			painter.painter_v5(cd=5000)
+		A = threshold_a(painter.painter_advs_to_sparse_advs(painter.advs))
+		strategies['painter'] = A
+		metrics['adv'][0]['painter'] = A
+		r1 = _rounds_so_far()
+		out['painter'].update({'iterations': int(painter.iter), 'measurements': int(painter.path_measures) + 2,
+			'ingresses_per_prefix': [int(x) for x in A.sum(axis=0)], 'solve_wall_s': round(time.time() - t1, 1),
+			'solve_rounds': (r1 - r0) if (r0 is not None and r1 is not None) else None,
+			'solve_rounds_estimate': out['plan']['painter:steady'].get('rounds_estimate')})
+		print('[onnet eval] painter solved: {} greedy steps, {} ingresses per prefix, {} rounds (estimate was {})'.format(
+			painter.iter, [int(x) for x in A.sum(axis=0)], out['painter']['solve_rounds'], out['painter']['solve_rounds_estimate']), flush=True)
+		out['plan']['painter:steady_after_solve'] = _plan(_steady_cols(A))    # all cache hits: painter_v5 measured it
+		_measure_strategy(painter, 'painter', A)
+	# ---- the paper's statistics on a pickle of the paper's shape; a strategy measured by an earlier eval run of this
+	# run dir (e.g. painter alone, after sparse/anycast/one_per_pop) keeps its entries: merge per strategy
 	pkl = os.path.join(run_dir, 'onnet_eval_metrics.pkl')
+	if os.path.exists(pkl):
+		try:
+			old_m = pickle.load(open(pkl, 'rb'))
+			for k in ('latencies', 'popp_failures_latency_optimal_specific', 'pop_failures_latency_optimal_specific', 'adv'):
+				for name, v in (old_m.get(k, {}).get(0, {}) or {}).items():
+					metrics[k][0].setdefault(name, v)
+			out['metrics_merged_from_previous'] = sorted(set(old_m.get('adv', {}).get(0, {})) - set(strategies))
+		except Exception as e:
+			out['metrics_merge_error'] = repr(e)
 	pickle.dump(metrics, open(pkl, 'wb'))
 	try:
 		from evaluations import actual_deployment_numbers as _adn

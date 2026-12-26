@@ -49,6 +49,13 @@ class Optimal_Adv_Wrapper:
 	### Wrapper class for all solutions to finding optimal advertisements
 	def __init__(self, deployment, lambduh=0, verbose=True, gamma=0, **kwargs):
 		self.solution_type = kwargs.pop('_onnet_solution_type', "None")
+		# [onnet eval 2026-12-26] onnet_shared_rw=<RealWorld_Measure_Wrapper>: a baseline solver (PAINTER) built
+		# next to the SCULPTOR object in the on-Internet evaluation measures through THAT object's wrapper
+		# (one store, one testbed, one journal, one flap-damping record) instead of building its own.
+		_shared_rw = kwargs.pop('onnet_shared_rw', None)
+		if _shared_rw is not None:
+			self.rw_measure_wrapper = _shared_rw
+			self._onnet_shared_rw = _shared_rw   # update_deployment deletes the attribute before rebuilding: re-attached below
 		self.verbose = verbose
 		self.ts_loop = time.time()
 		self.advertisement_cost = self.l1_norm
@@ -1784,9 +1791,33 @@ class Optimal_Adv_Wrapper:
 			hash(tuple(sorted((ug, tuple(sorted(dep['ug_perfs'][ug]))) for ug in dep['ugs']))),
 			hash(tuple(sorted((ug, tuple(dep['ug_to_ip'][ug])) for ug in dep['ugs']))))
 
+	def seed_from_shared_wrapper(self):
+		"""[onnet eval] Load everything the shared measurement wrapper knows (exact-hit catchments minus the
+		low-confidence rows) into this solver's preference graph: what get_realworld_measure_wrapper() does
+		after building a wrapper, for a wrapper handed over with onnet_shared_rw."""
+		self.og_ugs_to_new_ugs = {}
+		for ug in self.ugs:
+			og_ug = (ug[0], int(ug[1]))
+			self.og_ugs_to_new_ugs.setdefault(og_ug, []).append(ug)
+		routed_through_ingress, actives, _ = self.rw_measure_wrapper.known_catchments()
+		converted = {}
+		for prefix_i, this_rti in routed_through_ingress.items():
+			converted[prefix_i] = {}
+			for ug, popp in this_rti.items():
+				for pseudo_ug in self.og_ugs_to_new_ugs.get(ug, []):
+					converted[prefix_i][pseudo_ug] = popp
+		for prefix_i in actives:
+			actives[prefix_i] = get_intersection(actives[prefix_i], self.popps)
+		self.enforce_measured_prefs(converted, actives)
+		self.reset_link_capacities()
+		return len(routed_through_ingress)
+
 	def get_realworld_measure_wrapper(self, **kwargs):
 		if self.simulated: return
 		if getattr(self, '_onnet_defer_rw', False): return
+		if getattr(self, '_onnet_shared_rw', None) is not None:   # [onnet eval] handed over by the caller, see __init__
+			self.rw_measure_wrapper = self._onnet_shared_rw
+			return
 
 		## Useful to bootstrap from past runs, but could lead to false understandings of convergence time
 		if self.dpsize == 'actual_first_prototype':

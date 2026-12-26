@@ -24,7 +24,7 @@ t0=$(date +%s)
 $ISO $PY -W ignore -m onnet run "${ARGS[@]}" > $O/train.log 2>&1; rc0=$?
 cp $RUN/onnet_run_result.json $O/train_result.json 2>/dev/null
 t1=$(date +%s)
-$ISO $PY -W ignore -m onnet run "${ARGS[@]}" --resume --eval-final > $O/eval1.log 2>&1; rc1=$?
+$ISO $PY -W ignore -m onnet run "${ARGS[@]}" --resume --eval-final --eval-strategies ${EVAL_STRATEGIES:-sparse,anycast,one_per_pop,painter} > $O/eval1.log 2>&1; rc1=$?
 cp $RUN/onnet_run_result_eval.json $O/eval1.json 2>/dev/null
 t2=$(date +%s)
 $ISO $PY -W ignore -m onnet run "${ARGS[@]}" --resume --eval-final > $O/eval2.log 2>&1; rc2=$?
@@ -52,7 +52,7 @@ for tag, e in (('eval1', e1), ('eval2', e2)):
 	plan = ev.get('plan') or {}
 	res[tag] = {'error': e.get('error'), 'iteration': ev.get('iteration'), 'already_measured': ev.get('already_measured'),
 		'plan': {k: ({kk: v.get(kk) for kk in ('to_announce', 'rounds', 'probes_to_ask', 'scenarios', 'scenarios_total', 'traffic_covered', 'columns_needed_before_cache')} if isinstance(v, dict) else v) for k, v in plan.items()},
-		'result': ev.get('result'), 'stats': ev.get('stats'), 'stats_error': ev.get('stats_error'), 'cached_columns': ev.get('cached_columns'),
+		'result': ev.get('result'), 'stats': ev.get('stats'), 'stats_error': ev.get('stats_error'), 'cached_columns': ev.get('cached_columns'), 'painter': ev.get('painter'),
 		'testbed': {k: tb.get(k) for k in ('real_measurement_calls', 'advertisements_measured', 'adv_rounds', 'atlas_traceroutes', 'pings', 'testbed_hours')},
 		'left_announced': e.get('left_announced')}
 	checks[tag + '_exit_ok'] = (rc1 if tag == 'eval1' else rc2) == 0 and e.get('error') is None
@@ -91,7 +91,11 @@ res['eval1_rounds_planned'] = planned
 # the plan is an upper bound: columns measured early can make later ones deducible, so fewer rounds are charged
 checks['eval1_rounds_within_plan'] = planned > 0 and 0 < (t1.get('adv_rounds') or 0) <= planned
 _st = res['eval1']['stats'] or []
-checks['eval1_stats_present'] = {(r['method'], r['scenario']) for r in _st} >= {('sculptor', 'steady'), ('sculptor', 'sitefail'), ('sculptor', 'linkfail'), ('anycast', 'steady'), ('anycast', 'linkfail'), ('unicast', 'steady')}
+checks['eval1_stats_present'] = {(r['method'], r['scenario']) for r in _st} >= {('sculptor', 'steady'), ('sculptor', 'sitefail'), ('sculptor', 'linkfail'), ('anycast', 'steady'), ('anycast', 'linkfail'), ('unicast', 'steady'), ('painter', 'steady'), ('painter', 'sitefail'), ('painter', 'linkfail')}
+_pt = (res['eval1'].get('painter') or {})
+res['eval1_painter'] = _pt
+# painter solved on the shared wrapper: it was seeded with the sparse run's knowledge and made its measurements
+checks['eval1_painter_ran'] = bool(_pt) and (_pt.get('known_columns_seeded') or 0) > 0 and (_pt.get('measurements') or 0) >= 2
 # 3. idempotence: the second eval announces nothing and charges no time
 t2 = res['eval2']['testbed']; p2 = res['eval2']['plan']
 checks['eval2_no_announce'] = (t2.get('adv_rounds') or 0) == 0 and (t2.get('testbed_hours') or 0) == 0 and all(((v or {}).get('to_announce') or 0) == 0 for k, v in p2.items() if isinstance(v, dict))
