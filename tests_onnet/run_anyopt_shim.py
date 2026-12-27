@@ -8,7 +8,7 @@ evaluation used (evaluations/wrapper_eval.py get_needs_measuring).
 """
 import os, sys, json, time, argparse, shutil, resource
 ap = argparse.ArgumentParser()
-ap.add_argument('--version', default='clouds', choices=['clouds', '2', '1fix'])
+ap.add_argument('--version', default='clouds', choices=['clouds', '2', '1fix', 'paper'])
 ap.add_argument('--sim-dep', required=True)
 ap.add_argument('--name', required=True)
 ap.add_argument('--max-ugs', type=int, default=972)
@@ -47,6 +47,8 @@ if args.version == '2':
 	Cls = _legacy('anyopt_legacy_v2_per_prefix', 'Anyopt_v2_Adv_Solver')
 elif args.version == '1fix':
 	Cls = _legacy('anyopt_legacy_v1_random_configs', 'Anyopt_Adv_Solver')
+elif args.version == 'paper':
+	from core.anyopt_paper import Anyopt_Paper_Adv_Solver as Cls   # the published procedure (pairwise transit model)
 else:
 	from core.anyopt import Anyopt_Adv_Solver as Cls      # --version clouds: the current implementation
 sol = Cls(dep, lambduh=0, gamma=0, verbose=False, with_capacity=False, n_prefixes=args.n_prefixes, save_run_dir=args.name)
@@ -92,6 +94,29 @@ def prefetch(advs):
 if not args.no_batch:
 	sol._prefetch_hook = prefetch
 
+def paper_model_accuracy(n_configs=200):
+	"""--version paper: the routing model against the world's true routing on random transit configurations
+	(no testbed cost: the truth is read from the fake world)."""
+	m = sol.model; rng = np.random.RandomState(7); n = len(m['transit_inds'])
+	popps = [tuple(sol.popps[i]) for i in m['transit_inds']]
+	hit = hit_p = tot = 0.0; lat_err = []
+	for _ in range(n_configs):
+		mask = rng.rand(n) < rng.uniform(0.15, 1.0)
+		if not mask.any(): continue
+		choice, lat = sol.predict(mask)
+		on = [popps[c] for c in np.where(mask)[0]]
+		tl = pl = vol = 0.0
+		for ug in sol.ugs:
+			prio = world.prios.get(ug, {}); ui = sol.ug_to_ind[ug]; v = sol.ug_vols[ui]
+			cands = [p for p in on if p in prio and p in sol.ug_perfs[ug]]
+			if not cands or choice[ui] < 0: continue
+			truth = min(cands, key=lambda p: prio[p]); pred = popps[choice[ui]]
+			tot += v; hit += v * (pred == truth); hit_p += v * (pred[1] == truth[1])
+			tl += v * sol.ug_perfs[ug][truth]; pl += v * lat[ui]; vol += v
+		if vol > 0: lat_err.append(abs(pl - tl) / tl)
+	return {'configs': n_configs, 'catchment_accuracy': hit / max(tot, 1e-9), 'provider_accuracy': hit_p / max(tot, 1e-9),
+		'mean_latency_rel_error': float(np.mean(lat_err)) if lat_err else None}
+
 t0 = time.time(); err = None
 try:
 	sol.solve()
@@ -109,7 +134,8 @@ res = {'error': err, 'version': args.version, 'batched': not args.no_batch, 'wal
 	'prefetch_lists': STAT['prefetch_lists'], 'prefetch_batches': STAT['prefetch_batches'], 'phases': STAT['phase'][:60],
 	'paper_experiment_count': {'provider_pairs': n_prov * (n_prov - 1) // 2, 'peer_one_pass': n_peer * (P - 1)},
 	'path_measures_reported_by_code': int(getattr(sol, 'path_measures', -1)),
-	'log_v2': getattr(sol, 'log_v2', None),
+	'log_v2': getattr(sol, 'log_v2', None), 'log_paper': getattr(sol, 'log_paper', None),
+	'paper_model_vs_truth': (paper_model_accuracy() if args.version == 'paper' and not err and getattr(sol, 'model', None) else None),
 	'final_popps_per_prefix': None if adv is None else [int(x) for x in np.sum(np.asarray(adv) > .5, axis=0)],
 	'objective': None if err else float(getattr(sol, 'obj', float('nan'))),
 	'testbed': world.clock.summary(), 'wrapper_state': H.score_wrapper_state(sol.rw_measure_wrapper, world),
@@ -123,4 +149,6 @@ shutil.rmtree(run_dir, ignore_errors=True)       # pickles and store; the testbe
 t = res['testbed']
 print(json.dumps({k: res[k] for k in ('error', 'version', 'wall_s', 'n_popps', 'n_provider_popps', 'n_peer_popps', 'distinct_columns_asked',
 	'prefetch_batches', 'advs_per_call_summary', 'wrapper_state', 'objective', 'maxrss_mb')}))
+if args.version == 'paper':
+	print(json.dumps({'log_paper': res['log_paper'], 'paper_model_vs_truth': res['paper_model_vs_truth']}, default=str))
 print(json.dumps({k: t[k] for k in ('real_measurement_calls', 'adv_rounds', 'advertisements_measured', 'atlas_traceroutes', 'atlas_max_per_day', 'testbed_hours', 'hours_by_category')}))
