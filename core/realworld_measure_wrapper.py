@@ -52,6 +52,10 @@ else:
 	_sleep = _onnet_backend.sleep
 
 PROPAGATE_TIME = 60#60*10
+# [onnet r4] an advertisement none of whose asked clients answered is recorded as "no route" for them only when it
+# asked at most this many clients, all of which had answered before (more clients failing at once reads as a
+# propagation failure of the prefix, which is retried in a later process instead)
+NO_ROUTE_MAX_CLIENTS = int(os.environ.get('SCULPTOR_ONNET_NO_ROUTE_MAX_CLIENTS', '5'))
 
 TO_POP = False # True = write pops to file (testing), False = write ingresses to file (working)
 
@@ -1047,6 +1051,8 @@ class RealWorld_Measure_Wrapper:
 		filtered_advs = []
 		for prefix_i, all_available_options in advs:
 			need_meas = False
+			if popps_to_hash(all_available_options) in getattr(self, 'unmeasurable_hashes', set()):
+				continue   # [onnet r4] the testbed could not measure it in this process: not asked again (see measure_advs)
 			try:
 				self.prefix_popps_to_catchments[popps_to_hash(all_available_options)]
 			except KeyError:
@@ -1058,6 +1064,16 @@ class RealWorld_Measure_Wrapper:
 			if need_meas:
 				filtered_advs.append((prefix_i, all_available_options))
 		return filtered_advs
+
+	def _client_has_answered(self, client):
+		"""[onnet r4] Has this client (or its Atlas probe) ever answered a measurement of this run?"""
+		hh = getattr(self.ae, 'has_had_measurement', {})
+		if client in hh:
+			return True
+		try:
+			return self.ae.client_to_ripe_probe(client) in hh
+		except Exception:
+			return False
 
 	def _realise_advs(self, advs):
 		r = getattr(self, '_realiser', False)
@@ -1094,7 +1110,9 @@ class RealWorld_Measure_Wrapper:
 		# [onnet] the testbed announces only realisable advertisements (community limit, unaddressable
 		# ingresses: onnet/communities.py). What is asked for is rounded HERE, the one entry point of
 		# every real-mode measurement, so what is announced, recorded and learned is the same set.
+		_raw_hash_by_prefix = {prefix_i: popps_to_hash(popps) for prefix_i, popps in advs}
 		advs = self._realise_advs(advs)
+		_unmeasurable = getattr(self, 'unmeasurable_hashes', set())
 
 		routed_through_ingress = {}
 		self.calls_to_update_deployment = []
@@ -1145,9 +1163,12 @@ class RealWorld_Measure_Wrapper:
 						print("Popps: {}".format(all_available_options))
 						print("Closest option difference A-B: {} B-A: {}".format(amb,bma))
 					print("Not in cache...")
+				_skip = popps_to_hash(all_available_options) in _unmeasurable or _raw_hash_by_prefix.get(prefix_i) in _unmeasurable
 				for ug in self.ugs:
 					possible_peers = self.limit_potential_popps(all_available_options, ug)
 					if len(possible_peers) > 1:
+						if _skip:
+							continue   # [onnet r4] could not be measured in this process: stays unknown, not announced again
 						need_meas = True
 						ugs_need_meas_by_prefix[prefix_i][ug] = None
 					elif len(possible_peers) == 1:
@@ -1179,6 +1200,7 @@ class RealWorld_Measure_Wrapper:
 		prefix_popps = []
 		prefix_to_popps = {}
 		every_client_of_interest = []
+		_asked_by_prefix = {}
 		for prefix_i, all_available_options in filtered_advs:
 			prefix_popps.append(all_available_options)
 			prefix_to_popps[prefix_i] = all_available_options
@@ -1187,6 +1209,7 @@ class RealWorld_Measure_Wrapper:
 			for ug in ugs_need_meas_by_prefix[prefix_i]:
 				these_clients = these_clients.union(set(self.ug_to_ip[ug]))
 			every_client_of_interest.append(these_clients)
+			_asked_by_prefix[prefix_i] = these_clients
 		
 		self.n_testbed_calls = getattr(self, 'n_testbed_calls', 0) + 1
 		calls_to_update_deployment = self.ae.conduct_measurements_to_prefix_popps(prefix_popps, every_client_of_interest, 
@@ -1223,12 +1246,38 @@ class RealWorld_Measure_Wrapper:
 			for ug,popp in self.prefix_popps_to_catchments.get(ptoh, {}).items():
 				routed_through_ingress[prefix_i][ug] = popp
 			if ptoh in getattr(self.ae, 'last_unmeasured', {}):
-				# [onnet r3] the testbed could not measure this advertisement: do NOT create a cache
-				# entry from the deduced UGs alone -- an entry makes every later request an "exact
-				# hit" and the advertisement would never be measured. It stays unknown and is asked
-				# for again the next time the solver needs it.
-				self.unmeasured_log = getattr(self, 'unmeasured_log', []) + [(ptoh, self.ae.last_unmeasured[ptoh])]
-				continue
+				# [onnet r3] the testbed could not measure this advertisement (none of the clients it asked
+				# reached the prefix). Two cases, [onnet r4]:
+				#  - every asked client is one that has answered this run before, and there are only a few
+				#    of them: this is not a propagation failure of the prefix but the 2024 "missed pinger
+				#    result" case -- those user groups have no route to the prefix through these ingresses.
+				#    The column is recorded (deduced user groups; the asked ones absent = no route) in the
+				#    cache and the store, so it is never announced again. Seen live 2026-12-27: one client
+				#    with routes only through Vultr's transit peers, asked alone by three site-failure
+				#    columns made of small peers, re-announced for seven hours.
+				#  - otherwise (never-answered clients, or many clients at once -- a propagation failure):
+				#    no cache entry, nothing stored, but not asked again IN THIS PROCESS either (an entry
+				#    would make every later request an exact hit; asking again would loop). The next
+				#    process may try once more.
+				_reason = self.ae.last_unmeasured[ptoh]
+				self.unmeasured_log = getattr(self, 'unmeasured_log', []) + [(ptoh, _reason)]
+				_asked = sorted(_asked_by_prefix.get(prefix_i, set()))
+				_answered_before = [c for c in _asked if self._client_has_answered(c)]
+				if 0 < len(_asked) <= NO_ROUTE_MAX_CLIENTS and len(_answered_before) == len(_asked):
+					print("[onnet] advertisement {} not reached by its {} asked client(s) {}, all of which have answered before: "
+						"recorded as NO ROUTE for their user groups {}".format(all_available_options, len(_asked), _asked,
+						sorted(set(self.ip_to_ug.get(c) for c in _asked), key=str)), flush=True)
+					self.prefix_popps_to_catchments.setdefault(ptoh, {})
+					self._no_route_columns = getattr(self, '_no_route_columns', []) + [(ptoh, _asked)]
+					# falls through: the deduced answers go to the cache and (as 'deduced' rows) to the store
+				else:
+					self.unmeasurable_hashes = getattr(self, 'unmeasurable_hashes', set())
+					self.unmeasurable_hashes.add(ptoh)
+					if _raw_hash_by_prefix.get(prefix_i) is not None:
+						self.unmeasurable_hashes.add(_raw_hash_by_prefix[prefix_i])
+					print("[onnet] advertisement {} not measured ({}; {} clients asked, {} had answered before): left unknown, "
+						"not asked again in this process".format(all_available_options, _reason, len(_asked), len(_answered_before)), flush=True)
+					continue
 			## Make sure the cash is also up to date on the users
 			for ug,popp in routed_through_ingress[prefix_i].items():
 				try:
@@ -1280,8 +1329,19 @@ class RealWorld_Measure_Wrapper:
 		source = os.path.basename(getattr(self.ae, 'last_cache_fn', '') or '')
 		t = int(_now())
 		n = 0
+		_no_route = {h: asked for h, asked in getattr(self, '_no_route_columns', [])}
 		for prefix_i, popps in filtered_advs:
-			n += self._store_rows_for(store, popps, this_ug_to_popp.get(tuple(sorted(popps)), {}), source, t)
+			ah = popps_to_hash(popps)
+			# [onnet r4] a column recorded as "no route" for the clients it asked has no measured rows: its deduced
+			# rows are stored so the exact-hit entry is rebuilt from the store (load_into_wrapper keeps 'deduced'
+			# rows as exact-hit answers without preference edges)
+			n += self._store_rows_for(store, popps, this_ug_to_popp.get(tuple(sorted(popps)), {}), source, t,
+				include_deduced=True if ah in _no_route else None)
+			if ah in _no_route:
+				_log = store.get_state('no_route_columns', [])
+				_log.append({'t': t, 'popps': [list(map(str, p)) for p in popps], 'asked_clients': _no_route[ah], 'source': source})
+				store.set_state('no_route_columns', _log)
+		self._no_route_columns = []
 		store.add_events(self.calls_to_update_deployment, t=t, source=source)
 		self._store_save_parser_state(store)
 		if getattr(self.ae, 'last_cache_fn', None):

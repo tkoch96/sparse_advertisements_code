@@ -243,4 +243,14 @@ def load_into_wrapper(store, rw, min_confidence=None):
 				bnode = nodes[beaten]
 				bnode.parents[winner] = wnode
 				wnode.children[beaten] = bnode
+	# [onnet r4] columns the testbed recorded as "no route" for the only clients they asked (kv 'no_route_columns',
+	# written by RealWorld_Measure_Wrapper._store_write_measurement) are exact hits even when they have no rows at
+	# all: without the entry the wrapper would announce them again in every process.
+	for entry in store.get_state('no_route_columns', []) or []:
+		try:
+			popps = [tuple(map(str, p)) for p in entry.get('popps', [])]
+		except Exception:
+			continue
+		if popps:
+			cache.setdefault(popps_to_hash(popps), {})
 	return routed_through_ingress, actives
