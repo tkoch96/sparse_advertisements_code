@@ -5,9 +5,12 @@ from config import *
 from helpers import *
 
 def parse_routes(ipversion):
-	BASE_DIR = "/home/ubuntu/peering_measurements/"
-	PARSER = os.path.join(BASE_DIR, "client/utils/bird-route-parser/parse.py")
-	ROUTE_DIR = os.path.join(BASE_DIR, TMP_DIR)
+	# [latency campaign 2026-12] locations come from the environment (config.py), nothing is hard-coded:
+	#   PEERING_ROUTE_PARSER  the PEERING client's bird-route-parser/parse.py
+	#   PEERING_ROUTE_DIR     where the <site>_routes.txt dumps are (default TMP_DIR)
+	#   PEERING_REPARSE_ROUTES=1  re-parse the dumps and rewrite every output (otherwise only the inference step runs)
+	PARSER = os.environ.get('PEERING_ROUTE_PARSER', "/home/ubuntu/peering_measurements/client/utils/bird-route-parser/parse.py")
+	ROUTE_DIR = os.environ.get('PEERING_ROUTE_DIR', TMP_DIR)
 	from subprocess import call
 
 	## Temporary process output
@@ -27,7 +30,7 @@ def parse_routes(ipversion):
 	pref_to_asn_out_fn = os.path.join(DATA_DIR, 'vultr_network_to_peers{}.csv'.format(add_str))
 	cc_out_fn = os.path.join(CACHE_DIR, 'vultr_customer_cone_from_routes{}.csv'.format(add_str))
 
-	if False:
+	if os.environ.get('PEERING_REPARSE_ROUTES', '0') == '1':
 		#### Make sure you actually want to parse all the routes, this rewrites the file
 		with open(all_peers_out_fn,'w') as f:
 			f.write('pop,peer,next_hop,type,ixp\n')
@@ -211,7 +214,7 @@ def parse_routes(ipversion):
 			popps[pop,peer].append(tp)
 		except KeyError:
 			popps[pop,peer] = [tp]
-	pop_asn_roughtypefn = 'cache/vultr_pop_asn_type.csv'
+	pop_asn_roughtypefn = os.path.join(CACHE_DIR, 'vultr_pop_asn_type.csv')
 	with open(pop_asn_roughtypefn, 'w') as f:
 		for (pop,peer),tps in popps.items():
 			# if 'provider' in tps:
