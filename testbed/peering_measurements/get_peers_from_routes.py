@@ -9,7 +9,7 @@ def parse_routes(ipversion):
 	#   PEERING_ROUTE_PARSER  the PEERING client's bird-route-parser/parse.py
 	#   PEERING_ROUTE_DIR     where the <site>_routes.txt dumps are (default TMP_DIR)
 	#   PEERING_REPARSE_ROUTES=1  re-parse the dumps and rewrite every output (otherwise only the inference step runs)
-	PARSER = os.environ.get('PEERING_ROUTE_PARSER', "/home/ubuntu/peering_measurements/client/utils/bird-route-parser/parse.py")
+	PARSER = os.environ.get('PEERING_ROUTE_PARSER', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'route_parser', 'parse.py'))
 	ROUTE_DIR = os.environ.get('PEERING_ROUTE_DIR', TMP_DIR)
 	from subprocess import call
 
@@ -95,6 +95,18 @@ def parse_routes(ipversion):
 			f.write(row)
 			if row.startswith('pop'): continue
 			pop,peer,nh,tp,ixp = row.strip().split(',')
+			if tp == 'routeserver' and ixp != "None":
+				# [2026-12] bilateral sessions no longer name their exchange (route_parser/README.md), so the
+				# site's exchanges are also learned from its route-server routes; without this the inference
+				# below ("a peer at a site is at all of the site's exchanges") has nothing to work with
+				try:
+					pop_to_ixp[pop][ixp] = None
+				except KeyError:
+					pop_to_ixp[pop] = {ixp: None}
+				try:
+					peer_to_ixp[peer].append(ixp)
+				except KeyError:
+					peer_to_ixp[peer] = [ixp]
 			if tp == 'customer' or tp == 'routeserver': continue
 			try:
 				popps[pop,peer].append(tp)
@@ -142,7 +154,7 @@ def parse_routes(ipversion):
 			#### IF ANY(PEER IN IXP POP) --> ADD IN IXP ROUTESERVER FOR ALL IXP
 			#### IF ANY(ALSO HAS IXP_DIRECT) --> ADD IN THOSE TOO
 
-			for ixp in get_difference(pop_to_ixp[pop], peer_to_ixp[peer]): ##  routeserver
+			for ixp in get_difference(pop_to_ixp.get(pop, []), peer_to_ixp.get(peer, [])): ##  routeserver (a direct peer whose exchange is unknown has no entry)
 				## Assume if a peer is present at a PoP, that they're present
 				## at all IXPs at a PoP
 				with open(all_peers_out_fn_inference,'a') as f:
