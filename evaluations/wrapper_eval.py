@@ -661,9 +661,9 @@ def assess_failure_resilience_actual_deployment(sas, adv_rep, solution, which='p
 		_left = set(_h(_c) for _c in remaining)
 		_newly = [_c for _c in all_cols_to_measure if _h(_c) not in _left]
 		if len(_newly) == 0:
-			print("[onnet eval] WARNING: round {} measured none of its {} advertisement columns (no asked client reached the "
-				"prefix); not retrying. Those failure scenarios use the model's belief for the unknown user groups.".format(
-				adv_round_i, len(all_cols_to_measure)), flush=True)
+			print("[onnet eval] WARNING: round {} resolved none of its {} advertisement columns (none of the asked clients reached "
+				"the prefix, or the wrapper answered them without a measurement); not retrying. Scenarios with still-unknown "
+				"user groups use the model's belief for them.".format(adv_round_i, len(all_cols_to_measure)), flush=True)
 			break
 		all_cols_to_measure = remaining
 		adv_round_i += 1

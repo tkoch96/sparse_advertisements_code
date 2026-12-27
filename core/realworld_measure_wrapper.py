@@ -1047,6 +1047,17 @@ class RealWorld_Measure_Wrapper:
 		self.check_load_ae()
 
 		self.check_update_deployment_upon_modify()
+		# [onnet r4] judge the advertisement the testbed would actually announce (measure_advs rounds to a realisable
+		# ingress set before it looks in the cache); judged on the raw set, a rounded column looked unknown forever
+		# and the failure loop kept "retrying" columns the cache already answered. The rounding counters are the
+		# measurement's, not this check's.
+		_counts = getattr(self, 'rounded_advs', None)
+		_snap = dict(_counts) if _counts is not None else None
+		advs = self._realise_advs(advs)
+		if _snap is not None:
+			self.rounded_advs = _snap
+		elif getattr(self, 'rounded_advs', None) is not None:
+			self.rounded_advs = {'asked': 0, 'rounded': 0, 'ingresses_dropped': 0}
 
 		filtered_advs = []
 		for prefix_i, all_available_options in advs:
