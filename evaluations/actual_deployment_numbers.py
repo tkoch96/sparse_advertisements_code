@@ -90,17 +90,26 @@ def stats_from_pickle(pkl_path):
     rows = []
     for sol, tok in METHOD_TOKEN.items():
         # -- steady state -----------------------------------------------------
-        diffs, wts = [], []
+        diffs, wts, vol_over, vol_all = [], [], 0.0, 0.0
         for ri in sims:
             lat = m['latencies'][ri].get(sol) or {}
             vol = m['deployment'][ri]['ug_to_vol']
             for ug, best in m['best_latencies'][ri].items():
                 if ug in lat:
+                    if is_no_route(best):
+                        continue        # optimal itself has no route: excluded, as in the failure rows
+                    vol_all += vol[ug]
+                    # [onnet 2026-12-27] the LP marks a user on an over-capacity link (or without a route) with the
+                    # no-route latency; that is overloaded traffic, as in the failure rows, not a 30 s latency
+                    if is_no_route(lat[ug]) or lat[ug] >= CONGESTION_CAP_MS:
+                        vol_over += vol[ug]
+                        continue
                     diffs.append(best - lat[ug]); wts.append(vol[ug])
-        if diffs:
-            w = _within(diffs, wts, 0.0)
-            rows.append(dict(scenario='steady', method=tok, gap=-np.average(diffs, weights=wts),
-                             gapall=-np.average(diffs, weights=wts), overloaded=0.0,
+        if vol_all > 0:
+            over = vol_over / vol_all
+            w = _within(diffs, wts, over)
+            gap = -np.average(diffs, weights=wts) if diffs else float('nan')
+            rows.append(dict(scenario='steady', method=tok, gap=gap, gapall=gap, overloaded=100.0 * over,
                              within10=w[10], within50=w[50], within100=w[100], n_scenarios=len(sims), source='pickle'))
         # -- failures ---------------------------------------------------------
         for key, scen in (('popp_failures_latency_optimal_specific', 'linkfail'),
