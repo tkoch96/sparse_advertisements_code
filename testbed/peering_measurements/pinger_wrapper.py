@@ -233,6 +233,21 @@ class Pinger_Wrapper:
 				raise PeeringPolicyError("PEERING_PROBE_INFO_URL is set but the pinger {} has no --payload option: "
 					"refusing to send probes that do not identify the measurement".format(PINGER_BIN))
 			payload_arg = " -p {}".format(shlex.quote(PROBE_INFO_URL))
+		if os.environ.get('PEERING_PINGER_MODE', 'tunnel') == 'mux' and not CAREFUL:
+			# [onnet] ping ON the muxes (the measurement container) instead of through the tunnels: same
+			# arguments, same return value. The muxes ping every target from every source of the round.
+			from peering_measurements import mux_pinger
+			os.makedirs(TMP_DIR, exist_ok=True)
+			all_dsts = sorted(set(d for dsts in dsts_sets for d in dsts))
+			pps = int(os.environ.get('PEERING_MUX_PPS', 0) or rate * max(1, len(srcs)))
+			files = mux_pinger.measure(self.pops, self.pop_to_intf, srcs, all_dsts, self.n_rounds, pps, PROBE_INFO_URL,
+				TMP_DIR, self._problem, verb=kwargs.get('verb', True))
+			meas_ret = mux_pinger.parse(files, self.pops, srcs, dsts_sets, self.n_rounds)
+			if os.environ.get('PEERING_MUX_KEEP_PCAP', '') != '1':
+				for pcap_fn in files.values():
+					os.remove(pcap_fn)
+			return self._finish_run(meas_ret, **kwargs)
+
 		## set up tpdump on all interfaces
 		i = 0
 		for src, tap in zip(srcs,taps):
@@ -368,11 +383,15 @@ class Pinger_Wrapper:
 										range(self.n_rounds)]
 								meas_ret[src][dst][i][k] = ret[src][dst][i][k]
 
+		return self._finish_run(meas_ret, **kwargs)
+
+	def _finish_run(self, meas_ret, **kwargs):
+		"""[onnet] the end of run(), shared by the tunnel pinger and the mux pinger."""
 		all_seen_pops = {}
 		for src in meas_ret:
 			for dst in meas_ret[src]:
 				for meas in meas_ret[src][dst]:
-					if meas['t_start'] is not None and meas['t_end'] is not None:
+					if meas['t_start'] is not None and meas['t_end'] is not None and meas.get('rtt') is None:
 						_d = meas['t_end'] - meas['t_start']
 						if _d < -43200:
 							_d += 86400     # [onnet] tcpdump prints the time of day only: a probe sent before midnight, answered after
