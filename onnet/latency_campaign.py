@@ -10,7 +10,7 @@ with no RIPE Atlas probes (pinger only). So the round runner (journal, damping w
 withdraw on exit), the community realiser, the pinger and the live / dry-run / shim backends are the
 ones every other on-Internet run uses; the backend is chosen exactly as for `python -m onnet run`.
 
-PLAN.json: [{"popps": [[site, peer], ...], "clients": [ip, ...]}, ...]   one entry per advertisement.
+PLAN.json: [{"popps": [[site, peer], ...], "clients": [ip, ...] or "@FILE"}, ...]   one entry per advertisement.
 An advertisement should reach each of its clients through one ingress only (a single ingress, or
 ingresses with disjoint customer cones): the pinger reports the SITE a reply arrives at, so a client
 is attributed to the advertisement's ingress at that site.
@@ -64,6 +64,19 @@ def summarise(plan, pings, tunnel_ms=None):
 	return ping_rows, lat_rows, summary
 
 
+def load_plan(fn):
+	"""A plan's "clients" may be "@FILE" (one address per line): every advertisement that names the same file
+	shares one list, so "ping every target through every ingress" does not repeat the list per advertisement."""
+	plan, files = json.load(open(fn)), {}
+	for adv in plan:
+		c = adv['clients']
+		if isinstance(c, str) and c.startswith('@'):
+			if c not in files:
+				files[c] = sorted(set(l.strip() for l in open(os.path.expanduser(c[1:])) if l.strip()))
+			adv['clients'] = files[c]
+	return plan
+
+
 def run(plan, out_dir, propagate_time=None):
 	# the same class, chosen the same way, as SCULPTOR's measurement wrapper uses
 	from core.realworld_measure_wrapper import Advertisement_Experiments
@@ -95,7 +108,7 @@ def run(plan, out_dir, propagate_time=None):
 	return summary
 
 
-def make_plan(out_fn, per_ingress=200, exclude_providers=False):
+def make_plan(out_fn, per_ingress=0, exclude_providers=False):
 	"""The 2024 planner (get_advertisements_prioritized) on the state directory in effect, with targets attached.
 	Announces nothing. Clients per advertisement: up to `per_ingress` responsive addresses per ingress, taken from
 	the client networks the planner maps to that ingress (providers: from all client networks)."""
@@ -107,6 +120,13 @@ def make_plan(out_fn, per_ingress=200, exclude_providers=False):
 	advs = ae.get_advertisements_prioritized(exclude_providers=exclude_providers)
 	all_clients = [c for cs in ae.asn_to_clients.values() for c in cs]
 	plan = []
+	if per_ingress <= 0:
+		# no limit (Tom 2026-12-28): every advertisement pings every responsive target; what routes through one of
+		# its ingresses answers. "mapped" keeps the planner's client networks per ingress, for attribution.
+		tfn = os.path.splitext(out_fn)[0] + '.targets.txt'
+		open(tfn, 'w').write("\n".join(sorted(set(all_clients))) + "\n")
+		plan = [{'popps': [list(p) for p in adv], 'clients': '@' + tfn} for adv in advs]
+		advs = []
 	for adv in advs:
 		clients = set()
 		for popp in adv:
@@ -120,7 +140,7 @@ def make_plan(out_fn, per_ingress=200, exclude_providers=False):
 	n_pref = max(1, len(ae.available_prefixes))
 	return {'advertisements': len(plan), 'rounds': -(-len(plan) // n_pref), 'ingresses': sum(len(a['popps']) for a in plan),
 		'ingresses_known': len(ae.popps), 'largest_advertisement': max([len(a['popps']) for a in plan] or [0]),
-		'clients_per_advertisement_median': int(np.median([len(a['clients']) for a in plan] or [0]))}
+		'clients_per_advertisement_median': len(set(all_clients)) if per_ingress <= 0 else int(np.median([len(a['clients']) for a in plan] or [0]))}
 
 
 def main(argv=None):
@@ -129,12 +149,12 @@ def main(argv=None):
 	ap.add_argument('--out', default=None)
 	ap.add_argument('--propagate-s', type=float, default=None)
 	ap.add_argument('--make-plan', action='store_true', help='write PLAN from the planner and exit; announces nothing')
-	ap.add_argument('--per-ingress', type=int, default=200)
+	ap.add_argument('--per-ingress', type=int, default=0, help='targets per ingress in the plan; 0 (default) = every responsive target for every advertisement')
 	a = ap.parse_args(argv)
 	if a.make_plan:
 		print("[latency] plan: {}".format(json.dumps(make_plan(a.plan, a.per_ingress))))
 		return 0
-	plan = json.load(open(a.plan))
+	plan = load_plan(a.plan)
 	s = run(plan, a.out, a.propagate_s)
 	print("[latency] {} advertisements, {} of {} targets answered ({:.1%})".format(s['advertisements'], s['answered'], s['asked'], s['response_rate']))
 	print("[latency] min of first 3 pings minus min of all, ms: {}".format(s['min_of_first_3_minus_min_of_all_ms']))
