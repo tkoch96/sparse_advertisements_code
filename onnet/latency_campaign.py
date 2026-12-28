@@ -17,7 +17,7 @@ is attributed to the advertisement's ingress at that site.
 
 Outputs in DIR:
   pings.csv      t,adv,client,site,rtt_ms            every ping that came back
-  latency.csv    adv,client,site,peers,n,min_ms,min_first3_ms,median_ms,spread_ms
+  latency.csv    adv,client,site,peers,n,min_ms,min_first3_ms,median_ms,spread_ms,n_sites,min_minus_tunnel_ms
   summary.json   per advertisement and overall: asked, answered, response rate, repeatability
 The pinger's own file (latency_by_dst.csv, the 2024 format) is written next to them.
 """
@@ -25,7 +25,7 @@ import os, sys, json, csv, argparse
 import numpy as np
 
 
-def summarise(plan, pings):
+def summarise(plan, pings, tunnel_ms=None):
 	"""pings: one {client: [(site, rtt_s, t_end), ...]} per advertisement. Returns (ping rows, latency rows, summary)."""
 	ping_rows, lat_rows, per_adv = [], [], []
 	d3 = []; spreads = []
@@ -45,8 +45,9 @@ def summarise(plan, pings):
 			# the site most replies arrived at (a client answering at two sites is reported, not hidden)
 			site = max(by_site, key=lambda s: len(by_site[s]))
 			v = by_site[site]
+			tun = (tunnel_ms or {}).get((client, site, round(min(v) / 1000.0, 4)))
 			row = (i, client, site, "-".join(sorted(peers_at.get(site, []))), len(v), round(min(v), 3), round(min(v[:3]), 3),
-				round(float(np.median(v)), 3), round(max(v) - min(v), 3), len(by_site))
+				round(float(np.median(v)), 3), round(max(v) - min(v), 3), len(by_site), '' if tun is None else round(min(v) - tun, 3))
 			lat_rows.append(row)
 			if len(v) >= 5:
 				d3.append(min(v[:3]) - min(v)); spreads.append(max(v) - min(v))
@@ -73,25 +74,66 @@ def run(plan, out_dir, propagate_time=None):
 	kw = {} if propagate_time is None else {'propagate_time': propagate_time}
 	_info, _atlas, pings = ae.conduct_measurements_to_prefix_popps_ripe(prefix_popps, clients, [[] for _ in plan],
 		os.path.join(out_dir, 'latency_by_dst.csv'), **kw)
-	ping_rows, lat_rows, summary = summarise(plan, pings)
+	# the pinger's own file holds, per (client, site, minimum raw round trip), the round trip with the tunnel latency
+	# of that round removed: carry that correction into the summary rows
+	tunnel_ms = {}
+	fn = os.path.join(out_dir, 'latency_by_dst.csv')
+	if os.path.exists(fn):
+		for f in csv.reader(open(fn)):
+			if len(f) >= 6:
+				tunnel_ms[(f[2], f[3], round(float(f[4]), 4))] = 1000.0 * (float(f[4]) - float(f[5]))
+	ping_rows, lat_rows, summary = summarise(plan, pings, tunnel_ms)
 	status = getattr(ae, 'last_round_status', None)
 	if status is not None:
 		summary['not_measured'] = [{'adv': i, 'reason': s.get('reason')} for i, s in enumerate(status) if not s.get('ok')]
 	with open(os.path.join(out_dir, 'pings.csv'), 'w') as f:
 		w = csv.writer(f); w.writerow(['t', 'adv', 'client', 'site', 'rtt_ms']); w.writerows(ping_rows)
 	with open(os.path.join(out_dir, 'latency.csv'), 'w') as f:
-		w = csv.writer(f); w.writerow(['adv', 'client', 'site', 'peers', 'n', 'min_ms', 'min_first3_ms', 'median_ms', 'spread_ms', 'n_sites'])
+		w = csv.writer(f); w.writerow(['adv', 'client', 'site', 'peers', 'n', 'min_ms', 'min_first3_ms', 'median_ms', 'spread_ms', 'n_sites', 'min_minus_tunnel_ms'])
 		w.writerows(lat_rows)
 	json.dump(summary, open(os.path.join(out_dir, 'summary.json'), 'w'), indent=1)
 	return summary
 
 
+def make_plan(out_fn, per_ingress=200, exclude_providers=False):
+	"""The 2024 planner (get_advertisements_prioritized) on the state directory in effect, with targets attached.
+	Announces nothing. Clients per advertisement: up to `per_ingress` responsive addresses per ingress, taken from
+	the client networks the planner maps to that ingress (providers: from all client networks)."""
+	import random
+	from core.realworld_measure_wrapper import Advertisement_Experiments
+	random.seed(31415)
+	ae = Advertisement_Experiments('vultr', 'null', quickinit=False)
+	ae.check_construct_client_to_peer_mapping(forceparse=True)
+	advs = ae.get_advertisements_prioritized(exclude_providers=exclude_providers)
+	all_clients = [c for cs in ae.asn_to_clients.values() for c in cs]
+	plan = []
+	for adv in advs:
+		clients = set()
+		for popp in adv:
+			if popp in ae.provider_popps:
+				pool = all_clients
+			else:
+				pool = [c for asn in ae.popp_to_clientasn.get(popp, []) for c in ae.asn_to_clients.get(asn, [])]
+			clients.update(random.sample(pool, min(per_ingress, len(pool))))
+		plan.append({'popps': [list(p) for p in adv], 'clients': sorted(clients)})
+	json.dump(plan, open(out_fn, 'w'))
+	n_pref = max(1, len(ae.available_prefixes))
+	return {'advertisements': len(plan), 'rounds': -(-len(plan) // n_pref), 'ingresses': sum(len(a['popps']) for a in plan),
+		'ingresses_known': len(ae.popps), 'largest_advertisement': max([len(a['popps']) for a in plan] or [0]),
+		'clients_per_advertisement_median': int(np.median([len(a['clients']) for a in plan] or [0]))}
+
+
 def main(argv=None):
 	ap = argparse.ArgumentParser(prog='python -m onnet latency', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	ap.add_argument('--plan', required=True)
-	ap.add_argument('--out', required=True)
+	ap.add_argument('--out', default=None)
 	ap.add_argument('--propagate-s', type=float, default=None)
+	ap.add_argument('--make-plan', action='store_true', help='write PLAN from the planner and exit; announces nothing')
+	ap.add_argument('--per-ingress', type=int, default=200)
 	a = ap.parse_args(argv)
+	if a.make_plan:
+		print("[latency] plan: {}".format(json.dumps(make_plan(a.plan, a.per_ingress))))
+		return 0
 	plan = json.load(open(a.plan))
 	s = run(plan, a.out, a.propagate_s)
 	print("[latency] {} advertisements, {} of {} targets answered ({:.1%})".format(s['advertisements'], s['answered'], s['asked'], s['response_rate']))
