@@ -1143,6 +1143,13 @@ class Deployment_Measure_Wrapper():
 
 		return anycast_latencies
 
+	def tunnel_latency(self, pop):
+		"""[onnet] what is subtracted from a pinger round trip: the VM-to-mux tunnel latency for probes sent
+		through the tunnel, nothing for probes sent on the mux itself (PEERING_PINGER_MODE=mux)."""
+		if os.environ.get('PEERING_PINGER_MODE', 'tunnel') == 'mux':
+			return 0.0
+		return self.pop_vpn_lats[pop]
+
 	def measure_vpn_lats(self, retry=False):
 		## Remeasure VPN lats
 		vpn_lat_results = measure_latency_ips(sorted(set(self.vpn_ips[pop] for pop in self.pops_list)))
@@ -1446,7 +1453,7 @@ class Deployment_Measure_Wrapper():
 					if len(rtts) > 0:
 						rtt = np.min(rtts)
 						rows.append("{},{},{},{},{},{}\n".format(src,t_meas,client_dst,
-							pop,round(rtt,4),round(rtt - self.pop_vpn_lats[pop],4)))
+							pop,round(rtt,4),round(rtt - self.tunnel_latency(pop),4)))
 						for _rtt,_time in zip(rtts,times):
 							try:
 								parsed_lats_results[asi][client_dst].append((pop,_rtt,_time))
@@ -1743,7 +1750,7 @@ class Deployment_Measure_Wrapper():
 								if len(rtts) > 0:
 									rtt = np.min(rtts)
 									f.write("{},{},{},{},{},{}\n".format(t_meas,client_dst,
-										clientpathpop,clientpathpeer,round(rtt,4),round(rtt - self.pop_vpn_lats[pop],4)))
+										clientpathpop,clientpathpeer,round(rtt,4),round(rtt - self.tunnel_latency(pop),4)))
 								else:
 									### Need to save the information that this client could not reach its
 									### intended destination, even though we thought it might have
@@ -1761,7 +1768,7 @@ class Deployment_Measure_Wrapper():
 								if len(rtts) > 0:
 									rtt = np.min(rtts)
 									f.write("{},{},{},{},{},{}\n".format(src,t_meas,client_dst,
-										pop,round(rtt,4),round(rtt - self.pop_vpn_lats[pop],4)))
+										pop,round(rtt,4),round(rtt - self.tunnel_latency(pop),4)))
 
 
 				del lats_results
