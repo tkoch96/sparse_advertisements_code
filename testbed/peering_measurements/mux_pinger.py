@@ -87,9 +87,13 @@ def measure(pops, pop_to_intf, srcs, dsts, n_rounds, pps, payload, tmp_dir, prob
 	"""Pings every address of dsts from every source of srcs on every mux of pops, n_rounds times.
 	Returns {pop: capture file}. problem(msg) records what went wrong on one mux; the others go on."""
 	secrets = load_secrets()
-	missing = [p for p in pops if p not in secrets]
-	if missing:
-		raise MuxPingerError("no API secret for {} in PEERING_MUX_SECRETS".format(missing))
+	all_pops = list(pops)
+	pops = [p for p in all_pops if p in secrets]
+	if not pops:
+		raise MuxPingerError("no API secret for any of {} in PEERING_MUX_SECRETS".format(all_pops))
+	for p in all_pops:
+		if p not in secrets:
+			problem("mux {} has no API secret (no container deployed?): not pinged from, and replies that arrive there are not seen".format(p))
 	apis = {pop: MuxApi(pop, control_url(pop, pop_to_intf.get(pop)), secrets[pop]) for pop in pops}
 	targets = ("\n".join(dsts) + "\n").encode()
 	run_id = "sculptor_{}_{}".format(int(time.time()), uuid.uuid4().hex[:6])
@@ -100,8 +104,8 @@ def measure(pops, pop_to_intf, srcs, dsts, n_rounds, pps, payload, tmp_dir, prob
 		max_wait_s = n_rounds * round_s * 2 + 300
 	started, files = {}, {}
 
-	def start(i_pop):
-		i, pop = i_pop
+	def start(pop):
+		i = all_pops.index(pop)   # the tag is the mux's place in the caller's list, as parse() expects
 		a = apis[pop]
 		st = a.call('GET', '/measurement/status')
 		if st.get('state') in ('measuring', 'uploading'):
@@ -163,7 +167,7 @@ def measure(pops, pop_to_intf, srcs, dsts, n_rounds, pps, payload, tmp_dir, prob
 
 	with ThreadPoolExecutor(max_workers=max(1, len(pops))) as ex:
 		try:
-			futs = [ex.submit(start, ip) for ip in enumerate(pops)]
+			futs = [ex.submit(start, pop) for pop in pops]
 			for pop, f in zip(pops, futs):
 				try:
 					started[pop] = f.result()[1]
