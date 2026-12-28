@@ -6,6 +6,7 @@
   announced            what the client reports as exported, per site
   config               the configuration in effect and where each value came from (no secrets; --json: the TOML part as JSON)
   dryrun-build SANDBOX --world DIR [--set section.key=value ...]   build a dry-run sandbox
+  latency --plan PLAN.json --out DIR   latency from targets to ingresses (onnet/latency_campaign.py)
 
 --dryrun SANDBOX runs the command against a dry-run sandbox; it must be started through
 onnet/dryrun/isolate.sh (empty network namespace), otherwise it refuses.
@@ -17,6 +18,10 @@ def main(argv=None):
 	if (argv if argv is not None else sys.argv[1:])[:1] == ["run"]:
 		from onnet import run as _run
 		return _run.main((argv if argv is not None else sys.argv[1:])[1:])
+	if (argv if argv is not None else sys.argv[1:])[:1] == ["latency"]:
+		# latency campaign: advertisements measured by the pinger only, through the same testbed call
+		from onnet import latency_campaign as _lc
+		return _lc.main((argv if argv is not None else sys.argv[1:])[1:])
 	ap = argparse.ArgumentParser(prog='python -m onnet', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	ap.add_argument('--dryrun', metavar='SANDBOX')
 	ap.add_argument('--config', metavar='FILE')
