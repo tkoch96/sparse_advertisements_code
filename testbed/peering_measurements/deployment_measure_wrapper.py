@@ -783,21 +783,25 @@ class Deployment_Measure_Wrapper():
 		ret = []
 		prefi = 0
 		nprefs = len(self.available_prefixes)
-		as_classifications_d = list(csv.DictReader(open(os.path.join(DATA_DIR, 'AS_Features_032022.csv'),'r')))
-		as_classifications = {row['asNumber']: row for row in as_classifications_d}
+		# [latency campaign 2026-12] cone sizes from the newest CAIDA customer-cone file in DATA_DIR when one is
+		# there (<date>.ppdc-ases.txt, optionally .bz2), else the March 2022 features file as before.
+		cone_size = {}
+		try:
+			import bz2 as _bz2
+			from peering_measurements.generic_measurement_utils import newest_data_file
+			_fn = newest_data_file('*.ppdc-ases.txt*', 'customer cones')
+			for row in (_bz2.open(_fn, 'rt') if _fn.endswith('.bz2') else open(_fn, 'r')):
+				if row.startswith('#'): continue
+				f = row.split()
+				cone_size[f[0]] = len(f) - 1
+		except FileNotFoundError:
+			for row in csv.DictReader(open(os.path.join(DATA_DIR, 'AS_Features_032022.csv'),'r')):
+				if row['ASCone'] != '':
+					cone_size[row['asNumber']] = int(float(row['ASCone']))
 		def popp_to_score(popp):
-			pop, peer = popp			
-			if int(peer) > 60000:
-				### TODO -- implement larger ASNs
-				return -10
-			try:
-				corresponding_classification = as_classifications[str(peer)]
-				if corresponding_classification['ASCone'] == '': 
-					return 0
-				return int(float(corresponding_classification['ASCone']))
-			except KeyError:
-				pass
-			return 0
+			# 32-bit AS numbers are no longer pushed to the back: the realiser (onnet/communities.py) reaches
+			# them with large communities
+			return cone_size.get(str(popp[1]), 0)
 
 		all_popps = list(self.popps)
 		popps_to_focus_on = get_difference(all_popps, already_completed_popps)
@@ -809,9 +813,8 @@ class Deployment_Measure_Wrapper():
 			popps_to_focus_on = get_intersection(popps_to_focus_on, self.popp_to_clientasn) # focus on popps with clients
 			print("After removing popps with no clients, {} popps".format(len(popps_to_focus_on)))
 
-		# TODO -- implement larger ASNs
-		popps_to_focus_on = [popp for popp in popps_to_focus_on if int(popp[1]) <= 65000]
-		print("Limiting to {} popps with ASNs we've implemented".format(len(popps_to_focus_on)))
+		# [latency campaign 2026-12] peers with AS numbers above 65000 used to be dropped here ("implement larger
+		# ASNs"); onnet/communities.py realises them with large communities, so they stay
 		popps_to_focus_on = [(pop,peer) for pop,peer in popps_to_focus_on if pop in self.pops]
 		print("Limiting to {} popps with at PoPs we're focusing on".format(len(popps_to_focus_on)))
 
