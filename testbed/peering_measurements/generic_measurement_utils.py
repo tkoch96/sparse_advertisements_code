@@ -8,6 +8,25 @@ from peering_measurements.helpers import *
 from peering_measurements.config import *
 
 
+def newest_data_file(pattern, what):
+	"""[latency campaign 2026-12] The newest file in DATA_DIR matching `pattern` (dated file names sort by
+	date), instead of a file name with a date fixed in the code. A directory holding only the 2024 files
+	behaves as before. PEERING_META_MAX_AGE_DAYS, when set, refuses a file whose NAME date is older than
+	that many days, so a campaign cannot silently run on stale metadata."""
+	import glob, re, datetime
+	fns = sorted(glob.glob(os.path.join(DATA_DIR, pattern)), key=lambda fn: (re.findall(r'(20\d{6})', os.path.basename(fn)) or ['0'])[0])
+	if not fns:
+		raise FileNotFoundError("no {} file matching {} in {}".format(what, pattern, DATA_DIR))
+	fn = fns[-1]
+	max_age = os.environ.get('PEERING_META_MAX_AGE_DAYS')
+	if max_age:
+		d = (re.findall(r'(20\d{6})', os.path.basename(fn)) or [None])[0]
+		age = (datetime.datetime.utcnow() - datetime.datetime.strptime(d, '%Y%m%d')).days if d else None
+		if age is None or age > float(max_age):
+			raise RuntimeError("REFUSED: {} file {} is {} days old (limit {}): refresh the metadata".format(what, os.path.basename(fn), age, max_age))
+	print("[metadata] {}: {}".format(what, os.path.basename(fn)))
+	return fn
+
 class AS_Utils_Wrapper:
 	"""Helper class that loads utilities for working with ASNs."""
 	def __init__(self, *args, **kwargs):
@@ -148,7 +167,7 @@ class AS_Utils_Wrapper:
 		self.routeviews_asn_to_pref = {}
 		self.routeviews_pref_to_asn = pytricia.PyTricia()
 		# https://publicdata.caida.org/datasets/routing/routeviews-prefix2as/2022/02/
-		routeviews_pref_to_as_fn = os.path.join(DATA_DIR, "routeviews-rv2-20240101-1200.pfx2as.gz")
+		routeviews_pref_to_as_fn = newest_data_file("routeviews-rv2-*.pfx2as.gz", "prefix-to-AS")
 		with gzip.open(routeviews_pref_to_as_fn) as f:
 			for row in f:
 				pref,l,asn = row.decode().strip().split('\t')
@@ -169,7 +188,7 @@ class AS_Utils_Wrapper:
 		"""
 		self.check_load_siblings()
 		if self.as_rel == {}:
-			with open(os.path.join(DATA_DIR, "20230801.as-rel.txt"),'r') as f:
+			with open(newest_data_file("*.as-rel.txt", "AS relationships"),'r') as f:
 				for row in f:
 					if row.startswith("#"): continue
 					fields = row.strip().split('|')
