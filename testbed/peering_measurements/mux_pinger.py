@@ -222,7 +222,7 @@ def read_pcap(fn):
 			if len(pkt) < ic + 8 or pkt[ic] not in (0, 8):
 				continue
 			yield (sec + sub * frac, pkt[ic], struct.unpack('!H', pkt[ic + 4:ic + 6])[0],
-				socket.inet_ntoa(pkt[off + 12:off + 16]), socket.inet_ntoa(pkt[off + 16:off + 20]), pkt[ic + 8:ic + 8 + TAG_LEN])
+				socket.inet_ntoa(pkt[off + 12:off + 16]), socket.inet_ntoa(pkt[off + 16:off + 20]), pkt[ic + 8:ic + 8 + 2 * TAG_LEN])
 
 def parse(files, pops, srcs, dsts_sets, n_rounds):
 	"""Captures -> the structure Pinger_Wrapper.run returns: {src: {dst: [one dict per round]}} with pop = the mux
@@ -232,7 +232,10 @@ def parse(files, pops, srcs, dsts_sets, n_rounds):
 	for pop in pops:
 		if pop not in files:
 			continue
+		# the container hands the payload to the pinger hex-encoded; a pinger build that does not decode it
+		# puts the hex text on the wire, so the tag is accepted in either form
 		own = tag_of(list(pops).index(pop)).encode()
+		own = (own, own.hex().encode())
 		sent = {}
 		replies = []
 		for t, typ, rid, a, b, tag in read_pcap(files[pop]):
@@ -245,7 +248,7 @@ def parse(files, pops, srcs, dsts_sets, n_rounds):
 		for t, src, dst, rid, tag in replies:
 			rounds = meas_ret[src].setdefault(dst, [{'pop': None, 't_start': None, 't_end': None, 'rtt': None} for _ in range(n_rounds)])
 			m = rounds[rid]
-			if tag == own and m.get('rtt') is None and (src, dst, rid) in sent:
+			if (tag[:TAG_LEN] == own[0] or tag == own[1]) and m.get('rtt') is None and (src, dst, rid) in sent:
 				t0 = sent[(src, dst, rid)]
 				m.update(pop=pop, endpop=pop, startpop=pop, t_start=t0, t_end=t)
 				if t > t0:
