@@ -88,6 +88,11 @@ def measure(pops, pop_to_intf, srcs, dsts, n_rounds, pps, payload, tmp_dir, prob
 	Returns {pop: capture file}. problem(msg) records what went wrong on one mux; the others go on."""
 	secrets = load_secrets()
 	all_pops = list(pops)
+	# the measurement code's site name may differ from the mux's own name (the deploy script's key)
+	alias = dict({'vtrnewyork': 'vtrnewjersey'}, **json.loads(os.environ.get('PEERING_MUX_NAME_ALIASES', '') or '{}'))
+	for p in all_pops:
+		if p not in secrets and alias.get(p) in secrets:
+			secrets[p] = secrets[alias[p]]
 	pops = [p for p in all_pops if p in secrets]
 	if not pops:
 		raise MuxPingerError("no API secret for any of {} in PEERING_MUX_SECRETS".format(all_pops))
