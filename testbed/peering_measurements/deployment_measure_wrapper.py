@@ -1095,12 +1095,14 @@ class Deployment_Measure_Wrapper():
 			except KeyError:
 				self.asn_to_clients[asn] = [client]
 		### Limit reachable clients to a maximum number per client ASN so we don't have too many probes to conduct
-		limit_to_max = 1000
+		# [onnet] PEERING_MAX_CLIENTS_PER_ASN: the cap (default 1000, as always); 0 = no cap (the latency campaign pings
+		# every responsive target, and the cap silently dropped the targets of large networks past their first 1000)
+		limit_to_max = int(os.environ.get('PEERING_MAX_CLIENTS_PER_ASN', 1000))
 		np.random.seed(31415)
 		for asn in sorted(self.asn_to_clients, key = lambda el : int(el)):
 			this_asn_clients = self.asn_to_clients[asn]
 			np.random.shuffle(this_asn_clients)
-			self.asn_to_clients[asn] = this_asn_clients[0:limit_to_max]
+			self.asn_to_clients[asn] = this_asn_clients[0:limit_to_max] if limit_to_max > 0 else this_asn_clients
 
 		### Populates two key objects
 		# (a) popp -> clientasn so we know for each ingress what the set of client ASNs we should conduct measurements to
