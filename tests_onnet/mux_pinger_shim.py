@@ -153,6 +153,16 @@ files = mp.measure(POPS, {}, SRCS, DSTS, N_ROUNDS, 2000, '', tmp, problems.appen
 check('foreign sources on a mux are not replaced or deleted', STATE['vtrmiami']['sources'] == ['184.164.224.1'] and 'vtrmiami' not in files
 	and len(problems) == 1 and 'another experiment' in problems[0], str(len(files)))
 STATE['vtrmiami']['sources'] = []
+# only the muxes that announce a source ping, each from the sources announced there
+before = {p: STATE[p]['deleted'] for p in POPS}
+problems = []
+files = mp.measure(POPS, {}, SRCS, DSTS, 1, 2000, '', tmp, problems.append, poll_s=0.01, verb=False,
+	srcs_by_pop={'vtratlanta': [SRCS[0]], 'vtrmiami': [SRCS[1], SRCS[1]]})
+ret = mp.parse(files, POPS, SRCS, [DSTS, DSTS], 1)
+check('sources per mux: only announcing muxes ping, from their own sources', sorted(files) == ['vtratlanta', 'vtrmiami'] and not problems
+	and STATE['vtrnewyork']['deleted'] == before['vtrnewyork'] and STATE['vtratlanta']['deleted'] == before['vtratlanta'] + 1
+	and set(m['pop'] for r in ret[SRCS[0]].values() for m in r if m['rtt'] is not None) == {'vtratlanta'}
+	and set(m['pop'] for r in ret[SRCS[1]].values() for m in r if m['rtt'] is not None) == {'vtrmiami'}, str(sorted(files)) + str(problems))
 # wrong secret: refused, and the secret is not in the message
 open(sec_fn, 'w').write("".join("{}: {}\n".format(p, 'wrong') for p in POPS)); os.chmod(sec_fn, 0o600)
 problems = []

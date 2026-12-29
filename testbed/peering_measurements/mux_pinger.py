@@ -83,8 +83,10 @@ def tag_of(i):
 	return "M{:02d}|".format(i)
 
 
-def measure(pops, pop_to_intf, srcs, dsts, n_rounds, pps, payload, tmp_dir, problem, poll_s=5.0, max_wait_s=None, verb=True):
+def measure(pops, pop_to_intf, srcs, dsts, n_rounds, pps, payload, tmp_dir, problem, poll_s=5.0, max_wait_s=None, verb=True, srcs_by_pop=None):
 	"""Pings every address of dsts from every source of srcs on every mux of pops, n_rounds times.
+	srcs_by_pop {pop: [sources announced there]}: only those muxes ping, each from its own sources (a probe from a
+	mux that does not announce its source can never be matched with its reply, which arrives elsewhere).
 	Returns {pop: capture file}. problem(msg) records what went wrong on one mux; the others go on."""
 	secrets = load_secrets()
 	all_pops = list(pops)
@@ -93,16 +95,19 @@ def measure(pops, pop_to_intf, srcs, dsts, n_rounds, pps, payload, tmp_dir, prob
 	for p in all_pops:
 		if p not in secrets and alias.get(p) in secrets:
 			secrets[p] = secrets[alias[p]]
-	pops = [p for p in all_pops if p in secrets]
+	if srcs_by_pop is not None:
+		srcs_by_pop = {p: sorted(set(v)) for p, v in srcs_by_pop.items() if v}
+	srcs_of = lambda pop: list(srcs) if srcs_by_pop is None else srcs_by_pop[pop]
+	pops = [p for p in all_pops if p in secrets and (srcs_by_pop is None or p in srcs_by_pop)]
 	if not pops:
 		raise MuxPingerError("no API secret for any of {} in PEERING_MUX_SECRETS".format(all_pops))
 	for p in all_pops:
-		if p not in secrets:
+		if p not in secrets and (srcs_by_pop is None or p in srcs_by_pop):
 			problem("mux {} has no API secret (no container deployed?): not pinged from, and replies that arrive there are not seen".format(p))
 	apis = {pop: MuxApi(pop, control_url(pop, pop_to_intf.get(pop)), secrets[pop]) for pop in pops}
 	targets = ("\n".join(dsts) + "\n").encode()
 	run_id = "sculptor_{}_{}".format(int(time.time()), uuid.uuid4().hex[:6])
-	per_family = max(1, len(srcs))
+	per_family = max(1, max(len(srcs_of(p)) for p in pops))
 	pps = max(int(pps), per_family)
 	round_s = len(dsts) / float(pps // per_family) + 3.0
 	if max_wait_s is None:
@@ -117,9 +122,9 @@ def measure(pops, pop_to_intf, srcs, dsts, n_rounds, pps, payload, tmp_dir, prob
 			raise MuxPingerError("{} is busy with measurement {} ({}): one measurement per mux at a time".format(pop, st.get('measurement'), st.get('state')))
 		# the container is shared: sources that are not ours belong to someone else's experiment, PUT would replace them
 		there = set(map(str, a.call('GET', '/sources').get('src_ips', [])))
-		if there and there != set(srcs):
+		if there and not there <= set(srcs):
 			raise MuxPingerError("{} has {} source addresses of another experiment configured: not replacing them".format(pop, len(there)))
-		a.call('PUT', '/sources', {'src_ips': list(srcs), 'src2upstream': {}, 'prefix2upstream': {}})
+		a.call('PUT', '/sources', {'src_ips': srcs_of(pop), 'src2upstream': {}, 'prefix2upstream': {}})
 		path = "/app/data/{}.txt".format(run_id)
 		a.upload(path, targets)
 		r = a.call('POST', '/measurement/ping/start', {'dst_file': path, 'rounds': int(n_rounds), 'round_delay': round_s,

@@ -240,8 +240,14 @@ class Pinger_Wrapper:
 			os.makedirs(TMP_DIR, exist_ok=True)
 			all_dsts = sorted(set(d for dsts in dsts_sets for d in dsts))
 			pps = int(os.environ.get('PEERING_MUX_PPS', 0) or rate * max(1, len(srcs)))
+			# only the muxes that announce a source ping, each from the sources announced there (srcs and taps are pairs)
+			intf_to_pop = {v: k for k, v in self.pop_to_intf.items()}
+			srcs_by_pop = {}
+			for src, tap in zip(srcs, taps):
+				if tap in intf_to_pop:
+					srcs_by_pop.setdefault(intf_to_pop[tap], []).append(src)
 			files = mux_pinger.measure(self.pops, self.pop_to_intf, srcs, all_dsts, self.n_rounds, pps, PROBE_INFO_URL,
-				TMP_DIR, self._problem, verb=kwargs.get('verb', True))
+				TMP_DIR, self._problem, verb=kwargs.get('verb', True), srcs_by_pop=srcs_by_pop or None)
 			meas_ret = mux_pinger.parse(files, self.pops, srcs, dsts_sets, self.n_rounds)
 			if os.environ.get('PEERING_MUX_KEEP_PCAP', '') != '1':
 				for pcap_fn in files.values():
