@@ -205,7 +205,7 @@ def show_peers(reader, outfd):
         if not tp == 'provider':
             prev_as_hop = None
             for as_hop in as_hops:
-                if as_hop == "": continue
+                if not as_hop.isdigit(): continue   # "" and BIRD's "..." (a path too long to print in full)
                 as_hop = int(as_hop)
                 ## private ASN, VULTR, private ASN, respectively
                 if (as_hop >= 64512 and as_hop <= 65534) or as_hop == 20473 or (as_hop >= 4200000000):
